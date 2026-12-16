@@ -1,0 +1,248 @@
+.file-list {
+  margin-top: 31px;
+}
+.list-controls {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.selection-actions {
+  gap: 5px;
+  border-radius: 10px;
+  padding-inline: 5px;
+  background: var(--muted);
+}
+.filter-trigger {
+  font-size: 13px;
+  height: 35px;
+  border-radius: 9px;
+  padding-inline: 12px;
+  gap: 8px;
+}
+.display-choice {
+  display: flex;
+  height: 36px;
+  align-items: center;
+  border-radius: 10px;
+  padding: 3px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.display-choice button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 100%;
+  border-radius: 7px;
+}
+.display-choice button:hover {
+  color: var(--foreground);
+}
+.display-choice button[aria-pressed="true"] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow:
+    0 1px 4px #23243315,
+    0 0 0 1px #20171408;
+}
+.file-table-wrap {
+  container-type: inline-size;
+}
+.file-table {
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+}
+.file-table :is(th, td) {
+  padding: 0 8px;
+  vertical-align: middle;
+}
+.file-table th:first-child {
+  border-radius: 9px 0 0 9px;
+}
+.file-table th:last-child {
+  border-radius: 0 9px 9px 0;
+}
+.file-table th {
+  background: var(--muted);
+  font-size: 13px;
+  color: var(--muted-foreground);
+  font-weight: 510;
+  height: 42px;
+}
+.sort-title {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sort-affordance {
+  opacity: 0;
+}
+.sort-title:hover {
+  color: var(--foreground);
+}
+.sort-title:hover .sort-affordance {
+  opacity: 0.65;
+}
+.file-table .check-col {
+  width: 47px;
+  text-align: center;
+  padding-inline: 12px 8px;
+  cursor: default;
+}
+.file-table .check-col button {
+  display: grid;
+  margin: auto;
+}
+.file-table .menu-col {
+  width: 48px;
+  text-align: center;
+  padding-inline: 4px 12px;
+  cursor: default;
+}
+.file-table .owner-col {
+  width: 18%;
+}
+.file-table .date-col {
+  width: 18%;
+}
+.file-table .size-col {
+  width: 12%;
+}
+.file-table .ai-col {
+  width: 13%;
+}
+.file-table td {
+  height: 61px;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 20px;
+}
+.file-table tbody tr {
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.16s;
+}
+.file-table tbody tr:hover {
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+.file-table tbody .checked-row {
+  background: var(--brand-light);
+}
+.file-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  min-width: 0;
+  font-weight: 520;
+  font-size: 14px;
+  color: var(--foreground);
+}
+.row-star {
+  color: var(--muted-foreground);
+  opacity: 0;
+  padding: 2px;
+}
+.file-table tr:hover .row-star,
+.row-star:focus-visible,
+.row-star.is-starred {
+  opacity: 1;
+}
+.row-star:is(.is-starred, :hover) {
+  color: #ffb11a;
+}
+.mobile-file-meta {
+  display: none;
+}
+@container (max-width: 860px) {
+  .file-table .owner-col {
+    width: 17%;
+  }
+  .file-table .date-col {
+    width: 18%;
+  }
+  .file-table .check-col {
+    width: 39px;
+    padding-inline: 10px 4px;
+  }
+  .file-table .menu-col {
+    width: 40px;
+    padding-inline: 3px;
+  }
+  .file-table td {
+    font-size: 13px;
+  }
+  .file-name {
+    gap: 8px;
+    font-size: 13.5px;
+  }
+  .file-table .ai-col {
+    width: 14%;
+  }
+}
+@container (max-width: 749px) {
+  .file-table .owner-col {
+    display: none;
+  }
+  .file-table .date-col {
+    width: 22%;
+  }
+  .file-table .size-col {
+    width: 15%;
+  }
+  .file-table .ai-col {
+    width: 17%;
+  }
+}
+@container (max-width: 630px) {
+  .file-table .date-col,
+  .file-table .size-col {
+    display: none;
+  }
+  .mobile-file-meta {
+    display: block;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--muted-foreground);
+    font-weight: 410;
+    white-space: nowrap;
+  }
+  .file-table .ai-col {
+    width: 100px;
+  }
+}
+@container (max-width: 430px) {
+  .file-table .ai-col {
+    display: none;
+  }
+  .file-table .menu-col {
+    padding-right: 0;
+    width: 35px;
+  }
+}
+@media (max-width: 640px) {
+  .selection-actions [data-slot="button"] span {
+    display: none;
+  }
+  .list-controls {
+    margin-bottom: 11px;
+    gap: 8px;
+  }
+  .display-choice {
+    height: 34px;
+  }
+  .display-choice button {
+    width: 30px;
+  }
+  .filter-trigger {
+    height: 32px;
+    padding-inline: 10px;
+  }
+  .file-list {
+    margin-top: 23px;
+  }
+}

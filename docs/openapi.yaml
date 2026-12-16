@@ -1,0 +1,253 @@
+openapi: 3.1.0
+info:
+  title: Filo API
+  description: A Filo API
+  termsOfService: http://swagger.io/terms/
+  contact:
+    name: FlameInTheDark
+    url: https://github.com/FlameInTheDark/filo
+    email: viktorfreedom@gmail.com
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+  version: 1.0.0
+jsonSchemaDialect: https://spec.openapis.org/oas/3.1/dialect/base
+servers:
+  - url: https://localhost:3000
+paths:
+  /users/{id}:
+    get:
+      tags:
+        - users
+      summary: Returns user data by ID
+      description: Returns user data by ID
+      operationId: getUserByID
+      parameters:
+        - name: id
+          in: path
+          description: User ID
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "200":
+          description: User found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/users.ResponseUserById'
+        "400":
+          description: Incorrect user ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Error during request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /users/me:
+    get:
+      tags:
+        - users
+      summary: Returns current user data
+      description: Returns current user data
+      operationId: getMe
+      responses:
+        "200":
+          description: User found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/users.ResponseUser'
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Unable to get user data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    patch:
+      tags:
+        - users
+      summary: Updates user profile data
+      description: Updates user profile data
+      operationId: updateUserProfile
+      requestBody:
+        description: User profile data to update
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/users.RequestUpdateUserProfile'
+        required: true
+      responses:
+        "200":
+          description: User data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/users.ResponseUser'
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Unable to update user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /users/me/avatar:
+    put:
+      tags:
+        - users
+      summary: Upload avatar
+      description: Upload a static WebP avatar, max 256 KB and 512x512 px
+      parameters:
+        - name: avatar
+          in: formData
+          description: WebP image
+          required: true
+          schema:
+            type: string
+            format: binary
+      responses:
+        "400":
+          description: Missing file, invalid image or dimensions too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "413":
+          description: File is larger than 256 KB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "415":
+          description: Not a WebP image
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    delete:
+      tags:
+        - users
+      summary: Removes avatar from user profile
+      description: Removes avatar from user profile
+      operationId: removeUserAvatar
+      responses:
+        "200":
+          description: User data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/users.ResponseUser'
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Unable to remove user avatar
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+components:
+  schemas:
+    ApiErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+    RequestUpdateUserProfile:
+      type: object
+      properties:
+        name:
+          type: string
+    ResponseUser:
+      type: object
+      properties:
+        avatar:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        iD:
+          type: integer
+          format: int64
+        name:
+          type: string
+    ResponseUserById:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/ResponseUser'
+    api.ApiErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+    users.RequestUpdateUserProfile:
+      type: object
+      properties:
+        name:
+          type: string
+    users.ResponseUser:
+      type: object
+      properties:
+        avatar:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        iD:
+          type: integer
+          format: int64
+        name:
+          type: string
+    users.ResponseUserById:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/ResponseUser'

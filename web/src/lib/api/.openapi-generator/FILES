@@ -1,0 +1,17 @@
+.gitignore
+.npmignore
+.openapi-generator-ignore
+api.ts
+apis/users-api.ts
+base.ts
+common.ts
+configuration.ts
+git_push.sh
+index.ts
+models/index.ts
+models/request-update-user-profile.ts
+models/response-user-by-id.ts
+models/response-user.ts
+models/users-request-update-user-profile.ts
+models/users-response-user-by-id.ts
+models/users-response-user.ts

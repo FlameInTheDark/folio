@@ -1,0 +1,13 @@
+server:
+  address: ":3000"
+database:
+  hostname: localhost
+  port: 5432
+  database: postgres
+  username: postgres
+  password: mysecretpassword
+  ssl: disable
+  pool_max_conns: 10
+  pool_min_conns: 2
+auth:
+  uri: "http://kratos:4433"

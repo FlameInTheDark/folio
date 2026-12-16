@@ -1,0 +1,68 @@
+import { MotionConfig } from 'framer-motion';
+import { Toaster } from 'sonner';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { AppShell } from '@/components/shell';
+import { DriveDialogs } from '@/components/drive-dialogs';
+import { Logo } from '@/components/graphics';
+import { Drive } from '@/pages/drive';
+import { AIPage } from '@/pages/ai';
+import { Login } from '@/pages/login';
+import { Register } from '@/pages/register';
+import { UserSettings } from '@/pages/settings';
+import { AdminPanel } from '@/pages/admin';
+import { WorkspaceProvider, useWorkspace } from '@/lib/workspace';
+
+function Screen() {
+  const { page } = useWorkspace();
+  switch (page) {
+    case 'ai':
+      return <AIPage />;
+    case 'settings':
+      return <UserSettings />;
+    case 'admin':
+      return <AdminPanel />;
+    default:
+      return <Drive />;
+  }
+}
+
+function Workspace() {
+  const { dark, publicView, authStatus, page } = useWorkspace();
+  return (
+    <>
+      {authStatus === 'loading' ? (
+        <main className="grid min-h-dvh place-items-center bg-background" aria-busy="true">
+          <div className="flex flex-col items-center gap-4 text-muted-foreground">
+            <Logo />
+            <div className="flex items-center gap-2 text-sm">
+              <span className="size-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" />
+              Checking your session…
+            </div>
+          </div>
+        </main>
+      ) : publicView ? (
+        page === 'register' || page === 'registration' ? <Register /> : <Login />
+      ) : (
+        <>
+          <AppShell>
+            <Screen />
+          </AppShell>
+          <DriveDialogs />
+        </>
+      )}
+      <Toaster theme={dark ? 'dark' : 'light'} position="bottom-center" closeButton />
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <MotionConfig reducedMotion="user">
+      <TooltipProvider delayDuration={300}>
+        <WorkspaceProvider>
+          <Workspace />
+        </WorkspaceProvider>
+      </TooltipProvider>
+    </MotionConfig>
+  );
+}

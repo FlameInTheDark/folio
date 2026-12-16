@@ -1,0 +1,155 @@
+services:
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      KRATOS_DB_PASSWORD: ${KRATOS_DB_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    volumes:
+    - pgdata:/var/lib/postgresql
+    - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    ports:
+    - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [internal]
+
+  kratos-migrate:
+    image: oryd/kratos:v26.2.0
+    command: migrate sql up -e --yes -c /etc/config/kratos/kratos.yml
+    environment:
+      DSN: postgres://kratos:${KRATOS_DB_PASSWORD}@postgres:5432/kratos?sslmode=disable
+    volumes:
+    - ./kratos:/etc/config/kratos:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks: [internal]
+
+  kratos:
+    image: oryd/kratos:v26.2.0
+    command: serve -c /etc/config/kratos/kratos.yml --dev --watch-courier
+    environment:
+      DSN: postgres://kratos:${KRATOS_DB_PASSWORD}@postgres:5432/kratos?sslmode=disable
+      LOG_LEVEL: debug
+      COURIER_SMTP_CONNECTION_URI: smtp://mailpit:1025/?disable_starttls=true
+    # No published ports: the browser reaches Kratos through the proxy
+    volumes:
+    - ./kratos:/etc/config/kratos:ro
+    depends_on:
+      kratos-migrate:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+    restart: unless-stopped
+    networks: [internal]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+    - "8025:8025"
+    restart: unless-stopped
+    networks: [internal]
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: qdrant
+    restart: unless-stopped
+    ports:
+    - "6333:6333" # REST API & Web UI
+    - "6334:6334" # gRPC API
+    volumes:
+    - qdrant:/qdrant/storage
+    environment:
+      QDRANT__SERVICE__API_KEY: "${QDRANT_API_KEY}"
+
+  volume-permission-helper:
+      image: alpine:latest
+      command: >
+        sh -c "mkdir -p /data/rustfs0 /data/rustfs1 /data/rustfs2 /data/rustfs3 /logs &&
+        chown -R 10001:10001 /data /logs"
+      volumes:
+      - rustfs_data:/data
+      - rustfs_logs:/logs
+      restart: "no"
+
+  rustfs:
+      image: rustfs/rustfs:latest
+      container_name: rustfs-server
+      depends_on:
+        volume-permission-helper:
+          condition: service_completed_successfully
+      ports:
+      - "9000:9000" # S3 API
+      - "9001:9001" # Web Console
+      environment:
+      - RUSTFS_VOLUMES=/data/rustfs{0...3}
+      - RUSTFS_ADDRESS=0.0.0.0:9000
+      - RUSTFS_CONSOLE_ADDRESS=0.0.0.0:9001
+      - RUSTFS_CONSOLE_ENABLE=true
+      - RUSTFS_ACCESS_KEY=${RUSTFS_ACCESS_KEY:-rustfsadmin}
+      - RUSTFS_SECRET_KEY=${RUSTFS_SECRET_KEY:-rustfsadmin}
+      - RUSTFS_OBS_LOGGER_LEVEL=info
+      - RUSTFS_UNSAFE_BYPASS_DISK_CHECK=true
+      volumes:
+      - rustfs_data:/data
+      - rustfs_logs:/logs
+      security_opt:
+      - "no-new-privileges:true"
+      restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      SERVER_ADDRESS: ":8080"
+      DB_HOST: postgres
+      DB_PASSWORD: "${APP_DB_PASSWORD}"
+      DB_USERNAME: app
+      DB_DATABASE: app
+      KRATOS_PUBLIC_URL: http://kratos:4433
+      SERVER_CORS_ORIGIN: http://localhost:3000
+    ports:
+    - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kratos:
+        condition: service_started
+    restart: unless-stopped
+    # Uncomment if your backend has a /health route:
+    # healthcheck:
+    #   test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+    #   interval: 10s
+    #   timeout: 3s
+    #   retries: 5
+    networks: [internal]
+
+  proxy:
+    build:
+      context: ./web
+    ports:
+    - "3000:80"
+    volumes:
+    - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+    - backend
+    - kratos
+    restart: unless-stopped
+    networks: [internal]
+
+volumes:
+  pgdata:
+  qdrant:
+  rustfs_data:
+  rustfs_logs:
+
+networks:
+  internal:

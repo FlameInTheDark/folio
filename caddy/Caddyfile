@@ -1,0 +1,19 @@
+:80 {
+    encode zstd gzip
+
+    @kratos path /self-service/* /sessions/* /.well-known/ory/*
+    handle @kratos {
+        reverse_proxy kratos:4433
+    }
+
+    @api path /api/v1 /api/v1/*
+    handle @api {
+        reverse_proxy backend:8080
+    }
+
+    handle {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+}

@@ -1,0 +1,28 @@
+version: "2"
+sql:
+- engine: "postgresql"
+  schema: "internal/database/migrations"
+  queries: "internal/database/schema/users/query.sql"
+  gen:
+      go:
+        package: "users"
+        out: "internal/database/users"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+
+- engine: "postgresql"
+  schema: "internal/database/migrations"
+  queries: "internal/database/schema/nodes/query.sql"
+  gen:
+      go:
+        package: "nodes"
+        out: "internal/database/nodes"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+        - db_type: ltree
+          go_type: string

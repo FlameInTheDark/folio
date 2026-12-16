@@ -1,0 +1,104 @@
+# DSN comes from the DSN env var; SMTP URI from COURIER_SMTP_CONNECTION_URI
+
+log:
+  level: debug
+  format: text
+
+serve:
+  public:
+    base_url: http://localhost:3000/
+    cors:
+      enabled: true
+      allowed_origins:
+      - http://localhost:3000
+      allowed_methods: [GET, POST, PUT, PATCH, DELETE]
+      allowed_headers: [Authorization, Cookie, Content-Type]
+      exposed_headers: [Content-Type, Set-Cookie]
+      allow_credentials: true
+  admin:
+    base_url: http://kratos:4434/
+
+selfservice:
+  default_browser_return_url: http://localhost:3000/
+  allowed_return_urls:
+  - http://localhost:3000
+
+  methods:
+    password:
+      enabled: true
+    code:
+      enabled: true
+    totp:
+      enabled: true
+      config:
+        issuer: Folio
+
+  flows:
+    error:
+      ui_url: http://localhost:3000/error
+
+    settings:
+      ui_url: http://localhost:3000/settings
+      privileged_session_max_age: 15m
+      required_aal: highest_available
+
+    recovery:
+      enabled: true
+      ui_url: http://localhost:3000/recovery
+      use: code
+
+    verification:
+      enabled: true
+      ui_url: http://localhost:3000/verification
+      use: code
+
+    logout:
+      after:
+        default_browser_return_url: http://localhost:3000/login
+
+    login:
+      ui_url: http://localhost:3000/login
+      lifespan: 10m
+
+    registration:
+      ui_url: http://localhost:3000/registration
+      lifespan: 10m
+      after:
+        password:
+          hooks:
+          - hook: web_hook
+            config:
+                url: http://backend:8080/internal/kratos/after-registration
+                method: POST
+                body: file:///etc/config/kratos/after-registration.jsonnet
+                response:
+                  ignore: false
+                  parse: false
+                auth:
+                  type: api_key
+                  config:
+                    name: X-Webhook-Secret
+                    value: CHANGE-ME-long-random-string
+                    in: header
+
+session:
+  lifespan: 720h
+
+identity:
+  default_schema_id: default
+  schemas:
+  - id: default
+    url: file:///etc/config/kratos/identity.schema.json
+
+courier:
+  smtp:
+    from_address: no-reply@localhost
+    from_name: My App
+
+secrets:
+  cookie:
+  - "CHANGE-ME-random-string-at-least-32-chars"
+  cipher:
+  - "32-character-long-secret-here!!!"   # exactly 32 characters
+  pagination:
+  - "CHANGE-ME-random-32-char-string!!!"

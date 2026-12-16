@@ -1,0 +1,210 @@
+package users
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"io"
+
+	"github.com/FlameInTheDark/filo/internal/api"
+	"github.com/FlameInTheDark/filo/internal/api/auth"
+	"github.com/FlameInTheDark/filo/internal/database/users"
+	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/image/webp"
+)
+
+// GetUserById returns user by ID
+// @ID getUserByID
+// @Summary      Returns user data by ID
+// @Description  Returns user data by ID
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Param        id   path      int  true  "User ID"
+// @Success      200     {object}   users.ResponseUserById        "User found"
+//	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+// @Failure      400     {object}  api.ApiErrorResponse          "Incorrect user ID"
+// @Failure		404		{object}	api.ApiErrorResponse	"User not found"
+// @Failure		500		{object}	api.ApiErrorResponse	"Error during request"
+// @Router       /users/{id} [get]
+func (e *Entity) GetUserById(c fiber.Ctx) error {
+	param := new(RequestUserById)
+	if err := c.Bind().URI(param); err != nil {
+		return api.Error(c, fiber.StatusBadRequest, ErrIncorrectUserID)
+	}
+
+	user, err := e.users.GetUserByID(c.Context(), param.ID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return api.Error(c, fiber.StatusNotFound, ErrUserNotFound)
+		}
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetUser)
+	}
+
+	return c.JSON(ResponseUserById{
+		ID:        user.ID,
+		Name:      user.Name,
+		Avatar:    user.Avatar,
+		CreatedAt: user.CreatedAt.Time,
+	})
+}
+
+// GetMe returns current user
+// @ID getMe
+// @Summary      Returns current user data
+// @Description  Returns current user data
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Success      200     {object}   users.ResponseUser        "User found"
+//	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+// @Failure		500		{object}	api.ApiErrorResponse	"Unable to get user data"
+// @Router       /users/me [get]
+func (e *Entity) GetMe(c fiber.Ctx) error {
+	uid := auth.UserIDFrom(c)
+	user, err := e.users.GetUserByID(c.Context(), uid)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetUser)
+	}
+	return c.JSON(ResponseUser{
+		ID:        user.ID,
+		Name:      user.Name,
+		Avatar:    user.Avatar,
+		CreatedAt: user.CreatedAt.Time,
+	})
+}
+
+// UpdateUserProfile updates current user profile
+// @ID updateUserProfile
+// @Summary      Updates user profile data
+// @Description  Updates user profile data
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Param		request body users.RequestUpdateUserProfile true "User profile data to update"
+// @Success      200     {object}   users.ResponseUser        "User data"
+//	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+// @Failure		400		{object}	api.ApiErrorResponse	"Bad request"
+// @Failure		500		{object}	api.ApiErrorResponse	"Unable to update user"
+// @Router       /users/me [patch]
+func (e *Entity) UpdateUserProfile(c fiber.Ctx) error {
+	uid := auth.UserIDFrom(c)
+	param := new(RequestUpdateUserProfile)
+
+	if err := c.Bind().Body(param); err != nil {
+		return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
+	}
+
+	req := users.UpdateUserParams{ID: uid}
+	if param.Name != nil {
+		req.Name = param.Name
+	}
+
+	u, err := e.users.UpdateUser(c.Context(), req)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToUpdateUser)
+	}
+	return c.JSON(ResponseUser{
+		ID:        u.ID,
+		Name:      u.Name,
+		Avatar:    u.Avatar,
+		CreatedAt: u.CreatedAt.Time,
+	})
+}
+
+// RemoveAvatar removes avatar from user profile
+// @ID removeUserAvatar
+// @Summary      Removes avatar from user profile
+// @Description  Removes avatar from user profile
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Success      200     {object}   users.ResponseUser        "User data"
+//	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+// @Failure		500		{object}	api.ApiErrorResponse	"Unable to remove user avatar"
+// @Router       /users/me/avatar [delete]
+func (e *Entity) RemoveAvatar(c fiber.Ctx) error {
+	uid := auth.UserIDFrom(c)
+
+	u, err := e.users.RemoveAvatar(c.Context(), uid)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToRemoveAvatar)
+	}
+	return c.JSON(ResponseUser{
+		ID:        u.ID,
+		Name:      u.Name,
+		Avatar:    u.Avatar,
+		CreatedAt: u.CreatedAt.Time,
+	})
+}
+
+// UploadAvatar uploads user avatar
+//
+//	@Summary		Upload avatar
+//	@Description	Upload a static WebP avatar, max 256 KB and 512x512 px
+//	@Tags			users
+//	@Accept			mpfd
+//	@Produce		json
+//	@Param			avatar	formData	file	true	"WebP image"
+//	@Success		204		"Avatar saved"
+//	@Failure		400		{object}	api.ApiErrorResponse	"Missing file, invalid image or dimensions too large"
+//	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+//	@Failure		413		{object}	api.ApiErrorResponse	"File is larger than 256 KB"
+//	@Failure		415		{object}	api.ApiErrorResponse	"Not a WebP image"
+//	@Failure		500		{object}	api.ApiErrorResponse	"Internal server error"
+//	@Router			/users/me/avatar [put]
+func (e *Entity) UploadAvatar(c fiber.Ctx) error {
+	uid := auth.UserIDFrom(c)
+
+	fh, err := c.FormFile("avatar")
+	if err != nil {
+		return api.Error(c, fiber.StatusBadRequest, ErrAvatarIsRequired)
+	}
+	if fh.Size > maxAvatarSize {
+		return api.Error(c, fiber.StatusRequestEntityTooLarge, ErrAvatarIsTooLarge)
+	}
+
+	f, err := fh.Open()
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	data, err := io.ReadAll(io.LimitReader(f, maxAvatarSize+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxAvatarSize {
+		return api.Error(c, fiber.StatusRequestEntityTooLarge, ErrAvatarIsTooLarge)
+	}
+
+	cfg, err := webp.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return api.Error(c, fiber.StatusUnsupportedMediaType, ErrIncorrectAvatarFormat)
+	}
+	if cfg.Width > maxAvatarSide || cfg.Height > maxAvatarSide {
+		return api.Error(c, fiber.StatusBadRequest, ErrAvatarDimensionsAreTooLarge)
+	}
+
+	if _, err := webp.Decode(bytes.NewReader(data)); err != nil {
+		return api.Error(c, fiber.StatusBadRequest, ErrInvalidAvatarImage)
+	}
+
+	encoded := base64.StdEncoding.EncodeToString(data)
+	req := users.SetAvatarParams{
+		ID:     uid,
+		Avatar: &encoded,
+	}
+	u, err := e.users.SetAvatar(c.Context(), req)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToSetAvatar)
+	}
+
+	return c.JSON(ResponseUser{
+		ID:        u.ID,
+		Name:      u.Name,
+		Avatar:    u.Avatar,
+		CreatedAt: u.CreatedAt.Time,
+	})
+}

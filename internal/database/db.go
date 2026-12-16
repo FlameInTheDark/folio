@@ -1,0 +1,40 @@
+package database
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pkg/errors"
+
+	"github.com/FlameInTheDark/filo/internal/database/nodes"
+	"github.com/FlameInTheDark/filo/internal/database/users"
+)
+
+type DB struct {
+	Pool *pgxpool.Pool
+
+	Users *users.Queries
+	Nodes *nodes.Queries
+}
+
+func NewDatabase(ctx context.Context, dsn string) (*DB, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, errors.Wrap(err, "unable to connect to the database")
+	}
+
+	err = Migrate(pool)
+	if err != nil {
+		return nil, err
+	}
+
+	return &DB{
+		Pool:  pool,
+		Users: users.New(pool),
+		Nodes: nodes.New(pool),
+	}, nil
+}
+
+func (db *DB) Close() {
+	db.Pool.Close()
+}
