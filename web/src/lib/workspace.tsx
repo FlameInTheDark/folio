@@ -1,8 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@ory/client-fetch';
 import { delMany } from 'idb-keyval';
 import { toast } from 'sonner';
 import { getSession, logout, type SessionState } from './auth';
+import { avatarImageSrc } from './avatar';
+import {
+  getCurrentUser,
+  getCurrentUserSettings,
+  updateCurrentUserSettings,
+  userApiError,
+} from './user';
+import { applyUserSettings, preferencesToUserSettings } from './preferences';
 import {
   ancestors,
   byRecent,
@@ -14,7 +22,7 @@ import {
   uniqueName,
   type Item,
 } from './files';
-import { defaultAdmin, defaultPreferences, minutesAgo, people, sampleItems } from './sample';
+import { defaultAdmin, defaultPreferences, minutesAgo, people, sampleItems, type Preferences } from './sample';
 import { navigate, pages, useRoute, type Navigate, type Page } from './navigation';
 import { download, useStored } from './storage';
 
@@ -78,6 +86,8 @@ function useWorkspaceState() {
   const [items, setItems] = useStored('items', sampleItems);
   const [members, setMembers] = useStored('members', people);
   const [prefs, setPrefs] = useStored('preferences', defaultPreferences);
+  const prefsRef = useRef(prefs);
+  const settingsQueue = useRef<Promise<void>>(Promise.resolve());
   const [admin, setAdmin] = useStored('admin', defaultAdmin);
   const [activity, setActivity] = useStored('activity', initialActivity);
   const [collapsed, setCollapsed] = useStored('collapsed', false);
@@ -126,12 +136,49 @@ function useWorkspaceState() {
     [setMembers],
   );
 
+  const syncCurrentUser = useCallback(async () => {
+    const [userResult, settingsResult] = await Promise.allSettled([
+      getCurrentUser(),
+      getCurrentUserSettings(),
+    ]);
+
+    if (userResult.status === 'fulfilled') {
+      const user = userResult.value;
+      setMembers((list) =>
+        list.map((person, index) => {
+          const isCurrent = person.id === 'me' || (index === 0 && !list.some((item) => item.id === 'me'));
+          if (!isCurrent) return person;
+          const name = user.name?.trim();
+          const avatar = avatarImageSrc(user.avatar);
+          if ((!name || person.name === name) && person.avatar === avatar) return person;
+          return {
+            ...person,
+            ...(name ? { name } : {}),
+            avatar,
+          };
+        }),
+      );
+    }
+
+    if (settingsResult.status === 'fulfilled') {
+      const loaded = settingsResult.value.settings;
+      if (loaded) {
+        setPrefs((prev) => {
+          const next = applyUserSettings(prev, loaded);
+          prefsRef.current = next;
+          return next;
+        });
+      }
+    }
+  }, [setMembers, setPrefs]);
+
   const refreshSession = useCallback(async (): Promise<SessionState> => {
     try {
       const state = await getSession();
       if (state.status === 'authenticated') {
         applySession(state.session);
         syncIdentity(state.session);
+        await syncCurrentUser();
       } else {
         applySession(null);
         setAuthStatus(state.status);
@@ -141,7 +188,7 @@ function useWorkspaceState() {
       applySession(null);
       return { status: 'anonymous' };
     }
-  }, [applySession, syncIdentity]);
+  }, [applySession, syncIdentity, syncCurrentUser]);
 
   const establishSession = useCallback(
     (
@@ -155,10 +202,11 @@ function useWorkspaceState() {
     ) => {
       applySession(next);
       syncIdentity(next);
+      void syncCurrentUser();
       if (destination?.settingsFlowId) setPendingSettingsFlow(destination.settingsFlowId);
       go(destination?.page ?? 'files', destination?.section ?? '', destination?.params);
     },
-    [applySession, syncIdentity, go],
+    [applySession, syncIdentity, syncCurrentUser, go],
   );
 
   const addLog = useCallback(
@@ -168,6 +216,24 @@ function useWorkspaceState() {
       );
     },
     [setActivity],
+  );
+
+  const updatePreferences = useCallback(
+    (patch: Partial<Preferences>) => {
+      const next = { ...prefsRef.current, ...patch };
+      prefsRef.current = next;
+      setPrefs(next);
+      const payload = preferencesToUserSettings(next);
+      settingsQueue.current = settingsQueue.current
+        .catch(() => undefined)
+        .then(async () => {
+          await updateCurrentUserSettings(payload);
+        })
+        .catch((error: unknown) => {
+          toast.error(userApiError(error, 'Could not save your settings. Please try again.'));
+        });
+    },
+    [setPrefs],
   );
 
   function update(ids: string[], patch: Partial<Item>) {
@@ -265,6 +331,10 @@ function useWorkspaceState() {
   }, [refreshSession]);
 
   useEffect(() => {
+    prefsRef.current = prefs;
+  }, [prefs]);
+
+  useEffect(() => {
     if (session) syncIdentity(session);
   }, [session, syncIdentity]);
 
@@ -345,6 +415,7 @@ function useWorkspaceState() {
     setMembers,
     prefs,
     setPrefs,
+    updatePreferences,
     admin,
     setAdmin,
     activity,

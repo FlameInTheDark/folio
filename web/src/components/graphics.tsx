@@ -12,6 +12,7 @@ import {
   Shapes,
 } from 'lucide-react';
 import { category, colors, extension, type FolderColor, type Item } from '@/lib/files';
+import { avatarImageSrc } from '@/lib/avatar';
 import { type Person } from '@/lib/sample';
 import { cn } from '@/utils/cn';
 
@@ -25,6 +26,7 @@ export function Logo({ small = false }: { small?: boolean }) {
 }
 
 export function Portrait({ person, className }: { person: Person; className?: string }) {
+  const avatar = avatarImageSrc(person.avatar);
   const initials = person.name
     .trim()
     .split(/\s+/)
@@ -38,11 +40,7 @@ export function Portrait({ person, className }: { person: Person; className?: st
         className,
       )}
     >
-      {person.avatar ? (
-        <img src={person.avatar} className="size-full object-cover" alt="" />
-      ) : (
-        initials.toUpperCase()
-      )}
+      {avatar ? <img src={avatar} className="size-full object-cover" alt="" /> : initials.toUpperCase()}
     </span>
   );
 }

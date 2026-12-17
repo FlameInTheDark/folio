@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
-  title: Filo API
-  description: A Filo API
+  title: Folio API
+  description: An API for the Folio app
   termsOfService: http://swagger.io/terms/
   contact:
-    name: FlameInTheDark
-    url: https://github.com/FlameInTheDark/filo
+    name: API Support
+    url: https://github.com/FlameInTheDark
     email: viktorfreedom@gmail.com
   license:
     name: Apache 2.0
@@ -131,14 +131,14 @@ paths:
         - users
       summary: Upload avatar
       description: Upload a static WebP avatar, max 256 KB and 512x512 px
-      parameters:
-        - name: avatar
-          in: formData
-          description: WebP image
-          required: true
-          schema:
-            type: string
-            format: binary
+      operationId: uploadUserAvatar
+      requestBody:
+        description: WebP image
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UploadAvatarRequest'
+        required: true
       responses:
         "400":
           description: Missing file, invalid image or dimensions too large
@@ -195,6 +195,70 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
+  /users/me/settings:
+    get:
+      tags:
+        - users
+      summary: Returns current user settings
+      description: Returns current user settings
+      operationId: getSettings
+      responses:
+        "200":
+          description: User settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/users.ResponseUserSettings'
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Unable to get user settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    patch:
+      tags:
+        - users
+      summary: Set user settings
+      description: Set user settings
+      operationId: setUserSettings
+      requestBody:
+        description: User settings to set
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/users.RequestUserSettings'
+        required: true
+      responses:
+        "200":
+          description: User settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/users.ResponseUserSettings'
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Unable to set settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
 components:
   schemas:
     ApiErrorResponse:
@@ -207,6 +271,11 @@ components:
       properties:
         name:
           type: string
+    RequestUserSettings:
+      type: object
+      properties:
+        settings:
+          $ref: '#/components/schemas/UserSettings'
     ResponseUser:
       type: object
       properties:
@@ -224,6 +293,60 @@ components:
       type: object
       allOf:
         - $ref: '#/components/schemas/ResponseUser'
+    ResponseUserSettings:
+      type: object
+      properties:
+        settings:
+          $ref: '#/components/schemas/UserSettings'
+        version:
+          type: integer
+          format: int32
+    UploadAvatarRequest:
+      type: object
+      properties:
+        avatar:
+          type: string
+          format: binary
+      required:
+        - avatar
+    UserSettings:
+      type: object
+      properties:
+        ai:
+          $ref: '#/components/schemas/UserSettingsAI'
+        appearance:
+          type: string
+          enum:
+            - light
+            - dark
+            - system
+          example: light
+        files_view:
+          type: string
+          enum:
+            - list
+            - grid
+          example: list
+        notifications:
+          $ref: '#/components/schemas/UserSettingsNotifications'
+        recent_files:
+          type: boolean
+    UserSettingsAI:
+      type: object
+      properties:
+        include_shared_files:
+          type: boolean
+        save_search_history:
+          type: boolean
+    UserSettingsNotifications:
+      type: object
+      properties:
+        ai_indexing:
+          type: boolean
+        sharing_activity:
+          type: boolean
+        storage_alerts:
+          type: boolean
     api.ApiErrorResponse:
       type: object
       properties:
@@ -234,6 +357,11 @@ components:
       properties:
         name:
           type: string
+    users.RequestUserSettings:
+      type: object
+      properties:
+        settings:
+          $ref: '#/components/schemas/UserSettings'
     users.ResponseUser:
       type: object
       properties:
@@ -251,3 +379,57 @@ components:
       type: object
       allOf:
         - $ref: '#/components/schemas/ResponseUser'
+    users.ResponseUserSettings:
+      type: object
+      properties:
+        settings:
+          $ref: '#/components/schemas/UserSettings'
+        version:
+          type: integer
+          format: int32
+    users.UploadAvatarRequest:
+      type: object
+      properties:
+        avatar:
+          type: string
+          format: binary
+      required:
+        - avatar
+    users.UserSettings:
+      type: object
+      properties:
+        ai:
+          $ref: '#/components/schemas/UserSettingsAI'
+        appearance:
+          type: string
+          enum:
+            - light
+            - dark
+            - system
+          example: light
+        files_view:
+          type: string
+          enum:
+            - list
+            - grid
+          example: list
+        notifications:
+          $ref: '#/components/schemas/UserSettingsNotifications'
+        recent_files:
+          type: boolean
+    users.UserSettingsAI:
+      type: object
+      properties:
+        include_shared_files:
+          type: boolean
+        save_search_history:
+          type: boolean
+    users.UserSettingsNotifications:
+      type: object
+      properties:
+        ai_indexing:
+          type: boolean
+        sharing_activity:
+          type: boolean
+        storage_alerts:
+          type: boolean

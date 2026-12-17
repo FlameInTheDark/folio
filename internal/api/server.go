@@ -6,6 +6,25 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
+// @title           Folio API
+// @version         1.0.0
+// @description     An API for the Folio app
+// @termsOfService  http://swagger.io/terms/
+
+// @contact.name   API Support
+// @contact.url    https://github.com/FlameInTheDark
+// @contact.email  viktorfreedom@gmail.com
+
+// @license.name  Apache 2.0
+// @license.url   http://www.apache.org/licenses/LICENSE-2.0.html
+
+// @host      localhost:3000
+// @BasePath  /api/v1
+
+// @securityDefinitions.apikey ApiKeyAuth
+// @in header
+// @name Authorization
+
 type Server struct {
 	fiber *fiber.App
 	api fiber.Router

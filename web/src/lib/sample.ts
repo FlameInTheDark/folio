@@ -29,6 +29,8 @@ export const defaultPreferences = {
   twoStep: false,
 };
 
+export type Preferences = typeof defaultPreferences;
+
 export const defaultAdmin = {
   workspace: 'Forma Studio',
   contact: 'admin@studioforma.co',

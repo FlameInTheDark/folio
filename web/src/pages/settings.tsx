@@ -11,7 +11,19 @@ import { Choice } from '@/components/common';
 import { FileIcon, Portrait } from '@/components/graphics';
 import { FormDialog } from '@/components/form-dialog';
 import { AvatarCropDialog } from '@/components/avatar-crop-dialog';
-import { AVATAR_ACCEPT, validateAvatarFile } from '@/lib/avatar';
+import {
+  AVATAR_ACCEPT,
+  avatarFileFromResult,
+  avatarImageSrc,
+  validateAvatarFile,
+  type AvatarCropResult,
+} from '@/lib/avatar';
+import {
+  removeCurrentUserAvatar,
+  updateCurrentUserProfile,
+  uploadCurrentUserAvatar,
+  userApiError,
+} from '@/lib/user';
 import { StorageMeter } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -32,8 +44,17 @@ function Profile() {
   const initial = { avatar, name, email, timezone: prefs.timezone };
   const [form, setForm] = useState(initial);
   const [cropFile, setCropFile] = useState<File | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [saving, setSaving] = useState(false);
   const dirty = JSON.stringify(initial) !== JSON.stringify(form);
   const picker = useRef<HTMLInputElement>(null);
+  const lastAvatar = useRef(currentUser.avatar);
+
+  useEffect(() => {
+    if (lastAvatar.current === currentUser.avatar) return;
+    lastAvatar.current = currentUser.avatar;
+    setForm((prev) => ({ ...prev, avatar: currentUser.avatar }));
+  }, [currentUser.avatar]);
 
   function changePhoto(file?: File) {
     if (!file) return;
@@ -44,20 +65,67 @@ function Profile() {
     }
     setCropFile(file);
   }
-  function save(event: FormEvent) {
+
+  async function uploadPhoto(result: AvatarCropResult) {
+    try {
+      await uploadCurrentUserAvatar(avatarFileFromResult(result));
+    } catch (error) {
+      throw new Error(userApiError(error, 'Could not upload your photo. Please try again.'));
+    }
+    const avatar = avatarImageSrc(result.dataUrl);
+    setMembers((list) => list.map((person) => (person.id === 'me' ? { ...person, avatar } : person)));
+    setForm((prev) => ({ ...prev, avatar }));
+    setCropFile(null);
+    toast.success('Profile photo updated');
+  }
+
+  async function removePhoto() {
+    if (removing) return;
+    setRemoving(true);
+    try {
+      const user = await removeCurrentUserAvatar();
+      const avatar = avatarImageSrc(user.avatar);
+      setMembers((list) =>
+        list.map((person) =>
+          person.id === 'me'
+            ? { ...person, avatar, ...(user.name?.trim() ? { name: user.name.trim() } : {}) }
+            : person,
+        ),
+      );
+      setForm((prev) => ({ ...prev, avatar }));
+      toast.success('Profile photo removed');
+    } catch (error) {
+      toast.error(userApiError(error, 'Could not remove your photo. Please try again.'));
+    } finally {
+      setRemoving(false);
+    }
+  }
+  async function save(event: FormEvent) {
     event.preventDefault();
-    if (!form.name.trim()) {
+    if (saving) return;
+    const nextName = form.name.trim();
+    if (!nextName) {
       toast.error('Enter your name.');
       return;
     }
-    const { avatar, timezone, email, name } = form;
-    setMembers((list) =>
-      list.map((person) => (person.id === 'me' ? { ...person, avatar, name: name.trim(), email } : person)),
-    );
-    setPrefs((prev) => ({ ...prev, timezone }));
-    setForm({ ...form, name: name.trim() });
-    addLog('Updated account profile');
-    toast.success('Profile updated');
+    setSaving(true);
+    try {
+      const user = await updateCurrentUserProfile(nextName);
+      const { email, timezone, avatar } = form;
+      const name = user.name?.trim() || nextName;
+      const nextAvatar = user.avatar !== undefined ? avatarImageSrc(user.avatar) : avatar;
+      setMembers((list) =>
+        list.map((person) => (person.id === 'me' ? { ...person, avatar: nextAvatar, name, email } : person)),
+      );
+      setPrefs((prev) => ({ ...prev, timezone }));
+      setForm({ ...form, avatar: nextAvatar, name });
+      addLog('Updated account profile');
+      toast.success('Profile updated');
+    } catch (error) {
+      toast.error(userApiError(error, 'Could not update your profile. Please try again.'));
+    } finally {
+      setSaving(false);
+    }
   }
   return (
     <form onSubmit={save}>
@@ -84,10 +152,11 @@ function Profile() {
         </Button>
         {form.avatar && (
           <button
-            className="icon-btn"
+            className="icon-btn disabled:pointer-events-none disabled:opacity-50"
             type="button"
             aria-label="Remove photo"
-            onClick={() => setForm({ ...form, avatar: undefined })}
+            disabled={removing}
+            onClick={() => void removePhoto()}
           >
             <Trash2 size={17} />
           </button>
@@ -101,11 +170,7 @@ function Profile() {
         onOpenChange={(open) => {
           if (!open) setCropFile(null);
         }}
-        onConfirm={(result) => {
-          // result.base64 is the raw WebP payload for the future upload route.
-          setForm((prev) => ({ ...prev, avatar: result.dataUrl }));
-          setCropFile(null);
-        }}
+        onConfirm={uploadPhoto}
       />
       <div className="config-fields">
         <div className="field">
@@ -147,50 +212,50 @@ function Profile() {
           />
         </div>
       </div>
-      <SaveRow dirty={dirty} reset={() => setForm(initial)} />
+      <SaveRow dirty={dirty} saving={saving} reset={() => setForm(initial)} />
     </form>
   );
 }
 
 function Preferences() {
-  const { prefs, setPrefs } = useWorkspace();
+  const { prefs, updatePreferences } = useWorkspace();
   const [, setHistory] = useStored<unknown[]>('ai-history', []);
   return (
     <section>
-      <ConfigTitle title="Preferences" subtitle="Customize your workspace on this device." />
+      <ConfigTitle title="Preferences" subtitle="Customize your workspace." />
       <SelectRow
         label="Appearance"
         hint="Use a light or dark theme, or follow your system setting."
         options={['Light', 'Dark', 'System']}
         value={prefs.theme}
-        change={(theme) => setPrefs({ ...prefs, theme })}
+        change={(theme) => updatePreferences({ theme })}
       />
       <SelectRow
         label="Default file view"
         hint="Choose how your file list opens."
         options={['List', 'Grid']}
         value={prefs.view}
-        change={(view) => setPrefs({ ...prefs, view })}
+        change={(view) => updatePreferences({ view })}
       />
       <ToggleRow
         label="Show recent files"
         hint="See the files you opened last at the top of My files."
         value={prefs.recent}
-        change={(recent) => setPrefs({ ...prefs, recent })}
+        change={(recent) => updatePreferences({ recent })}
       />
       <h3 className="config-section-label">AI Search</h3>
       <ToggleRow
         label="Include shared files"
         hint="Use files shared with you when searching across all files."
         value={prefs.sharedInSearch}
-        change={(sharedInSearch) => setPrefs({ ...prefs, sharedInSearch })}
+        change={(sharedInSearch) => updatePreferences({ sharedInSearch })}
       />
       <ToggleRow
         label="Save search and chat history"
         hint="Turning this off also clears past searches and conversations on this device."
         value={prefs.aiHistory}
         change={(aiHistory) => {
-          setPrefs({ ...prefs, aiHistory });
+          updatePreferences({ aiHistory });
           if (!aiHistory) {
             setHistory([]);
             toast.success('Search and chat history cleared');
@@ -202,7 +267,7 @@ function Preferences() {
 }
 
 function Notifications() {
-  const { prefs, setPrefs } = useWorkspace();
+  const { prefs, updatePreferences } = useWorkspace();
   return (
     <section>
       <ConfigTitle title="Notification settings" subtitle="Choose which updates appear in your notifications." />
@@ -210,19 +275,19 @@ function Notifications() {
         label="Sharing activity"
         hint="When someone shares a file or folder with you."
         value={prefs.shareUpdates}
-        change={(shareUpdates) => setPrefs({ ...prefs, shareUpdates })}
+        change={(shareUpdates) => updatePreferences({ shareUpdates })}
       />
       <ToggleRow
         label="AI indexing"
         hint="When your new files are ready for AI Search."
         value={prefs.indexUpdates}
-        change={(indexUpdates) => setPrefs({ ...prefs, indexUpdates })}
+        change={(indexUpdates) => updatePreferences({ indexUpdates })}
       />
       <ToggleRow
         label="Storage alerts"
         hint="When your account passes 90% of its storage limit."
         value={prefs.quotaUpdates}
-        change={(quotaUpdates) => setPrefs({ ...prefs, quotaUpdates })}
+        change={(quotaUpdates) => updatePreferences({ quotaUpdates })}
       />
     </section>
   );

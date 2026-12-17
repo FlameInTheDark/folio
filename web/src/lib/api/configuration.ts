@@ -1,7 +1,7 @@
 /* tslint:disable */
 /**
- * Filo API
- * A Filo API
+ * Folio API
+ * An API for the Folio app
  *
  * The version of the OpenAPI document: 1.0.0
  * Contact: viktorfreedom@gmail.com

@@ -3,11 +3,15 @@ package users
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
+	"math"
 
 	"github.com/FlameInTheDark/filo/internal/api"
 	"github.com/FlameInTheDark/filo/internal/api/auth"
+	"github.com/FlameInTheDark/filo/internal/database/settings"
 	"github.com/FlameInTheDark/filo/internal/database/users"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
@@ -23,7 +27,9 @@ import (
 // @Produce      json
 // @Param        id   path      int  true  "User ID"
 // @Success      200     {object}   users.ResponseUserById        "User found"
+//
 //	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+//
 // @Failure      400     {object}  api.ApiErrorResponse          "Incorrect user ID"
 // @Failure		404		{object}	api.ApiErrorResponse	"User not found"
 // @Failure		500		{object}	api.ApiErrorResponse	"Error during request"
@@ -58,7 +64,9 @@ func (e *Entity) GetUserById(c fiber.Ctx) error {
 // @Accept       json
 // @Produce      json
 // @Success      200     {object}   users.ResponseUser        "User found"
+//
 //	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+//
 // @Failure		500		{object}	api.ApiErrorResponse	"Unable to get user data"
 // @Router       /users/me [get]
 func (e *Entity) GetMe(c fiber.Ctx) error {
@@ -84,7 +92,9 @@ func (e *Entity) GetMe(c fiber.Ctx) error {
 // @Produce      json
 // @Param		request body users.RequestUpdateUserProfile true "User profile data to update"
 // @Success      200     {object}   users.ResponseUser        "User data"
+//
 //	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+//
 // @Failure		400		{object}	api.ApiErrorResponse	"Bad request"
 // @Failure		500		{object}	api.ApiErrorResponse	"Unable to update user"
 // @Router       /users/me [patch]
@@ -121,7 +131,9 @@ func (e *Entity) UpdateUserProfile(c fiber.Ctx) error {
 // @Accept       json
 // @Produce      json
 // @Success      200     {object}   users.ResponseUser        "User data"
+//
 //	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+//
 // @Failure		500		{object}	api.ApiErrorResponse	"Unable to remove user avatar"
 // @Router       /users/me/avatar [delete]
 func (e *Entity) RemoveAvatar(c fiber.Ctx) error {
@@ -140,20 +152,20 @@ func (e *Entity) RemoveAvatar(c fiber.Ctx) error {
 }
 
 // UploadAvatar uploads user avatar
-//
-//	@Summary		Upload avatar
-//	@Description	Upload a static WebP avatar, max 256 KB and 512x512 px
-//	@Tags			users
-//	@Accept			mpfd
-//	@Produce		json
-//	@Param			avatar	formData	file	true	"WebP image"
-//	@Success		204		"Avatar saved"
-//	@Failure		400		{object}	api.ApiErrorResponse	"Missing file, invalid image or dimensions too large"
-//	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
-//	@Failure		413		{object}	api.ApiErrorResponse	"File is larger than 256 KB"
-//	@Failure		415		{object}	api.ApiErrorResponse	"Not a WebP image"
-//	@Failure		500		{object}	api.ApiErrorResponse	"Internal server error"
-//	@Router			/users/me/avatar [put]
+// @ID uploadUserAvatar
+// @Summary     Upload avatar
+// @Description Upload a static WebP avatar, max 256 KB and 512x512 px
+// @Tags        users
+// @Param       request body UploadAvatarRequest true "WebP image"
+// @Accept      multipart/form-data
+// @Produce     json
+// @Success     204 "Avatar saved"
+// @Failure     400 {object} api.ApiErrorResponse "Missing file, invalid image or dimensions too large"
+// @Failure     401 {object} api.ApiErrorResponse "Unauthorized"
+// @Failure     413 {object} api.ApiErrorResponse "File is larger than 256 KB"
+// @Failure     415 {object} api.ApiErrorResponse "Not a WebP image"
+// @Failure     500 {object} api.ApiErrorResponse "Internal server error"
+// @Router      /users/me/avatar [put]
 func (e *Entity) UploadAvatar(c fiber.Ctx) error {
 	uid := auth.UserIDFrom(c)
 
@@ -206,5 +218,90 @@ func (e *Entity) UploadAvatar(c fiber.Ctx) error {
 		Name:      u.Name,
 		Avatar:    u.Avatar,
 		CreatedAt: u.CreatedAt.Time,
+	})
+}
+
+// GetSettings returns current user settings
+// @ID getSettings
+// @Summary      Returns current user settings
+// @Description  Returns current user settings
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Success      200     {object}   users.ResponseUserSettings        "User settings"
+//	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+// @Failure		500		{object}	api.ApiErrorResponse	"Unable to get user settings"
+// @Router       /users/me/settings [get]
+func (e *Entity) GetSettings(c fiber.Ctx) error {
+	uid := auth.UserIDFrom(c)
+
+	s, err := e.settings.GetUserSettings(c.Context(), uid)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return c.JSON(ResponseUserSettings{
+				Settings: defaultSettings,
+				Version:  math.MaxInt32,
+			})
+		}
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetUserSettings)
+	}
+	settings := UserSettings{}
+	err = json.Unmarshal(s.Settings, &settings)
+	if err != nil {
+		slog.Error(ErrUnableToParseUserSettings, slog.Any("settings", string(s.Settings)))
+		return c.JSON(ResponseUserSettings{
+			Settings: defaultSettings,
+			Version:  math.MaxInt32,
+		})
+	}
+
+	return c.JSON(ResponseUserSettings{
+		Settings: settings,
+		Version:  s.Version,
+	})
+}
+
+// SetSettings set user settings
+// @ID setUserSettings
+// @Summary      Set user settings
+// @Description  Set user settings
+// @Tags         users
+// @Accept       json
+// @Produce      json
+// @Param		request body users.RequestUserSettings true "User settings to set"
+// @Success      200     {object}   users.ResponseUserSettings        "User settings"
+//	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+// @Failure		400		{object}	api.ApiErrorResponse	"Bad request"
+// @Failure		500		{object}	api.ApiErrorResponse	"Unable to set settings"
+// @Router       /users/me/settings [patch]
+func (e *Entity) SetSettings(c fiber.Ctx) error {
+	uid := auth.UserIDFrom(c)
+
+	param := new(RequestUserSettings)
+	if err := c.Bind().Body(param); err != nil {
+		return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
+	}
+
+	err := param.Settings.Validate()
+	if err != nil {
+		return api.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+
+	data, err := json.Marshal(param.Settings)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToParseUserSettings)
+	}
+
+	ns, err := e.settings.SetUserSettings(c.Context(), settings.SetUserSettingsParams{
+		UserID:   uid,
+		Settings: data,
+	})
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToUpdateUserSettings)
+	}
+
+	return c.JSON(ResponseUserSettings{
+		Settings: param.Settings,
+		Version:  ns.Version,
 	})
 }

@@ -7,14 +7,18 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/FlameInTheDark/filo/internal/database/nodes"
+	"github.com/FlameInTheDark/filo/internal/database/settings"
+	storageusage "github.com/FlameInTheDark/filo/internal/database/storageeusage"
 	"github.com/FlameInTheDark/filo/internal/database/users"
 )
 
 type DB struct {
 	Pool *pgxpool.Pool
 
-	Users *users.Queries
-	Nodes *nodes.Queries
+	Users        *users.Queries
+	Nodes        *nodes.Queries
+	Settings     *settings.Queries
+	StorageUsage *storageusage.Queries
 }
 
 func NewDatabase(ctx context.Context, dsn string) (*DB, error) {
@@ -29,9 +33,11 @@ func NewDatabase(ctx context.Context, dsn string) (*DB, error) {
 	}
 
 	return &DB{
-		Pool:  pool,
-		Users: users.New(pool),
-		Nodes: nodes.New(pool),
+		Pool:         pool,
+		Users:        users.New(pool),
+		Nodes:        nodes.New(pool),
+		Settings:     settings.New(pool),
+		StorageUsage: storageusage.New(pool),
 	}, nil
 }
 

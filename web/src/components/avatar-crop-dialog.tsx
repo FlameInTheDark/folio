@@ -264,7 +264,7 @@ export function AvatarCropDialog({
 }: {
   file: File | null;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (result: AvatarCropResult) => void;
+  onConfirm: (result: AvatarCropResult) => void | Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -275,7 +275,7 @@ export function AvatarCropDialog({
     setError(null);
     try {
       const result = await renderAvatarCrop(image, cropState);
-      onConfirm(result);
+      await onConfirm(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not crop the image.');
     } finally {

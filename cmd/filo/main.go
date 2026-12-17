@@ -44,7 +44,7 @@ func main() {
 	}
 
 	kratos := auth.NewKratosClient(cfg.Auth.KratosPublicURI)
-	kratosCallback := auth.NewKratosHook(db.Users, node, cfg.Auth.KratosWebhookSecret)
+	kratosCallback := auth.NewKratosHook(db.Users, db.Nodes, db.StorageUsage, node, cfg.Auth.KratosWebhookSecret)
 
 	server := api.NewServer()
 	server.RegisterMiddlewares(
@@ -55,10 +55,10 @@ func main() {
 			AllowCredentials: true,
 		}),
 		auth.RequireSession(kratos),
-		auth.EnsureUser(db.Pool, node),
+		auth.ResolveUser(db.Users),
 	)
 	server.RegisterHandlers(
-		users.New(db.Users),
+		users.New(db.Users, db.Settings),
 	)
 	server.RegisterAuthHook(kratosCallback)
 

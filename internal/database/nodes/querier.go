@@ -9,13 +9,37 @@ import (
 )
 
 type Querier interface {
-	CreateChildNode(ctx context.Context, arg CreateChildNodeParams) (Node, error)
+	CanReadNode(ctx context.Context, arg CanReadNodeParams) (bool, error)
+	CanWriteNode(ctx context.Context, arg CanWriteNodeParams) (bool, error)
+	CreateFileNode(ctx context.Context, arg CreateFileNodeParams) (Node, error)
+	CreateFolder(ctx context.Context, arg CreateFolderParams) (Node, error)
+	CreateRootNode(ctx context.Context, arg CreateRootNodeParams) (Node, error)
+	DeleteNodesByIDs(ctx context.Context, ids []int64) error
+	FilterReadableNodeIDs(ctx context.Context, arg FilterReadableNodeIDsParams) ([]int64, error)
+	FindListColumnMismatches(ctx context.Context, batch int32) ([]int64, error)
+	GetChildByName(ctx context.Context, arg GetChildByNameParams) (Node, error)
+	GetNode(ctx context.Context, id int64) (Node, error)
 	GetNodeForUpdate(ctx context.Context, id int64) (Node, error)
-	ListAncestors(ctx context.Context, id int64) ([]Node, error)
-	ListSubtree(ctx context.Context, rootPath string) ([]Node, error)
+	GetNodesByIDs(ctx context.Context, ids []int64) ([]GetNodesByIDsRow, error)
+	GetRootNode(ctx context.Context, ownerID int64) (Node, error)
+	ListAncestors(ctx context.Context, id int64) ([]ListAncestorsRow, error)
+	ListChildren(ctx context.Context, arg ListChildrenParams) ([]ListChildrenRow, error)
+	ListChildrenByModified(ctx context.Context, arg ListChildrenByModifiedParams) ([]ListChildrenByModifiedRow, error)
+	ListExpiredNodeIDs(ctx context.Context, batch int32) ([]int64, error)
+	ListFolders(ctx context.Context, ownerID int64) ([]ListFoldersRow, error)
+	ListNodeNames(ctx context.Context, ids []int64) ([]ListNodeNamesRow, error)
+	ListSharedWithUser(ctx context.Context, userID int64) ([]ListSharedWithUserRow, error)
+	ListSubtreeFiles(ctx context.Context, arg ListSubtreeFilesParams) ([]ListSubtreeFilesRow, error)
+	ListTrash(ctx context.Context, arg ListTrashParams) ([]ListTrashRow, error)
 	MoveSubtree(ctx context.Context, arg MoveSubtreeParams) error
+	RefreshHasACL(ctx context.Context, id int64) error
+	RenameNode(ctx context.Context, arg RenameNodeParams) (Node, error)
+	RestoreSubtree(ctx context.Context, arg RestoreSubtreeParams) error
+	SetCurrentVersion(ctx context.Context, arg SetCurrentVersionParams) error
+	SetNodeAppearance(ctx context.Context, arg SetNodeAppearanceParams) (Node, error)
 	SetParent(ctx context.Context, arg SetParentParams) error
-	UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Node, error)
+	SoftDeleteSubtree(ctx context.Context, arg SoftDeleteSubtreeParams) error
+	SumFolderUsage(ctx context.Context, rootPath string) (SumFolderUsageRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

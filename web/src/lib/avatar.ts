@@ -29,6 +29,21 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
+/** Converts a backend avatar value (raw WebP base64, URL, or data URL) to an <img> source. */
+export function avatarImageSrc(avatar?: string | null): string | undefined {
+  const value = avatar?.trim();
+  if (!value) return undefined;
+  if (/^(?:data:|https?:|blob:|\/)/i.test(value)) return value;
+  return `data:${AVATAR_MIME};base64,${value}`;
+}
+
+export function avatarFileFromResult(result: AvatarCropResult): File {
+  const binary = atob(result.base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new File([bytes], 'avatar.webp', { type: result.mimeType });
+}
+
 export function validateAvatarFile(file: File): string | null {
   if (!supportedTypes.includes(file.type)) {
     return 'Choose a PNG, JPEG, or WebP image.';

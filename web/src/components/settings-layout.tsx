@@ -106,16 +106,16 @@ export function SelectRow({ label, hint, value, change, options }: SelectProps &
   );
 }
 
-export function SaveRow({ reset, dirty }: { reset: () => void; dirty: boolean }) {
+export function SaveRow({ reset, dirty, saving }: { reset: () => void; dirty: boolean; saving?: boolean }) {
   return (
     <div className="mt-8 flex items-center justify-end gap-3">
       {dirty && (
-        <Button type="button" variant="ghost" onClick={reset}>
+        <Button type="button" variant="ghost" disabled={saving} onClick={reset}>
           Discard
         </Button>
       )}
-      <Button type="submit" disabled={!dirty}>
-        Save changes
+      <Button type="submit" disabled={!dirty || saving}>
+        {saving ? 'Saving…' : 'Save changes'}
       </Button>
     </div>
   );

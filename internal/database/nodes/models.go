@@ -54,6 +54,48 @@ func (ns NullNodeKind) Value() (driver.Value, error) {
 	return string(ns.NodeKind), nil
 }
 
+type ShareRole string
+
+const (
+	ShareRoleViewer ShareRole = "viewer"
+	ShareRoleEditor ShareRole = "editor"
+)
+
+func (e *ShareRole) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ShareRole(s)
+	case string:
+		*e = ShareRole(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ShareRole: %T", src)
+	}
+	return nil
+}
+
+type NullShareRole struct {
+	ShareRole ShareRole
+	Valid     bool // Valid is true if ShareRole is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullShareRole) Scan(value interface{}) error {
+	if value == nil {
+		ns.ShareRole, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ShareRole.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullShareRole) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ShareRole), nil
+}
+
 type Node struct {
 	ID               int64
 	OwnerID          int64
@@ -65,4 +107,9 @@ type Node struct {
 	DeletedAt        pgtype.Timestamptz
 	Icon             *string
 	Color            *string
+	SizeBytes        *int64
+	MimeType         *string
+	ModifiedAt       pgtype.Timestamptz
+	HasAcl           bool
+	PurgeAfter       pgtype.Timestamptz
 }

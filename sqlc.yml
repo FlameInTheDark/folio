@@ -26,3 +26,32 @@ sql:
         overrides:
         - db_type: ltree
           go_type: string
+
+- engine: "postgresql"
+  schema: "internal/database/migrations"
+  queries: "internal/database/schema/settings/query.sql"
+  gen:
+      go:
+        package: "settings"
+        out: "internal/database/settings"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+        - db_type: "jsonb"
+          go_type: "encoding/json.RawMessage"
+        - db_type: "pg_catalog.jsonb"
+          go_type: "encoding/json.RawMessage"
+
+- engine: "postgresql"
+  schema: "internal/database/migrations"
+  queries: "internal/database/schema/storageusage/query.sql"
+  gen:
+      go:
+        package: "storageusage"
+        out: "internal/database/storageeusage"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true

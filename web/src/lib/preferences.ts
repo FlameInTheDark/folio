@@ -1,0 +1,83 @@
+import type { UserSettings } from './api/models/user-settings';
+import type { Preferences } from './sample';
+
+function themeToApi(theme: string): UserSettings['appearance'] {
+  if (theme === 'Dark') return 'dark';
+  if (theme === 'System') return 'system';
+  return 'light';
+}
+
+function themeFromApi(theme?: string): Preferences['theme'] | undefined {
+  switch (theme?.toLowerCase()) {
+    case 'light':
+      return 'Light';
+    case 'dark':
+      return 'Dark';
+    case 'system':
+      return 'System';
+    default:
+      return undefined;
+  }
+}
+
+function viewToApi(view: string): UserSettings['files_view'] {
+  return view === 'Grid' ? 'grid' : 'list';
+}
+
+function viewFromApi(view?: string): Preferences['view'] | undefined {
+  switch (view?.toLowerCase()) {
+    case 'list':
+      return 'List';
+    case 'grid':
+      return 'Grid';
+    default:
+      return undefined;
+  }
+}
+
+export function preferencesToUserSettings(prefs: Preferences): UserSettings {
+  return {
+    appearance: themeToApi(prefs.theme),
+    files_view: viewToApi(prefs.view),
+    recent_files: prefs.recent,
+    ai: {
+      include_shared_files: prefs.sharedInSearch,
+      save_search_history: prefs.aiHistory,
+    },
+    notifications: {
+      sharing_activity: prefs.shareUpdates,
+      ai_indexing: prefs.indexUpdates,
+      storage_alerts: prefs.quotaUpdates,
+    },
+  };
+}
+
+export function applyUserSettings(prefs: Preferences, settings?: UserSettings | null): Preferences {
+  if (!settings) return prefs;
+  const next = { ...prefs };
+
+  const theme = themeFromApi(settings.appearance);
+  if (theme) next.theme = theme;
+
+  const view = viewFromApi(settings.files_view);
+  if (view) next.view = view;
+
+  if (typeof settings.recent_files === 'boolean') next.recent = settings.recent_files;
+  if (typeof settings.ai?.include_shared_files === 'boolean') {
+    next.sharedInSearch = settings.ai.include_shared_files;
+  }
+  if (typeof settings.ai?.save_search_history === 'boolean') {
+    next.aiHistory = settings.ai.save_search_history;
+  }
+  if (typeof settings.notifications?.sharing_activity === 'boolean') {
+    next.shareUpdates = settings.notifications.sharing_activity;
+  }
+  if (typeof settings.notifications?.ai_indexing === 'boolean') {
+    next.indexUpdates = settings.notifications.ai_indexing;
+  }
+  if (typeof settings.notifications?.storage_alerts === 'boolean') {
+    next.quotaUpdates = settings.notifications.storage_alerts;
+  }
+
+  return next;
+}

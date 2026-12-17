@@ -3,8 +3,11 @@ package auth
 import (
 	"context"
 	"crypto/subtle"
+	"log/slog"
 	"time"
 
+	"github.com/FlameInTheDark/filo/internal/database/nodes"
+	storageusage "github.com/FlameInTheDark/filo/internal/database/storageeusage"
 	"github.com/FlameInTheDark/filo/internal/database/users"
 	"github.com/bwmarrin/snowflake"
 	"github.com/gofiber/fiber/v3"
@@ -13,16 +16,20 @@ import (
 )
 
 type Kratos struct {
-	Users  users.Querier
-	Secret string
-	Node   *snowflake.Node
+	Users        users.Querier
+	Nodes        nodes.Querier
+	StorageUsage storageusage.Querier
+	Secret       string
+	Node         *snowflake.Node
 }
 
-func NewKratosHook(users users.Querier, node *snowflake.Node, secret string) *Kratos {
+func NewKratosHook(users users.Querier, nodes nodes.Querier, storageUsage storageusage.Querier, node *snowflake.Node, secret string) *Kratos {
 	return &Kratos{
-		Users: users,
-		Secret: secret,
-		Node: node,
+		Users:        users,
+		Nodes:        nodes,
+		StorageUsage: storageUsage,
+		Secret:       secret,
+		Node:         node,
 	}
 }
 
@@ -53,13 +60,32 @@ func (h *Kratos) AfterRegistration(c fiber.Ctx) error {
 		return errors.Wrap(err, "unable to scan UUID from kratos")
 	}
 
-	if _, err := h.Users.EnsureUser(ctx, users.EnsureUserParams{
+	uid, err := h.Users.EnsureUser(ctx, users.EnsureUserParams{
 		ID:       h.Node.Generate().Int64(),
 		KratosID: u,
 		Email:    p.Traits.Email,
 		Name:     p.Traits.Name,
-	}); err != nil {
+	})
+	if err != nil {
+		slog.Error("unable to create new user", slog.String("error", err.Error()))
 		return c.SendStatus(fiber.StatusInternalServerError)
 	}
+
+	_, err = h.Nodes.CreateRootNode(ctx, nodes.CreateRootNodeParams{
+		ID:      h.Node.Generate().Int64(),
+		OwnerID: uid,
+		Name:    "root",
+	})
+	if err != nil {
+		slog.Error("unable to create new user root node", slog.String("error", err.Error()))
+		return c.SendStatus(fiber.StatusInternalServerError)
+	}
+
+	_, err = h.StorageUsage.CreateUserStorageUsage(ctx, uid)
+	if err != nil {
+		slog.Error("unable to create new user storage usage", slog.String("error", err.Error()))
+		return c.SendStatus(fiber.StatusInternalServerError)
+	}
+
 	return c.SendStatus(fiber.StatusOK) // body is ignored with parse: false
 }

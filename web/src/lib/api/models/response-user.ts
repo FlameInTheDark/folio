@@ -1,8 +1,8 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * Filo API
- * A Filo API
+ * Folio API
+ * An API for the Folio app
  *
  * The version of the OpenAPI document: 1.0.0
  * Contact: viktorfreedom@gmail.com
@@ -15,6 +15,7 @@
 
 
 export interface ResponseUser {
+    'avatar'?: string;
     'createdAt'?: string;
     'iD'?: number;
     'name'?: string;

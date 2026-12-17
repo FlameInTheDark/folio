@@ -13,4 +13,7 @@ const (
 	ErrAvatarDimensionsAreTooLarge = "Avatar dimensions are too large"
 	ErrInvalidAvatarImage = "Invalid avatar image"
 	ErrUnableToSetAvatar = "Unable to set avatar"
+	ErrUnableToGetUserSettings = "Unable to get user settings"
+	ErrUnableToParseUserSettings = "Unable to parse user settings"
+	ErrUnableToUpdateUserSettings = "Unable to update user settings"
 )

@@ -1,8 +1,8 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * Filo API
- * A Filo API
+ * Folio API
+ * An API for the Folio app
  *
  * The version of the OpenAPI document: 1.0.0
  * Contact: viktorfreedom@gmail.com
@@ -22,11 +22,17 @@ import { DUMMY_BASE_URL, assertParamExists, setApiKeyToObject, setBasicAuthToObj
 // @ts-ignore
 import { BASE_PATH, COLLECTION_FORMATS, type RequestArgs, BaseAPI, RequiredError, operationServerMap } from '../base';
 // @ts-ignore
+import type { ApiApiErrorResponse } from '../models';
+// @ts-ignore
 import type { UsersRequestUpdateUserProfile } from '../models';
+// @ts-ignore
+import type { UsersRequestUserSettings } from '../models';
 // @ts-ignore
 import type { UsersResponseUser } from '../models';
 // @ts-ignore
 import type { UsersResponseUserById } from '../models';
+// @ts-ignore
+import type { UsersResponseUserSettings } from '../models';
 /**
  * UsersApi - axios parameter creator
  */
@@ -40,6 +46,36 @@ export const UsersApiAxiosParamCreator = function (configuration?: Configuration
          */
         getMe: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
             const localVarPath = `/users/me`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns current user settings
+         * @summary Returns current user settings
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getSettings: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/users/me/settings`;
             // use dummy base URL string because the URL constructor only accepts absolute URLs.
             const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
             let baseOptions;
@@ -97,6 +133,71 @@ export const UsersApiAxiosParamCreator = function (configuration?: Configuration
             };
         },
         /**
+         * Removes avatar from user profile
+         * @summary Removes avatar from user profile
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        removeUserAvatar: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/users/me/avatar`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'DELETE', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Set user settings
+         * @summary Set user settings
+         * @param {UsersRequestUserSettings} usersRequestUserSettings User settings to set
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        setUserSettings: async (usersRequestUserSettings: UsersRequestUserSettings, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'usersRequestUserSettings' is not null or undefined
+            assertParamExists('setUserSettings', 'usersRequestUserSettings', usersRequestUserSettings)
+            const localVarPath = `/users/me/settings`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PATCH', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(usersRequestUserSettings, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Updates user profile data
          * @summary Updates user profile data
          * @param {UsersRequestUpdateUserProfile} usersRequestUpdateUserProfile User profile data to update
@@ -131,6 +232,46 @@ export const UsersApiAxiosParamCreator = function (configuration?: Configuration
                 options: localVarRequestOptions,
             };
         },
+        /**
+         * Upload a static WebP avatar, max 256 KB and 512x512 px
+         * @summary Upload avatar
+         * @param {File} avatar 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        uploadUserAvatar: async (avatar: File, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'avatar' is not null or undefined
+            assertParamExists('uploadUserAvatar', 'avatar', avatar)
+            const localVarPath = `/users/me/avatar`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+            const localVarFormParams = new ((configuration && configuration.formDataCtor) || FormData)();
+
+
+            if (avatar !== undefined) { 
+                localVarFormParams.append('avatar', avatar as any);
+            }
+            localVarHeaderParameter['Content-Type'] = 'multipart/form-data';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = localVarFormParams;
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
     }
 };
 
@@ -153,6 +294,18 @@ export const UsersApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Returns current user settings
+         * @summary Returns current user settings
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getSettings(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<UsersResponseUserSettings>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getSettings(options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['UsersApi.getSettings']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Returns user data by ID
          * @summary Returns user data by ID
          * @param {number} id User ID
@@ -166,6 +319,31 @@ export const UsersApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Removes avatar from user profile
+         * @summary Removes avatar from user profile
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async removeUserAvatar(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<UsersResponseUser>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.removeUserAvatar(options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['UsersApi.removeUserAvatar']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Set user settings
+         * @summary Set user settings
+         * @param {UsersRequestUserSettings} usersRequestUserSettings User settings to set
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async setUserSettings(usersRequestUserSettings: UsersRequestUserSettings, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<UsersResponseUserSettings>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.setUserSettings(usersRequestUserSettings, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['UsersApi.setUserSettings']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Updates user profile data
          * @summary Updates user profile data
          * @param {UsersRequestUpdateUserProfile} usersRequestUpdateUserProfile User profile data to update
@@ -176,6 +354,19 @@ export const UsersApiFp = function(configuration?: Configuration) {
             const localVarAxiosArgs = await localVarAxiosParamCreator.updateUserProfile(usersRequestUpdateUserProfile, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['UsersApi.updateUserProfile']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Upload a static WebP avatar, max 256 KB and 512x512 px
+         * @summary Upload avatar
+         * @param {File} avatar 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async uploadUserAvatar(avatar: File, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.uploadUserAvatar(avatar, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['UsersApi.uploadUserAvatar']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
     }
@@ -197,6 +388,15 @@ export const UsersApiFactory = function (configuration?: Configuration, basePath
             return localVarFp.getMe(options).then((request) => request(axios, basePath));
         },
         /**
+         * Returns current user settings
+         * @summary Returns current user settings
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getSettings(options?: RawAxiosRequestConfig): AxiosPromise<UsersResponseUserSettings> {
+            return localVarFp.getSettings(options).then((request) => request(axios, basePath));
+        },
+        /**
          * Returns user data by ID
          * @summary Returns user data by ID
          * @param {UsersApiGetUserByIDRequest} requestParameters Request parameters.
@@ -207,6 +407,25 @@ export const UsersApiFactory = function (configuration?: Configuration, basePath
             return localVarFp.getUserByID(requestParameters.id, options).then((request) => request(axios, basePath));
         },
         /**
+         * Removes avatar from user profile
+         * @summary Removes avatar from user profile
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        removeUserAvatar(options?: RawAxiosRequestConfig): AxiosPromise<UsersResponseUser> {
+            return localVarFp.removeUserAvatar(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Set user settings
+         * @summary Set user settings
+         * @param {UsersApiSetUserSettingsRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        setUserSettings(requestParameters: UsersApiSetUserSettingsRequest, options?: RawAxiosRequestConfig): AxiosPromise<UsersResponseUserSettings> {
+            return localVarFp.setUserSettings(requestParameters.usersRequestUserSettings, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Updates user profile data
          * @summary Updates user profile data
          * @param {UsersApiUpdateUserProfileRequest} requestParameters Request parameters.
@@ -215,6 +434,16 @@ export const UsersApiFactory = function (configuration?: Configuration, basePath
          */
         updateUserProfile(requestParameters: UsersApiUpdateUserProfileRequest, options?: RawAxiosRequestConfig): AxiosPromise<UsersResponseUser> {
             return localVarFp.updateUserProfile(requestParameters.usersRequestUpdateUserProfile, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Upload a static WebP avatar, max 256 KB and 512x512 px
+         * @summary Upload avatar
+         * @param {UsersApiUploadUserAvatarRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        uploadUserAvatar(requestParameters: UsersApiUploadUserAvatarRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.uploadUserAvatar(requestParameters.avatar, options).then((request) => request(axios, basePath));
         },
     };
 };
@@ -232,6 +461,14 @@ export interface UsersApiInterface {
     getMe(options?: RawAxiosRequestConfig): AxiosPromise<UsersResponseUser>;
 
     /**
+     * Returns current user settings
+     * @summary Returns current user settings
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    getSettings(options?: RawAxiosRequestConfig): AxiosPromise<UsersResponseUserSettings>;
+
+    /**
      * Returns user data by ID
      * @summary Returns user data by ID
      * @param {UsersApiGetUserByIDRequest} requestParameters Request parameters.
@@ -241,6 +478,23 @@ export interface UsersApiInterface {
     getUserByID(requestParameters: UsersApiGetUserByIDRequest, options?: RawAxiosRequestConfig): AxiosPromise<UsersResponseUserById>;
 
     /**
+     * Removes avatar from user profile
+     * @summary Removes avatar from user profile
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    removeUserAvatar(options?: RawAxiosRequestConfig): AxiosPromise<UsersResponseUser>;
+
+    /**
+     * Set user settings
+     * @summary Set user settings
+     * @param {UsersApiSetUserSettingsRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    setUserSettings(requestParameters: UsersApiSetUserSettingsRequest, options?: RawAxiosRequestConfig): AxiosPromise<UsersResponseUserSettings>;
+
+    /**
      * Updates user profile data
      * @summary Updates user profile data
      * @param {UsersApiUpdateUserProfileRequest} requestParameters Request parameters.
@@ -248,6 +502,15 @@ export interface UsersApiInterface {
      * @throws {RequiredError}
      */
     updateUserProfile(requestParameters: UsersApiUpdateUserProfileRequest, options?: RawAxiosRequestConfig): AxiosPromise<UsersResponseUser>;
+
+    /**
+     * Upload a static WebP avatar, max 256 KB and 512x512 px
+     * @summary Upload avatar
+     * @param {UsersApiUploadUserAvatarRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    uploadUserAvatar(requestParameters: UsersApiUploadUserAvatarRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
 
 }
 
@@ -262,6 +525,16 @@ export interface UsersApiGetUserByIDRequest {
 }
 
 /**
+ * Request parameters for setUserSettings operation in UsersApi.
+ */
+export interface UsersApiSetUserSettingsRequest {
+    /**
+     * User settings to set
+     */
+    readonly usersRequestUserSettings: UsersRequestUserSettings
+}
+
+/**
  * Request parameters for updateUserProfile operation in UsersApi.
  */
 export interface UsersApiUpdateUserProfileRequest {
@@ -269,6 +542,13 @@ export interface UsersApiUpdateUserProfileRequest {
      * User profile data to update
      */
     readonly usersRequestUpdateUserProfile: UsersRequestUpdateUserProfile
+}
+
+/**
+ * Request parameters for uploadUserAvatar operation in UsersApi.
+ */
+export interface UsersApiUploadUserAvatarRequest {
+    readonly avatar: File
 }
 
 /**
@@ -286,6 +566,16 @@ export class UsersApi extends BaseAPI implements UsersApiInterface {
     }
 
     /**
+     * Returns current user settings
+     * @summary Returns current user settings
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getSettings(options?: RawAxiosRequestConfig) {
+        return UsersApiFp(this.configuration).getSettings(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
      * Returns user data by ID
      * @summary Returns user data by ID
      * @param {UsersApiGetUserByIDRequest} requestParameters Request parameters.
@@ -297,6 +587,27 @@ export class UsersApi extends BaseAPI implements UsersApiInterface {
     }
 
     /**
+     * Removes avatar from user profile
+     * @summary Removes avatar from user profile
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public removeUserAvatar(options?: RawAxiosRequestConfig) {
+        return UsersApiFp(this.configuration).removeUserAvatar(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Set user settings
+     * @summary Set user settings
+     * @param {UsersApiSetUserSettingsRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public setUserSettings(requestParameters: UsersApiSetUserSettingsRequest, options?: RawAxiosRequestConfig) {
+        return UsersApiFp(this.configuration).setUserSettings(requestParameters.usersRequestUserSettings, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
      * Updates user profile data
      * @summary Updates user profile data
      * @param {UsersApiUpdateUserProfileRequest} requestParameters Request parameters.
@@ -305,6 +616,17 @@ export class UsersApi extends BaseAPI implements UsersApiInterface {
      */
     public updateUserProfile(requestParameters: UsersApiUpdateUserProfileRequest, options?: RawAxiosRequestConfig) {
         return UsersApiFp(this.configuration).updateUserProfile(requestParameters.usersRequestUpdateUserProfile, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Upload a static WebP avatar, max 256 KB and 512x512 px
+     * @summary Upload avatar
+     * @param {UsersApiUploadUserAvatarRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public uploadUserAvatar(requestParameters: UsersApiUploadUserAvatarRequest, options?: RawAxiosRequestConfig) {
+        return UsersApiFp(this.configuration).uploadUserAvatar(requestParameters.avatar, options).then((request) => request(this.axios, this.basePath));
     }
 }
 
