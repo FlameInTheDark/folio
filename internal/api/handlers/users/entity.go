@@ -4,17 +4,18 @@ import (
 	"github.com/FlameInTheDark/filo/internal/database/settings"
 	"github.com/FlameInTheDark/filo/internal/database/users"
 	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Entity struct {
-	users    users.Querier
-	settings settings.Querier
+	users    *users.Queries
+	settings *settings.Queries
 }
 
-func New(users users.Querier, settings settings.Querier) *Entity {
+func New(pool *pgxpool.Pool) *Entity {
 	return &Entity{
-		users:    users,
-		settings: settings,
+		users:    users.New(pool),
+		settings: settings.New(pool),
 	}
 }
 

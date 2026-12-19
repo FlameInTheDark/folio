@@ -14,8 +14,11 @@ import (
 	"github.com/pkg/errors"
 )
 
+const presignTimeout = 30 * time.Minute
+
 type S3Storage struct {
-	client *s3.Client
+	client  *s3.Client
+	presign *s3.PresignClient
 
 	bucket string
 }
@@ -60,9 +63,12 @@ func NewS3Storage(ctx context.Context, auth S3Auth) (*S3Storage, error) {
 		return nil, errors.Wrap(err, "s3 storage is unreachable")
 	}
 
+	presign := s3.NewPresignClient(client)
+
 	return &S3Storage{
-		client: client,
-		bucket: auth.Bucket,
+		client:  client,
+		presign: presign,
+		bucket:  auth.Bucket,
 	}, nil
 }
 
@@ -104,7 +110,7 @@ func (s *S3Storage) Delete(ctx context.Context, object string) error {
 	return nil
 }
 
-func (s *S3Storage) ListObjects(ctx context.Context, prefix string) ([]storage.ObjectMeta, error) {
+func (s *S3Storage) ListObjects(ctx context.Context, prefix string) ([]storage.ObjectItem, error) {
 	out, err := s.client.ListObjects(ctx, &s3.ListObjectsInput{
 		Bucket: aws.String(s.bucket),
 		Prefix: aws.String(prefix),
@@ -113,10 +119,10 @@ func (s *S3Storage) ListObjects(ctx context.Context, prefix string) ([]storage.O
 		return nil, errors.Wrap(err, "unable to list objects")
 	}
 
-	list := make([]storage.ObjectMeta, len(out.Contents))
+	list := make([]storage.ObjectItem, len(out.Contents))
 
 	for i, o := range out.Contents {
-		list[i] = storage.ObjectMeta{
+		list[i] = storage.ObjectItem{
 			Key:  *o.Key,
 			Size: *o.Size,
 		}
@@ -141,4 +147,63 @@ func (s *S3Storage) MoveObject(ctx context.Context, from, to string) error {
 		return errors.Wrap(err, "unable to delete old object during the move")
 	}
 	return nil
+}
+
+func (s *S3Storage) PresignPut(ctx context.Context, key, contentType, checksumBas64 string, size int64) (string, map[string][]string, error) {
+	res, err := s.presign.PresignPutObject(
+		ctx,
+		&s3.PutObjectInput{
+			Bucket:         aws.String(s.bucket),
+			Key:            aws.String(key),
+			ContentType:    aws.String(contentType),
+			ChecksumSHA256: aws.String(checksumBas64),
+			ContentLength:  aws.Int64(size),
+		},
+		s3.WithPresignExpires(presignTimeout),
+	)
+	if err != nil {
+		return "", nil, errors.Wrap(err, "unable to create presigned put")
+	}
+	return res.URL, res.SignedHeader, nil
+}
+
+func (s *S3Storage) PresignGet(ctx context.Context, key, mimeType string, inline bool) (string, error) {
+	param := &s3.GetObjectInput{
+		Bucket:              aws.String(s.bucket),
+		Key:                 aws.String(key),
+		ResponseContentType: aws.String(mimeType),
+	}
+	if inline {
+		param.ResponseContentDisposition = aws.String("inline")
+	}
+	res, err := s.presign.PresignGetObject(
+		ctx,
+		param,
+		s3.WithPresignExpires(presignTimeout),
+	)
+	if err != nil {
+		return "", errors.Wrap(err, "unable to create presigned get")
+	}
+	return res.URL, nil
+}
+
+func (s *S3Storage) Head(ctx context.Context, key string) (*storage.ObjectMeta, error) {
+	obj, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return nil, err
+	}
+	meta := &storage.ObjectMeta{
+		Key:  key,
+		Size: *obj.ContentLength,
+	}
+	if obj.ContentType != nil {
+		meta.MimeType = *obj.ContentType
+	}
+	if obj.ChecksumSHA256 != nil {
+		meta.SHA256 = *obj.ChecksumSHA256
+	}
+	return meta, nil
 }

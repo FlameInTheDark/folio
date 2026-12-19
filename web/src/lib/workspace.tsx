@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session } from '@ory/client-fetch';
 import { delMany } from 'idb-keyval';
 import { toast } from 'sonner';
+import type { Breadcrumb } from './api/models/breadcrumb';
+import type { ResponseListing } from './api/models/response-listing';
 import { getSession, logout, type SessionState } from './auth';
 import { avatarImageSrc } from './avatar';
 import {
@@ -10,10 +12,14 @@ import {
   updateCurrentUserSettings,
   userApiError,
 } from './user';
+import { fileApiError, getRoot, getRootNodes, listAncestors, listChildren } from './file-api';
 import { applyUserSettings, preferencesToUserSettings } from './preferences';
 import {
   ancestors,
+  breadcrumbToFolder,
   byRecent,
+  fileItemToItem,
+  folderItemToItem,
   GB,
   isDeleted,
   makeId,
@@ -78,6 +84,52 @@ function identityTraits(session: Session): { email?: string; name?: string } {
   };
 }
 
+const LIST_PAGE_SIZE = 50;
+
+function listingItems(listing: ResponseListing, parent: string, existing: Item[]): Item[] {
+  const previousById = new Map(existing.map((item) => [item.id, item]));
+  return [
+    ...(listing.folders ?? []).map((folder) =>
+      folderItemToItem(folder, parent, folder.id ? previousById.get(folder.id) : undefined),
+    ),
+    ...(listing.files ?? []).map((file) =>
+      fileItemToItem(file, parent, file.id ? previousById.get(file.id) : undefined),
+    ),
+  ];
+}
+
+function replaceDirectoryListing(listing: ResponseListing, parent: string, existing: Item[], replaceAll: boolean) {
+  const mapped = listingItems(listing, parent, existing);
+  if (replaceAll) return mapped;
+  return [...existing.filter((item) => item.parent !== parent), ...mapped];
+}
+
+function appendDirectoryListing(listing: ResponseListing, parent: string, existing: Item[]) {
+  const mapped = listingItems(listing, parent, existing);
+  const known = new Set(existing.map((item) => item.id));
+  return [...existing, ...mapped.filter((item) => !known.has(item.id))];
+}
+
+function mergeAncestorFolders(existing: Item[], breadcrumbs: Breadcrumb[]) {
+  if (!breadcrumbs.length) return existing;
+  const result = [...existing];
+  let parent = '';
+  for (const crumb of breadcrumbs) {
+    if (!crumb.id) continue;
+    if (crumb.kind === 'root') {
+      parent = crumb.id;
+      continue;
+    }
+    const index = result.findIndex((item) => item.id === crumb.id);
+    const previous = index >= 0 ? result[index] : undefined;
+    const folder = breadcrumbToFolder(crumb, parent, previous);
+    if (index >= 0) result[index] = folder;
+    else result.push(folder);
+    parent = crumb.id;
+  }
+  return result;
+}
+
 function useWorkspaceState() {
   const { route, page, section, query } = useRoute();
   const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
@@ -94,9 +146,23 @@ function useWorkspaceState() {
   const [drawer, setDrawer] = useState(false);
   const [modal, setModal] = useState<Modal | null>(null);
   const [dark, setDark] = useState(false);
+  const [rootId, setRootId] = useState<string | null>(null);
+  const [rootLoading, setRootLoading] = useState(false);
+  const [breadcrumbs, setBreadcrumbs] = useState<Breadcrumb[]>([]);
+  const [directoryLoading, setDirectoryLoading] = useState(false);
+  const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [directoryVersion, setDirectoryVersion] = useState(0);
+  const remoteInitialized = useRef(false);
+  const directoryRequest = useRef(0);
   const currentUser = members.find((person) => person.id === 'me') ?? members[0] ?? people[0];
   const publicView =
-    authStatus !== 'authenticated' || page === 'login' || page === 'register' || page === 'registration';
+    authStatus !== 'authenticated' ||
+    page === 'login' ||
+    page === 'register' ||
+    page === 'registration' ||
+    page === 'verification';
   const active = useMemo(() => items.filter((i) => !isDeleted(i, items)), [items]);
   const recent = useMemo(() => active.filter((i) => !i.color && i.opened).sort(byRecent), [active]);
   const currentFolder = page === 'folder' ? active.find((i) => i.id === section && i.color) : undefined;
@@ -284,7 +350,7 @@ function useWorkspaceState() {
     update(ids, { trash: Date.now() });
     setModal(null);
     if (currentFolder && ids.includes(currentFolder.id)) {
-      if (currentFolder.parent) go('folder', currentFolder.parent);
+      if (currentFolder.parent && currentFolder.parent !== rootId) go('folder', currentFolder.parent);
       else go('files');
     }
     const label = ids.length > 1 ? `${ids.length} items` : items.find((i) => i.id === ids[0])?.name;
@@ -313,6 +379,35 @@ function useWorkspaceState() {
     return download(chosen, active);
   }
 
+  function refreshDirectory() {
+    setDirectoryVersion((value) => value + 1);
+  }
+
+  async function loadMore() {
+    if (!nextCursor || loadingMore || !rootId || authStatus !== 'authenticated') return;
+    if (page !== 'files' && page !== 'folders' && page !== 'folder') return;
+    if (page === 'folder' && !section) return;
+    const parent = page === 'folder' ? section : rootId;
+    const request = directoryRequest.current;
+    const cursor = nextCursor;
+    setLoadingMore(true);
+    try {
+      const listing =
+        page === 'folder'
+          ? await listChildren(section, LIST_PAGE_SIZE, cursor)
+          : await getRootNodes(LIST_PAGE_SIZE, cursor);
+      if (request !== directoryRequest.current) return;
+      setItems((prev) => appendDirectoryListing(listing, parent, prev));
+      setNextCursor(listing.next_cursor || null);
+    } catch (error) {
+      if (request === directoryRequest.current) {
+        toast.error(fileApiError(error, 'Could not load more files.'));
+      }
+    } finally {
+      if (request === directoryRequest.current) setLoadingMore(false);
+    }
+  }
+
   async function signOut(): Promise<boolean> {
     toast.dismiss();
     try {
@@ -329,6 +424,98 @@ function useWorkspaceState() {
   useEffect(() => {
     void refreshSession();
   }, [refreshSession]);
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated') {
+      remoteInitialized.current = false;
+      directoryRequest.current += 1;
+      setRootId(null);
+      setRootLoading(false);
+      setBreadcrumbs([]);
+      setDirectoryLoading(false);
+      setDirectoryError(null);
+      setNextCursor(null);
+      setLoadingMore(false);
+      return;
+    }
+    let cancelled = false;
+    remoteInitialized.current = false;
+    setRootLoading(true);
+    getRoot()
+      .then((root) => {
+        if (cancelled) return;
+        if (!root.id) throw new Error('Root node id is missing.');
+        setRootId(root.id);
+      })
+      .catch(() => {
+        if (!cancelled) setRootId(null);
+      })
+      .finally(() => {
+        if (!cancelled) setRootLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus]);
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || !rootId) return;
+    const directoryPage = page === 'files' || page === 'folders' || (page === 'folder' && Boolean(section));
+    if (!directoryPage) {
+      directoryRequest.current += 1;
+      setBreadcrumbs([]);
+      setDirectoryError(null);
+      setDirectoryLoading(false);
+      setLoadingMore(false);
+      setNextCursor(null);
+      return;
+    }
+    let cancelled = false;
+    const request = ++directoryRequest.current;
+    const parent = page === 'folder' ? section : rootId;
+    setDirectoryLoading(true);
+    setDirectoryError(null);
+    setLoadingMore(false);
+    setNextCursor(null);
+    setBreadcrumbs([]);
+    void (async () => {
+      const listingPromise =
+        page === 'folder' ? listChildren(section, LIST_PAGE_SIZE) : getRootNodes(LIST_PAGE_SIZE);
+      const ancestorsPromise =
+        page === 'folder' ? listAncestors(section) : Promise.resolve<Breadcrumb[]>([]);
+      const [listingResult, ancestorsResult] = await Promise.allSettled([listingPromise, ancestorsPromise]);
+      if (cancelled || request !== directoryRequest.current) return;
+      if (ancestorsResult.status === 'fulfilled') setBreadcrumbs(ancestorsResult.value);
+      if (listingResult.status === 'fulfilled') {
+        const listing = listingResult.value;
+        const trail = ancestorsResult.status === 'fulfilled' ? ancestorsResult.value : [];
+        setItems((prev) => {
+          const replaceAll = !remoteInitialized.current;
+          let next = replaceDirectoryListing(listing, parent, prev, replaceAll);
+          if (page === 'folder') next = mergeAncestorFolders(next, trail);
+          return next;
+        });
+        remoteInitialized.current = true;
+        setNextCursor(listing.next_cursor || null);
+        setDirectoryError(null);
+      } else {
+        if (page === 'folder' && ancestorsResult.status === 'fulfilled') {
+          const trail = ancestorsResult.value;
+          setItems((prev) => mergeAncestorFolders(prev, trail));
+        }
+        setDirectoryError(
+          fileApiError(
+            listingResult.reason,
+            page === 'folder' ? 'Could not load this folder.' : 'Could not load your files.',
+          ),
+        );
+      }
+      setDirectoryLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, rootId, page, section, directoryVersion, setItems]);
 
   useEffect(() => {
     prefsRef.current = prefs;
@@ -400,6 +587,15 @@ function useWorkspaceState() {
     query,
     route,
     go,
+    rootId,
+    rootLoading,
+    breadcrumbs,
+    directoryLoading,
+    directoryError,
+    hasMore: Boolean(nextCursor),
+    loadingMore,
+    loadMore,
+    refreshDirectory,
     currentFolder,
     publicView,
     authStatus,

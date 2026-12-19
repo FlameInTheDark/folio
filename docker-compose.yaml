@@ -103,6 +103,10 @@ services:
       security_opt:
       - "no-new-privileges:true"
       restart: unless-stopped
+      networks:
+        internal:
+          aliases:
+            - storage.localhost
 
   backend:
     build:
@@ -115,13 +119,20 @@ services:
       DB_USERNAME: app
       DB_DATABASE: app
       KRATOS_PUBLIC_URL: http://kratos:4433
-      SERVER_CORS_ORIGIN: http://localhost:3000
+      S3_ENDPOINT: http://storage.localhost:9000
+      S3_ACCESS_KEY: "${RUSTFS_ACCESS_KEY:-rustfsadmin}"
+      S3_SECRET_KEY: "${RUSTFS_SECRET_KEY:-rustfsadmin}"
+      S3_BUCKET: files
+      S3_REGION: us-east-1
+      SERVER_CORS_ORIGIN: http://localhost:3000,http://storage.localhost:9000
     ports:
     - "8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
       kratos:
+        condition: service_started
+      rustfs:
         condition: service_started
     restart: unless-stopped
     # Uncomment if your backend has a /health route:

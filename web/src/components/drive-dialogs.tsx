@@ -15,6 +15,7 @@ import { QuickSearch } from './quick-search';
 import {
   ancestors,
   colors,
+  folderItemToItem,
   makeId,
   nestedItems,
   uniqueName,
@@ -22,16 +23,19 @@ import {
   type FolderIcon,
   type Item,
 } from '@/lib/files';
+import { createFolder, fileApiError } from '@/lib/file-api';
 import { useWorkspace } from '@/lib/workspace';
 import { copyText } from '@/lib/storage';
 import { cn } from '@/utils/cn';
 
 function EditItem({ item }: { item?: Item }) {
-  const { currentFolder, items, setItems, setModal, update, addLog, go } = useWorkspace();
+  const { currentFolder, rootId, refreshDirectory, items, setItems, setModal, update, addLog, go } =
+    useWorkspace();
   const [name, setName] = useState(item?.name || '');
   const [color, setColor] = useState<FolderColor>(item?.color || 'apricot');
   const [icon, setIcon] = useState<FolderIcon>(item?.icon || 'folder');
-  const parent = item?.parent ?? currentFolder?.id ?? '';
+  const [busy, setBusy] = useState(false);
+  const parent = item?.parent ?? currentFolder?.id ?? rootId ?? '';
   const invalid = /[\\/]/.test(name) || ['.', '..'].includes(name.trim());
   const duplicate =
     uniqueName(
@@ -40,28 +44,52 @@ function EditItem({ item }: { item?: Item }) {
       items.filter((i) => i.id !== item?.id),
     ) !== name.trim();
   const editingFolder = item?.color || !item;
-  function save(event: FormEvent) {
+  async function save(event: FormEvent) {
     event.preventDefault();
-    const data = { name: name.trim(), modified: Date.now(), ...(editingFolder && { color, icon }) };
+    if (busy) return;
+    const trimmed = name.trim();
+    const data = { name: trimmed, modified: Date.now(), ...(editingFolder && { color, icon }) };
     if (item) {
       update([item.id], data);
       addLog(`Updated ${data.name}`, item.id);
       toast.success('Changes saved');
-    } else {
-      const entry: Item = { ...data, size: 0, id: makeId(), parent, owner: 'me' };
-      setItems((prev) => [entry, ...prev]);
-      addLog(`Created ${entry.name}`, entry.id);
-      toast.success('Folder created', { action: { label: 'Open', onClick: () => go('folder', entry.id) } });
+      setModal(null);
+      return;
     }
+    if (rootId) {
+      setBusy(true);
+      try {
+        const created = await createFolder({
+          parent_id: parent,
+          name: trimmed,
+          icon,
+          color,
+        });
+        const entry = folderItemToItem(created, parent);
+        setItems((prev) => [entry, ...prev]);
+        refreshDirectory();
+        addLog(`Created ${entry.name}`, entry.id);
+        toast.success('Folder created', { action: { label: 'Open', onClick: () => go('folder', entry.id) } });
+        setModal(null);
+      } catch (error) {
+        setBusy(false);
+        toast.error(fileApiError(error, 'Could not create the folder. Please try again.'));
+      }
+      return;
+    }
+    const entry: Item = { ...data, size: 0, id: makeId(), parent, owner: 'me' };
+    setItems((prev) => [entry, ...prev]);
+    addLog(`Created ${entry.name}`, entry.id);
+    toast.success('Folder created', { action: { label: 'Open', onClick: () => go('folder', entry.id) } });
     setModal(null);
   }
 
   return (
     <FormDialog
       title={!item ? 'New folder' : item.color ? 'Edit folder' : 'Rename file'}
-      submit={item ? 'Save changes' : 'Create folder'}
+      submit={busy ? 'Creating...' : item ? 'Save changes' : 'Create folder'}
       onSubmit={save}
-      disabled={!name.trim() || invalid || duplicate}
+      disabled={busy || !name.trim() || invalid || duplicate}
     >
       <div className="field">
         <Label htmlFor="item-name">{editingFolder ? 'Folder' : 'File'} name</Label>
@@ -174,12 +202,13 @@ function PinFolders() {
 }
 
 function MoveItems({ ids }: { ids: string[] }) {
-  const { active, setItems, setModal, addLog } = useWorkspace();
+  const { active, rootId, setItems, setModal, addLog } = useWorkspace();
+  const rootParent = rootId ?? '';
   const picked = active.filter((i) => ids.includes(i.id));
   const moving = nestedItems(ids, active);
   const destinations = active.filter((i) => i.color && !moving.includes(i));
-  const [dest, setDest] = useState(picked[0]?.parent ?? '');
-  const target = dest ? destinations.find((i) => i.id === dest)?.name : 'My files';
+  const [dest, setDest] = useState(picked[0]?.parent ?? rootParent);
+  const target = dest && dest !== rootParent ? destinations.find((i) => i.id === dest)?.name : 'My files';
   function move(event: FormEvent) {
     event.preventDefault();
     const all = [...active];
@@ -206,7 +235,7 @@ function MoveItems({ ids }: { ids: string[] }) {
     >
       <div className="max-h-[45dvh] overflow-auto">
         {[undefined, ...destinations].map((folder) => {
-          const id = folder?.id ?? '';
+          const id = folder?.id ?? rootParent;
           const path =
             folder &&
             ancestors(folder, active)

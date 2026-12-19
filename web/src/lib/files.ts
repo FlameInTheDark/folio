@@ -1,3 +1,7 @@
+import type { Breadcrumb } from './api/models/breadcrumb';
+import type { FileItem } from './api/models/file-item';
+import type { FolderItem } from './api/models/folder-item';
+
 export const colors = {
   apricot: { label: 'Apricot', tab: '#ff914c', shade: '#ffb16f', light: '#ffd7b5', ink: '#6f3617' },
   violet: { label: 'Violet', tab: '#9980f8', shade: '#b9a6fc', light: '#e0d6ff', ink: '#493581' },
@@ -9,6 +13,8 @@ export const colors = {
 
 export type FolderColor = keyof typeof colors;
 export type FolderIcon = 'portfolio' | 'design' | 'camera' | 'papers' | 'chart' | 'heart' | 'folder';
+const folderColorKeys = Object.keys(colors) as FolderColor[];
+const folderIconKeys: FolderIcon[] = ['portfolio', 'design', 'camera', 'papers', 'chart', 'heart', 'folder'];
 export type FileCategory =
   | 'Folder'
   | 'Document'
@@ -40,6 +46,8 @@ export interface Item {
   cover?: string;
   movie?: string;
   uploaded?: boolean;
+  remote?: boolean;
+  mime?: string;
   members?: string[];
   link?: boolean;
   indexAt?: number;
@@ -122,7 +130,19 @@ export function extension(name: string) {
 }
 
 export function category(item: Item): FileCategory {
-  return item.color ? 'Folder' : (categories[extension(item.name)] ?? 'Other');
+  if (item.color) return 'Folder';
+  const fromExtension = categories[extension(item.name)];
+  if (fromExtension) return fromExtension;
+  const mime = item.mime?.toLowerCase() ?? '';
+  if (mime === 'application/pdf') return 'PDF';
+  if (mime.startsWith('image/')) return 'Image';
+  if (mime.startsWith('video/')) return 'Video';
+  if (mime.startsWith('audio/')) return 'Audio';
+  if (mime === 'text/csv' || mime.includes('spreadsheet')) return 'Spreadsheet';
+  if (mime.includes('presentation')) return 'Presentation';
+  if (mime.startsWith('text/')) return 'Document';
+  if (mime.includes('zip') || mime.includes('compressed') || mime.includes('tar')) return 'Archive';
+  return 'Other';
 }
 
 export function humanSize(bytes: number) {
@@ -182,6 +202,70 @@ export function indexStatus(item: Item) {
 
 export function makeId() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
+function resolveColor(value: string | undefined, fallback: FolderColor): FolderColor {
+  const key = value?.toLowerCase() as FolderColor;
+  return key && folderColorKeys.includes(key) ? key : fallback;
+}
+
+function resolveIcon(value: string | undefined, fallback: FolderIcon): FolderIcon {
+  const key = value?.toLowerCase() as FolderIcon;
+  return key && folderIconKeys.includes(key) ? key : fallback;
+}
+
+function modifiedTime(value?: string): number {
+  const parsed = value ? Date.parse(value) : NaN;
+  return Number.isFinite(parsed) ? parsed : Date.now();
+}
+
+export function fileItemToItem(file: FileItem, parent: string, previous?: Item): Item {
+  return {
+    ...(previous ?? {}),
+    id: file.id ?? previous?.id ?? makeId(),
+    name: file.name ?? previous?.name ?? 'Untitled',
+    parent,
+    size: file.size_bytes ?? previous?.size ?? 0,
+    owner: previous?.owner ?? 'me',
+    modified: modifiedTime(file.modified_at),
+    color: undefined,
+    icon: undefined,
+    remote: true,
+    uploaded: false,
+    mime: file.mime_type || previous?.mime,
+  };
+}
+
+export function folderItemToItem(folder: FolderItem, parent: string, previous?: Item): Item {
+  return {
+    ...(previous ?? {}),
+    id: folder.id ?? previous?.id ?? makeId(),
+    name: folder.name ?? previous?.name ?? 'Untitled folder',
+    parent,
+    size: 0,
+    owner: previous?.owner ?? 'me',
+    modified: modifiedTime(folder.modified_at),
+    color: resolveColor(folder.color, previous?.color ?? 'apricot'),
+    icon: resolveIcon(folder.icon, previous?.icon ?? 'folder'),
+    remote: true,
+    uploaded: false,
+    mime: undefined,
+  };
+}
+
+export function breadcrumbToFolder(crumb: Breadcrumb, parent: string, previous?: Item): Item {
+  return {
+    ...(previous ?? {}),
+    id: crumb.id ?? previous?.id ?? makeId(),
+    name: crumb.name ?? previous?.name ?? 'Untitled folder',
+    parent,
+    size: 0,
+    owner: previous?.owner ?? 'me',
+    modified: previous?.modified ?? Date.now(),
+    color: previous?.color ?? 'apricot',
+    icon: previous?.icon ?? 'folder',
+    remote: true,
+  };
 }
 
 export function uniqueName(name: string, parent: string, items: Item[]) {

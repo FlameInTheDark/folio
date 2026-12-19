@@ -14,5 +14,8 @@
 
 
 
+export * from './apis/files-api';
+export * from './apis/nodes-api';
+export * from './apis/uploads-api';
 export * from './apis/users-api';
 

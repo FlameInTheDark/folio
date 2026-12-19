@@ -8,5 +8,10 @@ import (
 type Storage interface {
 	Put(ctx context.Context, object string, reader io.Reader) error
 	Get(ctx context.Context, object string) ([]byte, error)
-	ListObjects(ctx context.Context, prefix string) ([]ObjectMeta, error)
+	Delete(ctx context.Context, object string) error
+	ListObjects(ctx context.Context, prefix string) ([]ObjectItem, error)
+	MoveObject(ctx context.Context, from, to string) error
+	PresignPut(ctx context.Context, key, contentType, checksumBas64 string, size int64) (string, map[string][]string, error)
+	PresignGet(ctx context.Context, key, mimeType string, inline bool) (string, error)
+	Head(ctx context.Context, key string) (*ObjectMeta, error)
 }

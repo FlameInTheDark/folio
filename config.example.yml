@@ -11,3 +11,9 @@ database:
   pool_min_conns: 2
 auth:
   uri: "http://kratos:4433"
+s3:
+  endpoint: "http://storage.localhost:9000"
+  access_key: "rustfsadmin"
+  secret_key: "rustfsadmin"
+  bucket: "files"
+  region: "us-east-1"

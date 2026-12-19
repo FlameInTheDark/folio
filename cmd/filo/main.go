@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -16,8 +15,11 @@ import (
 	"github.com/FlameInTheDark/filo/cmd/filo/config"
 	"github.com/FlameInTheDark/filo/internal/api"
 	"github.com/FlameInTheDark/filo/internal/api/auth"
+	"github.com/FlameInTheDark/filo/internal/api/handlers/files"
+	"github.com/FlameInTheDark/filo/internal/api/handlers/nodes"
 	"github.com/FlameInTheDark/filo/internal/api/handlers/users"
 	"github.com/FlameInTheDark/filo/internal/database"
+	"github.com/FlameInTheDark/filo/internal/storage/s3"
 )
 
 func main() {
@@ -39,17 +41,29 @@ func main() {
 
 	node, err := snowflake.NewNode(1)
 	if err != nil {
-		fmt.Println(err)
+		slog.Error("id node creation error", slog.String("error", err.Error()))
+		return
+	}
+
+	storage, err := s3.NewS3Storage(ctx, s3.S3Auth{
+		Endpoint:  cfg.S3.Endpoint,
+		AccessKey: cfg.S3.AccessKey,
+		SecretKey: cfg.S3.SecretKey,
+		Bucket:    cfg.S3.Bucket,
+		Region:    cfg.S3.Region,
+	})
+	if err != nil {
+		slog.Error("s3 connection error", slog.String("error", err.Error()))
 		return
 	}
 
 	kratos := auth.NewKratosClient(cfg.Auth.KratosPublicURI)
-	kratosCallback := auth.NewKratosHook(db.Users, db.Nodes, db.StorageUsage, node, cfg.Auth.KratosWebhookSecret)
+	kratosCallback := auth.NewKratosHook(db.Pool, node, cfg.Auth.KratosWebhookSecret)
 
 	server := api.NewServer()
 	server.RegisterMiddlewares(
 		cors.New(cors.Config{
-			AllowOrigins:     []string{cfg.Server.CORSOrigin},
+			AllowOrigins:     cfg.Server.CORSOrigins,
 			AllowMethods:     []string{fiber.MethodGet, fiber.MethodPost, fiber.MethodPut, fiber.MethodPatch, fiber.MethodDelete},
 			AllowHeaders:     []string{"Content-Type", "Authorization"},
 			AllowCredentials: true,
@@ -58,7 +72,9 @@ func main() {
 		auth.ResolveUser(db.Users),
 	)
 	server.RegisterHandlers(
-		users.New(db.Users, db.Settings),
+		users.New(db.Pool),
+		nodes.New(db.Pool, storage, node),
+		files.New(db.Pool, storage, node),
 	)
 	server.RegisterAuthHook(kratosCallback)
 

@@ -6,6 +6,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pkg/errors"
 
+	"github.com/FlameInTheDark/filo/internal/database/files"
 	"github.com/FlameInTheDark/filo/internal/database/nodes"
 	"github.com/FlameInTheDark/filo/internal/database/settings"
 	storageusage "github.com/FlameInTheDark/filo/internal/database/storageeusage"
@@ -18,6 +19,7 @@ type DB struct {
 	Users        *users.Queries
 	Nodes        *nodes.Queries
 	Settings     *settings.Queries
+	Files        *files.Queries
 	StorageUsage *storageusage.Queries
 }
 

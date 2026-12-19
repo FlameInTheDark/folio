@@ -10,6 +10,7 @@ import {
   type UiNode,
   type UiNodeInputAttributes,
   type UiText,
+  type VerificationFlow,
 } from '@ory/client-fetch';
 
 const configuration = new Configuration({
@@ -496,6 +497,116 @@ export async function submitRecoveryCode(flow: RecoveryFlow, code: string): Prom
   }
 }
 
+export type VerificationStartResult =
+  | { kind: 'flow'; flow: VerificationFlow }
+  | { kind: 'error'; message: string };
+
+export type VerificationLoadResult =
+  | { kind: 'flow'; flow: VerificationFlow }
+  | { kind: 'expired' }
+  | { kind: 'error'; message: string };
+
+export type VerificationSubmitResult =
+  | { kind: 'flow'; flow: VerificationFlow; messages: string[] }
+  | { kind: 'verified'; flow: VerificationFlow }
+  | { kind: 'expired'; message: string }
+  | { kind: 'error'; message: string };
+
+function isExpiredFlow(body: ErrorBody): boolean {
+  const id = body.error?.id;
+  return (
+    id === 'security_csrf_violation' ||
+    id === 'self_service_flow_expired' ||
+    id === 'self_service_flow_replaced' ||
+    body.status === 404 ||
+    body.status === 410 ||
+    typeof body.use_flow_id === 'string'
+  );
+}
+
+async function handleVerificationFailure(err: unknown, fallback: string): Promise<VerificationSubmitResult> {
+  const body = await readError(err);
+  const flow = asFlow<VerificationFlow>(body);
+  if (flow) {
+    const messages = uiErrorMessages(flow.ui);
+    return { kind: 'flow', flow, messages: messages.length ? messages : [messageForError(body, fallback)] };
+  }
+  if (isExpiredFlow(body)) {
+    return {
+      kind: 'expired',
+      message: messageForError(body, 'Your verification session expired. Request a new code and try again.'),
+    };
+  }
+  return { kind: 'error', message: messageForError(body, fallback) };
+}
+
+export async function startVerificationFlow(): Promise<VerificationStartResult> {
+  try {
+    return { kind: 'flow', flow: await ory.createBrowserVerificationFlow() };
+  } catch (err) {
+    const body = await readError(err);
+    return {
+      kind: 'error',
+      message: messageForError(body, 'Could not start email verification. Please try again.'),
+    };
+  }
+}
+
+export async function loadVerificationFlow(flowId: string): Promise<VerificationLoadResult> {
+  try {
+    return { kind: 'flow', flow: await ory.getVerificationFlow({ id: flowId }) };
+  } catch (err) {
+    const body = await readError(err);
+    if (isExpiredFlow(body)) return { kind: 'expired' };
+    return { kind: 'error', message: messageForError(body, 'Could not load email verification. Please try again.') };
+  }
+}
+
+export async function requestVerificationCode(
+  flow: VerificationFlow,
+  email: string,
+): Promise<VerificationSubmitResult> {
+  try {
+    const updated = await ory.updateVerificationFlow({
+      flow: flow.id,
+      updateVerificationFlowBody: {
+        method: 'code',
+        email: email.trim(),
+        csrf_token: csrfToken(flow),
+      },
+    });
+    if (updated.state === 'passed_challenge') return { kind: 'verified', flow: updated };
+    return { kind: 'flow', flow: updated, messages: uiErrorMessages(updated.ui) };
+  } catch (err) {
+    return handleVerificationFailure(err, 'Could not send a verification code.');
+  }
+}
+
+export async function submitVerificationCode(
+  flow: VerificationFlow,
+  code: string,
+): Promise<VerificationSubmitResult> {
+  try {
+    const updated = await ory.updateVerificationFlow({
+      flow: flow.id,
+      updateVerificationFlowBody: {
+        method: 'code',
+        code: code.trim(),
+        csrf_token: csrfToken(flow),
+      },
+    });
+    if (updated.state === 'passed_challenge') return { kind: 'verified', flow: updated };
+    const messages = uiErrorMessages(updated.ui);
+    return {
+      kind: 'flow',
+      flow: updated,
+      messages: messages.length ? messages : ['That verification code is invalid or expired.'],
+    };
+  } catch (err) {
+    return handleVerificationFailure(err, 'Could not verify the code.');
+  }
+}
+
 export type SettingsFlowResult =
   | { kind: 'flow'; flow: SettingsFlow }
   | { kind: 'refresh'; message: string }
@@ -527,12 +638,12 @@ export async function loadSettingsFlow(flowId?: string): Promise<SettingsFlowRes
     const body = await readError(err);
     const id = body.error?.id;
     if (id === 'session_refresh_required' || id === 'session_inactive' || body.status === 401) {
-      return { kind: 'refresh', message: 'Please sign in again to change your password.' };
+      return { kind: 'refresh', message: 'Please sign in again to update your security settings.' };
     }
     if (id === 'session_aal2_required') {
-      return { kind: 'aal2', message: 'Two-step verification is required. Please sign out and sign in again.' };
+      return { kind: 'aal2', message: 'Two-step verification is required. Sign in again to continue.' };
     }
-    return { kind: 'error', message: messageForError(body, 'Could not start password change. Please try again.') };
+    return { kind: 'error', message: messageForError(body, 'Could not load your security settings. Please try again.') };
   }
 }
 
@@ -590,6 +701,87 @@ export async function submitSettingsPassword(
       return { kind: 'expired', message: 'Your password change session expired. Please try again.' };
     }
     return { kind: 'error', message: messageForError(body, 'Could not update your password. Please try again.') };
+  }
+}
+
+export type SettingsTotpResult =
+  | { kind: 'success'; flow: SettingsFlow }
+  | { kind: 'flow'; flow: SettingsFlow; messages: string[] }
+  | { kind: 'refresh'; message: string }
+  | { kind: 'aal2'; message: string }
+  | { kind: 'expired'; message: string }
+  | { kind: 'error'; message: string };
+
+async function handleTotpFailure(err: unknown, fallback: string): Promise<SettingsTotpResult> {
+  const body = await readError(err);
+  const id = body.error?.id;
+  const updated = asFlow<SettingsFlow>(body);
+  if (updated) {
+    const messages = uiErrorMessages(updated.ui);
+    return {
+      kind: 'flow',
+      flow: updated,
+      messages: messages.length ? messages : [messageForError(body, fallback)],
+    };
+  }
+  if (id === 'session_refresh_required' || id === 'session_inactive' || body.status === 401) {
+    return { kind: 'refresh', message: 'Please sign in again to update your security settings.' };
+  }
+  if (id === 'session_aal2_required') {
+    return { kind: 'aal2', message: 'Two-step verification is required. Sign in again to continue.' };
+  }
+  if (
+    id === 'self_service_flow_expired' ||
+    id === 'self_service_flow_replaced' ||
+    body.status === 404 ||
+    body.status === 410
+  ) {
+    return { kind: 'expired', message: 'Your security settings session expired. Please try again.' };
+  }
+  return { kind: 'error', message: messageForError(body, fallback) };
+}
+
+export async function submitSettingsTotp(flow: SettingsFlow, code: string): Promise<SettingsTotpResult> {
+  try {
+    const updated = await ory.updateSettingsFlow({
+      flow: flow.id,
+      updateSettingsFlowBody: {
+        method: 'totp',
+        totp_code: code.trim(),
+        csrf_token: csrfToken(flow, 'totp'),
+      },
+    });
+    if (updated.state === 'success') return { kind: 'success', flow: updated };
+    const messages = uiErrorMessages(updated.ui);
+    return {
+      kind: 'flow',
+      flow: updated,
+      messages: messages.length ? messages : ['That verification code is invalid. Please try again.'],
+    };
+  } catch (err) {
+    return handleTotpFailure(err, 'Could not enable two-step verification. Please try again.');
+  }
+}
+
+export async function unlinkSettingsTotp(flow: SettingsFlow): Promise<SettingsTotpResult> {
+  try {
+    const updated = await ory.updateSettingsFlow({
+      flow: flow.id,
+      updateSettingsFlowBody: {
+        method: 'totp',
+        totp_unlink: true,
+        csrf_token: csrfToken(flow, 'totp'),
+      },
+    });
+    if (updated.state === 'success') return { kind: 'success', flow: updated };
+    const messages = uiErrorMessages(updated.ui);
+    return {
+      kind: 'flow',
+      flow: updated,
+      messages: messages.length ? messages : ['Could not disable two-step verification. Please try again.'],
+    };
+  } catch (err) {
+    return handleTotpFailure(err, 'Could not disable two-step verification. Please try again.');
   }
 }
 

@@ -11,6 +11,7 @@ sql:
         emit_interface: true
         emit_pointers_for_null_types: true
         omit_unused_structs: true
+        emit_empty_slices: true
 
 - engine: "postgresql"
   schema: "internal/database/migrations"
@@ -23,6 +24,7 @@ sql:
         emit_interface: true
         emit_pointers_for_null_types: true
         omit_unused_structs: true
+        emit_empty_slices: true
         overrides:
         - db_type: ltree
           go_type: string
@@ -38,6 +40,7 @@ sql:
         emit_interface: true
         emit_pointers_for_null_types: true
         omit_unused_structs: true
+        emit_empty_slices: true
         overrides:
         - db_type: "jsonb"
           go_type: "encoding/json.RawMessage"
@@ -55,3 +58,17 @@ sql:
         emit_interface: true
         emit_pointers_for_null_types: true
         omit_unused_structs: true
+        emit_empty_slices: true
+
+- engine: "postgresql"
+  schema: "internal/database/migrations"
+  queries: "internal/database/schema/files/query.sql"
+  gen:
+      go:
+        package: "files"
+        out: "internal/database/files"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        emit_empty_slices: true

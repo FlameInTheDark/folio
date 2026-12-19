@@ -1,54 +1,100 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CloudUpload, File, Sparkles, X } from 'lucide-react';
 import { setMany } from 'idb-keyval';
 import { toast } from 'sonner';
 import { FormDialog } from './form-dialog';
 import { Switch } from './ui/switch';
 import { Label } from './ui/label';
-import { category, fileCount, humanSize, makeId, MB, totalBytes, uniqueName, type Item } from '@/lib/files';
+import {
+  category,
+  fileCount,
+  fileItemToItem,
+  humanSize,
+  makeId,
+  MB,
+  totalBytes,
+  uniqueName,
+  type Item,
+} from '@/lib/files';
+import { fileApiError, uploadFile } from '@/lib/file-api';
 import { useWorkspace } from '@/lib/workspace';
 import { cn } from '@/utils/cn';
 
 export function Upload({ initial = [] }: { initial?: File[] }) {
-  const { admin, currentFolder, items, setItems, setModal, capacity, usage, addLog, page, go, prefs } =
-    useWorkspace();
+  const {
+    admin,
+    currentFolder,
+    items,
+    setItems,
+    setModal,
+    capacity,
+    usage,
+    addLog,
+    page,
+    go,
+    prefs,
+    rootId,
+    refreshDirectory,
+  } = useWorkspace();
   const [files, setFiles] = useState(initial);
   const [index, setIndex] = useState(admin.autoIndex && admin.ai);
   const [hover, setHover] = useState(false);
   const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const controllerRef = useRef<AbortController | null>(null);
   const max = Number(admin.uploadSize) * MB;
   const tooBig = files.some((file) => file.size > max);
   const full = files.reduce((n, file) => n + file.size, usage) > capacity;
+  const remote = Boolean(rootId);
   function addFiles(list: FileList) {
     setFiles((prev) => [...prev, ...Array.from(list)]);
   }
+  useEffect(
+    () => () => {
+      controllerRef.current?.abort();
+    },
+    [],
+  );
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (busy || tooBig || full) return;
+    if (busy || tooBig || full || !files.length) return;
     setBusy(true);
     const batch: Item[] = [];
-    const parent = currentFolder?.id ?? '';
+    const parent = currentFolder?.id ?? rootId ?? '';
+    const controller = new AbortController();
+    controllerRef.current = controller;
     try {
-      for (const file of files) {
-        const name = uniqueName(file.name, parent, [...items, ...batch]);
-        const entry: Item = {
-          id: makeId(),
-          owner: 'me',
-          parent,
-          uploaded: true,
-          size: file.size,
-          name,
-          modified: Date.now(),
-          opened: Date.now(),
-        };
-        const isText = file.type.startsWith('text/') || /\.(txt|md|csv|json|log)$/i.test(name);
-        if (isText) entry.text = await file.slice(0, 20000).text();
-        entry.indexAt = index && category(entry) !== 'Archive' ? Date.now() + 3500 : 0;
-        batch.push(entry);
+      if (remote) {
+        for (const file of files) {
+          const name = uniqueName(file.name, parent, [...items, ...batch]);
+          const uploaded = await uploadFile(file, parent, name, controller.signal);
+          const entry = fileItemToItem(uploaded, parent);
+          if (index && category(entry) !== 'Archive') entry.indexAt = Date.now() + 3500;
+          batch.push(entry);
+        }
+        setItems((prev) => [...batch, ...prev]);
+        refreshDirectory();
+      } else {
+        for (const file of files) {
+          const name = uniqueName(file.name, parent, [...items, ...batch]);
+          const entry: Item = {
+            id: makeId(),
+            owner: 'me',
+            parent,
+            uploaded: true,
+            size: file.size,
+            name,
+            modified: Date.now(),
+            opened: Date.now(),
+          };
+          const isText = file.type.startsWith('text/') || /\.(txt|md|csv|json|log)$/i.test(name);
+          if (isText) entry.text = await file.slice(0, 20000).text();
+          entry.indexAt = index && category(entry) !== 'Archive' ? Date.now() + 3500 : 0;
+          batch.push(entry);
+        }
+        await setMany(batch.map((entry, i) => [entry.id, files[i]]));
+        setItems((prev) => [...batch, ...prev]);
       }
-      await setMany(batch.map((entry, i) => [entry.id, files[i]]));
-      setItems((prev) => [...batch, ...prev]);
       const message = `Uploaded ${batch.length === 1 ? batch[0].name : fileCount(batch.length)}`;
       addLog(message, batch[0].id);
       if (prefs.quotaUpdates && usage + totalBytes(batch) > capacity * 0.9)
@@ -58,15 +104,34 @@ export function Upload({ initial = [] }: { initial?: File[] }) {
       toast.success(message, {
         action: { label: 'View', onClick: () => setModal({ kind: 'preview', id: batch[0].id }) },
       });
-    } catch {
+    } catch (error) {
+      if (remote && batch.length) {
+        setItems((prev) => [...batch, ...prev]);
+        refreshDirectory();
+        setFiles((current) => current.slice(batch.length));
+      }
+      if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+        setBusy(false);
+        return;
+      }
       setBusy(false);
-      toast.error('Could not store the upload. Check available space in this browser.');
+      toast.error(
+        remote
+          ? fileApiError(error, 'Could not upload the selected files. Please try again.')
+          : 'Could not store the upload. Check available space in this browser.',
+      );
+    } finally {
+      if (controllerRef.current === controller) controllerRef.current = null;
     }
   }
   return (
     <FormDialog
       title="Upload files"
-      description={`Add files to ${currentFolder?.name || 'My files'} on this device.`}
+      description={
+        remote
+          ? `Add files to ${currentFolder?.name || 'My files'}.`
+          : `Add files to ${currentFolder?.name || 'My files'} on this device.`
+      }
       onSubmit={save}
       submit={busy ? 'Uploading...' : files.length ? `Upload ${fileCount(files.length)}` : 'Upload'}
       disabled={busy || !files.length || tooBig || full}

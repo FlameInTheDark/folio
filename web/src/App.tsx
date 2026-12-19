@@ -8,6 +8,7 @@ import { Drive } from '@/pages/drive';
 import { AIPage } from '@/pages/ai';
 import { Login } from '@/pages/login';
 import { Register } from '@/pages/register';
+import { VerifyEmail } from '@/pages/verification';
 import { UserSettings } from '@/pages/settings';
 import { AdminPanel } from '@/pages/admin';
 import { WorkspaceProvider, useWorkspace } from '@/lib/workspace';
@@ -41,7 +42,13 @@ function Workspace() {
           </div>
         </main>
       ) : publicView ? (
-        page === 'register' || page === 'registration' ? <Register /> : <Login />
+        page === 'verification' ? (
+          <VerifyEmail />
+        ) : page === 'register' || page === 'registration' ? (
+          <Register />
+        ) : (
+          <Login />
+        )
       ) : (
         <>
           <AppShell>

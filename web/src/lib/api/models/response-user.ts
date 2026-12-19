@@ -17,7 +17,7 @@
 export interface ResponseUser {
     'avatar'?: string;
     'createdAt'?: string;
-    'iD'?: number;
+    'id'?: string;
     'name'?: string;
 }
 

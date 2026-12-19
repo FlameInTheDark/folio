@@ -101,11 +101,11 @@ export const UsersApiAxiosParamCreator = function (configuration?: Configuration
         /**
          * Returns user data by ID
          * @summary Returns user data by ID
-         * @param {number} id User ID
+         * @param {string} id User ID
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        getUserByID: async (id: number, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+        getUserByID: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
             // verify required parameter 'id' is not null or undefined
             assertParamExists('getUserByID', 'id', id)
             const localVarPath = `/users/{id}`
@@ -308,11 +308,11 @@ export const UsersApiFp = function(configuration?: Configuration) {
         /**
          * Returns user data by ID
          * @summary Returns user data by ID
-         * @param {number} id User ID
+         * @param {string} id User ID
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        async getUserByID(id: number, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<UsersResponseUserById>> {
+        async getUserByID(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<UsersResponseUserById>> {
             const localVarAxiosArgs = await localVarAxiosParamCreator.getUserByID(id, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['UsersApi.getUserByID']?.[localVarOperationServerIndex]?.url;
@@ -521,7 +521,7 @@ export interface UsersApiGetUserByIDRequest {
     /**
      * User ID
      */
-    readonly id: number
+    readonly id: string
 }
 
 /**

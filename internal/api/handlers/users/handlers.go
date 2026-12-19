@@ -25,7 +25,7 @@ import (
 // @Tags         users
 // @Accept       json
 // @Produce      json
-// @Param        id   path      int  true  "User ID"
+// @Param        id   path      string  true  "User ID"
 // @Success      200     {object}   users.ResponseUserById        "User found"
 //
 //	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"

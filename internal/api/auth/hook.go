@@ -11,23 +11,27 @@ import (
 	"github.com/FlameInTheDark/filo/internal/database/users"
 	"github.com/bwmarrin/snowflake"
 	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pkg/errors"
 )
 
 type Kratos struct {
-	Users        users.Querier
-	Nodes        nodes.Querier
-	StorageUsage storageusage.Querier
+	pool         *pgxpool.Pool
+	Users        *users.Queries
+	Nodes        *nodes.Queries
+	StorageUsage *storageusage.Queries
 	Secret       string
 	Node         *snowflake.Node
 }
 
-func NewKratosHook(users users.Querier, nodes nodes.Querier, storageUsage storageusage.Querier, node *snowflake.Node, secret string) *Kratos {
+func NewKratosHook(pool *pgxpool.Pool, node *snowflake.Node, secret string) *Kratos {
 	return &Kratos{
-		Users:        users,
-		Nodes:        nodes,
-		StorageUsage: storageUsage,
+		pool:         pool,
+		Users:        users.New(pool),
+		Nodes:        nodes.New(pool),
+		StorageUsage: storageusage.New(pool),
 		Secret:       secret,
 		Node:         node,
 	}
@@ -60,32 +64,43 @@ func (h *Kratos) AfterRegistration(c fiber.Ctx) error {
 		return errors.Wrap(err, "unable to scan UUID from kratos")
 	}
 
-	uid, err := h.Users.EnsureUser(ctx, users.EnsureUserParams{
-		ID:       h.Node.Generate().Int64(),
-		KratosID: u,
-		Email:    p.Traits.Email,
-		Name:     p.Traits.Name,
+	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		udb := h.Users.WithTx(tx)
+		ndb := h.Nodes.WithTx(tx)
+		sdb := h.StorageUsage.WithTx(tx)
+
+		uid, err := udb.EnsureUser(ctx, users.EnsureUserParams{
+			ID:       h.Node.Generate().Int64(),
+			KratosID: u,
+			Email:    p.Traits.Email,
+			Name:     p.Traits.Name,
+		})
+		if err != nil {
+			slog.Error("unable to create new user", slog.String("error", err.Error()))
+			return err
+		}
+
+		_, err = ndb.CreateRootNode(ctx, nodes.CreateRootNodeParams{
+			ID:      h.Node.Generate().Int64(),
+			OwnerID: uid,
+			Name:    "root",
+		})
+		if err != nil {
+			slog.Error("unable to create new user root node", slog.String("error", err.Error()))
+			return err
+		}
+
+		_, err = sdb.CreateUserStorageUsage(ctx, uid)
+		if err != nil {
+			slog.Error("unable to create new user storage usage", slog.String("error", err.Error()))
+			return err
+		}
+		return nil
 	})
 	if err != nil {
-		slog.Error("unable to create new user", slog.String("error", err.Error()))
+		slog.Error("unable to commit user create transaction")
 		return c.SendStatus(fiber.StatusInternalServerError)
 	}
 
-	_, err = h.Nodes.CreateRootNode(ctx, nodes.CreateRootNodeParams{
-		ID:      h.Node.Generate().Int64(),
-		OwnerID: uid,
-		Name:    "root",
-	})
-	if err != nil {
-		slog.Error("unable to create new user root node", slog.String("error", err.Error()))
-		return c.SendStatus(fiber.StatusInternalServerError)
-	}
-
-	_, err = h.StorageUsage.CreateUserStorageUsage(ctx, uid)
-	if err != nil {
-		slog.Error("unable to create new user storage usage", slog.String("error", err.Error()))
-		return c.SendStatus(fiber.StatusInternalServerError)
-	}
-
-	return c.SendStatus(fiber.StatusOK) // body is ignored with parse: false
+	return c.SendStatus(fiber.StatusOK)
 }

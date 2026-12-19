@@ -69,7 +69,7 @@ function AssetSection({ title, more, children }: { title: string; more?: () => v
 }
 
 function DriveHeading() {
-  const { page, go, items, currentFolder } = useWorkspace();
+  const { page, go, items, currentFolder, breadcrumbs } = useWorkspace();
   if (page === 'folders')
     return (
       <h1 className="flex items-center gap-2">
@@ -84,7 +84,14 @@ function DriveHeading() {
       </h1>
     );
   if (!currentFolder) return <h1>{pages[page]}</h1>;
-  const path = ancestors(currentFolder, items);
+  const remoteTrail = breadcrumbs.filter((crumb) => crumb.kind !== 'root' && crumb.id);
+  const lastIsCurrent = remoteTrail[remoteTrail.length - 1]?.id === currentFolder.id;
+  const path = remoteTrail.length
+    ? (lastIsCurrent ? remoteTrail.slice(0, -1) : remoteTrail).map((crumb) => ({
+        id: crumb.id!,
+        name: crumb.name || 'Untitled',
+      }))
+    : ancestors(currentFolder, items).map((item) => ({ id: item.id, name: item.name }));
   return (
     <div className="min-w-0">
       <div className="mb-2 flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[13px] text-muted-foreground">
@@ -110,11 +117,30 @@ function DriveHeading() {
 }
 
 export function Drive() {
-  const { page, go, items, active, prefs, recent, currentFolder, setModal, admin } = useWorkspace();
+  const {
+    page,
+    go,
+    items,
+    active,
+    prefs,
+    recent,
+    currentFolder,
+    setModal,
+    admin,
+    rootId,
+    rootLoading,
+    directoryLoading,
+    directoryError,
+    hasMore,
+    loadingMore,
+    loadMore,
+    refreshDirectory,
+  } = useWorkspace();
   const [dropping, setDropping] = useState(false);
   const root = page === 'files';
   const directory = root || page === 'folder' || page === 'folders';
-  const children = active.filter((i) => i.parent === (currentFolder?.id ?? ''));
+  const loading = rootLoading || directoryLoading;
+  const children = active.filter((i) => i.parent === (currentFolder?.id ?? rootId ?? ''));
   const folders = children.filter((i) => i.color);
   const bin = items.filter((i) => i.trash);
 
@@ -139,11 +165,30 @@ export function Drive() {
     recent: 'No recently opened files',
     shared: 'No files shared with you',
   };
-  if (page === 'folder' && !currentFolder)
+  if (page === 'folder' && !currentFolder) {
+    if (loading)
+      return <Empty icon={FolderOpen} title="Loading folder" message="Fetching this folder's contents." />;
+    if (directoryError)
+      return (
+        <Empty icon={FolderOpen} title="Could not load folder" message={directoryError}>
+          <Button className="mt-3" variant="outline" onClick={refreshDirectory}>
+            Try again
+          </Button>
+        </Empty>
+      );
     return (
       <Empty icon={FolderOpen} title="Folder unavailable" message="This folder may have been moved to Trash.">
         <Button className="mt-3" onClick={() => go('files')}>
           Go to My files
+        </Button>
+      </Empty>
+    );
+  }
+  if (directory && directoryError && !folders.length && !files.length)
+    return (
+      <Empty icon={FolderOpen} title="Could not load files" message={directoryError}>
+        <Button className="mt-3" variant="outline" onClick={refreshDirectory}>
+          Try again
         </Button>
       </Empty>
     );
@@ -271,20 +316,33 @@ export function Drive() {
         {directory && !folders.length && (!files.length || page === 'folders') ? (
           <Empty
             icon={FolderOpen}
-            title={page === 'folders' ? 'No folders yet' : 'This folder is empty'}
+            title={
+              loading ? 'Loading files' : page === 'folders' ? 'No folders yet' : 'This folder is empty'
+            }
             message={
-              page === 'folders'
-                ? 'Create a folder to organize your files.'
-                : 'Drop files here or use Upload to add your first file.'
+              loading
+                ? 'Fetching your workspace.'
+                : page === 'folders'
+                  ? 'Create a folder to organize your files.'
+                  : 'Drop files here or use Upload to add your first file.'
             }
           />
         ) : (
           page !== 'folders' && (
-            <FileList
-              items={files}
-              heading={directory ? 'All files' : undefined}
-              emptyMessage={empty[page as keyof typeof empty]}
-            />
+            <>
+              <FileList
+                items={files}
+                heading={directory ? 'All files' : undefined}
+                emptyMessage={empty[page as keyof typeof empty]}
+              />
+              {directory && hasMore && (
+                <div className="mt-6 flex justify-center">
+                  <Button variant="outline" disabled={loadingMore} onClick={() => void loadMore()}>
+                    {loadingMore ? 'Loading…' : 'Load more files'}
+                  </Button>
+                </div>
+              )}
+            </>
           )
         )}
       </div>

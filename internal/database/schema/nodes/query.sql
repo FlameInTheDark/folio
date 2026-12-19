@@ -245,3 +245,54 @@ SELECT n.id
   WHERE n.size_bytes IS DISTINCT FROM b.size_bytes
   OR n.mime_type  IS DISTINCT FROM b.mime_type
   LIMIT @batch::int;
+
+-- name: ListChildFolders :many
+SELECT id, name, has_acl, icon, color, modified_at
+  FROM nodes
+  WHERE parent_id = @parent_id::bigint
+  AND kind = 'folder'
+  AND deleted_at IS NULL
+  ORDER BY name, id;
+
+-- name: ListChildFiles :many
+SELECT id, name, size_bytes, mime_type, modified_at, has_acl
+  FROM nodes
+  WHERE parent_id = @parent_id::bigint
+  AND kind = 'file'
+  AND deleted_at IS NULL
+  AND (name, id) > (@after_name::text, @after_id::bigint)
+  ORDER BY name, id
+  LIMIT @page_size::int;
+
+-- name: ListRootFolders :many
+SELECT c.id, c.name, c.has_acl, c.icon, c.color, c.modified_at
+  FROM nodes r
+  JOIN nodes c ON c.parent_id = r.id
+  WHERE r.owner_id = @owner_id::bigint
+  AND r.kind = 'root'
+  AND c.kind = 'folder'
+  AND c.deleted_at IS NULL
+  ORDER BY c.name, c.id;
+
+-- name: ListRootFiles :many
+SELECT c.id, c.name, c.size_bytes, c.mime_type, c.modified_at, c.has_acl
+  FROM nodes r
+  JOIN nodes c ON c.parent_id = r.id
+  WHERE r.owner_id = @owner_id::bigint
+  AND r.kind = 'root'
+  AND c.kind = 'file'
+  AND c.deleted_at IS NULL
+  AND (c.name, c.id) > (@after_name::text, @after_id::bigint)
+  ORDER BY c.name, c.id
+  LIMIT @page_size::int;
+
+-- name: FindShareRoot :one
+SELECT a.id
+  FROM nodes target
+  JOIN nodes a ON a.path @> target.path
+  JOIN permissions p ON p.node_id = a.id
+  WHERE target.id = @node_id::bigint
+  AND p.principal_type = 'user'
+  AND p.principal_id = @user_id::bigint
+  ORDER BY nlevel(a.path)
+  LIMIT 1;

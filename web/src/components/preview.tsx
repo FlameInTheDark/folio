@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   ArrowUpRight,
   Download,
   FolderOpen,
   Maximize2,
+  Minimize2,
   RotateCcw,
   Share2,
   Sparkles,
@@ -31,12 +32,132 @@ import { usePreviewUrl } from '@/lib/storage';
 import { useWorkspace } from '@/lib/workspace';
 import { cn } from '@/utils/cn';
 
+function ImagePreview({ item, url, onError }: { item: Item; url: string; onError: () => void }) {
+  const [zoom, setZoom] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
+  const dragged = useRef(false);
+
+  function changeZoom(next: boolean) {
+    setZoom(next);
+    requestAnimationFrame(() => {
+      const element = scrollRef.current;
+      if (!element) return;
+      if (next) {
+        element.scrollLeft = Math.max(0, (element.scrollWidth - element.clientWidth) / 2);
+        element.scrollTop = Math.max(0, (element.scrollHeight - element.clientHeight) / 2);
+      } else {
+        element.scrollLeft = 0;
+        element.scrollTop = 0;
+      }
+    });
+  }
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!zoom || event.button !== 0) return;
+    const element = scrollRef.current;
+    if (!element) return;
+    dragged.current = false;
+    drag.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      scrollLeft: element.scrollLeft,
+      scrollTop: element.scrollTop,
+    };
+    element.setPointerCapture(event.pointerId);
+    setDragging(true);
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const state = drag.current;
+    if (!state || state.pointerId !== event.pointerId) return;
+    const element = scrollRef.current;
+    if (!element) return;
+    const dx = event.clientX - state.startX;
+    const dy = event.clientY - state.startY;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) dragged.current = true;
+    element.scrollLeft = state.scrollLeft - dx;
+    element.scrollTop = state.scrollTop - dy;
+  }
+
+  function endDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    const state = drag.current;
+    if (!state || state.pointerId !== event.pointerId) return;
+    drag.current = null;
+    setDragging(false);
+    const element = scrollRef.current;
+    if (element?.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
+  }
+
+  function handleClick() {
+    if (dragged.current) {
+      dragged.current = false;
+      return;
+    }
+    changeZoom(!zoom);
+  }
+
+  return (
+    <div className="relative h-full w-full">
+      <div
+        ref={scrollRef}
+        className={cn(
+          'h-full w-full overflow-auto scrollbar-hidden select-none',
+          zoom ? (dragging ? 'cursor-grabbing touch-none' : 'cursor-grab touch-none') : 'cursor-zoom-in',
+        )}
+        onClick={handleClick}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={() => {
+          drag.current = null;
+          setDragging(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            changeZoom(!zoom);
+          }
+        }}
+        role="button"
+        tabIndex={0}
+        aria-label={zoom ? 'Zoom out' : 'Zoom in'}
+      >
+        <div className={cn('flex min-h-full min-w-full items-center justify-center', zoom && 'w-max')}>
+          <img
+            className={cn(zoom ? 'max-h-none max-w-none' : 'max-h-full max-w-full object-contain')}
+            src={url}
+            alt={item.name}
+            draggable={false}
+            onError={onError}
+          />
+        </div>
+      </div>
+      <button
+        className="icon-btn absolute top-3 right-3 bg-background/80 hover:bg-background"
+        aria-label={zoom ? 'Fit to view' : 'Full size'}
+        onClick={() => changeZoom(!zoom)}
+      >
+        {zoom ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+      </button>
+    </div>
+  );
+}
+
 function Content({ item }: { item: Item }) {
   const url = usePreviewUrl(item, true);
   const type = category(item);
-  const [zoom, setZoom] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
-  if (item.uploaded && type === 'PDF' && url) {
+  if ((item.uploaded || item.remote) && type === 'PDF' && url) {
     return <iframe title={item.name} className="h-full min-h-80 w-full" src={url} />;
   }
   if (!unavailable && type === 'Video' && url)
@@ -55,29 +176,7 @@ function Content({ item }: { item: Item }) {
   if (!unavailable && type === 'Audio' && url)
     return <audio src={url} controls onError={() => setUnavailable(true)} className="max-w-full" />;
   if (!unavailable && url && (type === 'Image' || item.cover))
-    return (
-      <div className="relative grid h-full w-full place-items-center overflow-auto">
-        <button
-          onClick={() => setZoom(!zoom)}
-          className={cn('h-full overflow-auto', zoom ? 'w-full cursor-zoom-out' : 'max-w-full cursor-zoom-in')}
-          aria-label={zoom ? 'Zoom out' : 'Zoom in'}
-        >
-          <img
-            className={cn('mx-auto', zoom ? 'max-h-none max-w-none' : 'max-h-full max-w-full object-contain')}
-            src={url}
-            alt={item.name}
-            onError={() => setUnavailable(true)}
-          />
-        </button>
-        <button
-          className="icon-btn absolute top-3 right-3 bg-background/80 hover:bg-background"
-          aria-label="Full size"
-          onClick={() => setZoom(!zoom)}
-        >
-          <Maximize2 size={16} />
-        </button>
-      </div>
-    );
+    return <ImagePreview item={item} url={url} onError={() => setUnavailable(true)} />;
   if (hasDocumentArt(item))
     return item.rows ? (
       <div className="size-full overflow-auto sm:p-6">

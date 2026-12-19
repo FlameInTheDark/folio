@@ -242,7 +242,7 @@ func (q *Queries) FilterReadableNodeIDs(ctx context.Context, arg FilterReadableN
 		return nil, err
 	}
 	defer rows.Close()
-	var items []int64
+	items := []int64{}
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
@@ -272,7 +272,7 @@ func (q *Queries) FindListColumnMismatches(ctx context.Context, batch int32) ([]
 		return nil, err
 	}
 	defer rows.Close()
-	var items []int64
+	items := []int64{}
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
@@ -284,6 +284,30 @@ func (q *Queries) FindListColumnMismatches(ctx context.Context, batch int32) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const findShareRoot = `-- name: FindShareRoot :one
+SELECT a.id
+  FROM nodes target
+  JOIN nodes a ON a.path @> target.path
+  JOIN permissions p ON p.node_id = a.id
+  WHERE target.id = $1::bigint
+  AND p.principal_type = 'user'
+  AND p.principal_id = $2::bigint
+  ORDER BY nlevel(a.path)
+  LIMIT 1
+`
+
+type FindShareRootParams struct {
+	NodeID int64
+	UserID int64
+}
+
+func (q *Queries) FindShareRoot(ctx context.Context, arg FindShareRootParams) (int64, error) {
+	row := q.db.QueryRow(ctx, findShareRoot, arg.NodeID, arg.UserID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getChildByName = `-- name: GetChildByName :one
@@ -403,7 +427,7 @@ func (q *Queries) GetNodesByIDs(ctx context.Context, ids []int64) ([]GetNodesByI
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GetNodesByIDsRow
+	items := []GetNodesByIDsRow{}
 	for rows.Next() {
 		var i GetNodesByIDsRow
 		if err := rows.Scan(
@@ -478,7 +502,7 @@ func (q *Queries) ListAncestors(ctx context.Context, id int64) ([]ListAncestorsR
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListAncestorsRow
+	items := []ListAncestorsRow{}
 	for rows.Next() {
 		var i ListAncestorsRow
 		if err := rows.Scan(
@@ -486,6 +510,110 @@ func (q *Queries) ListAncestors(ctx context.Context, id int64) ([]ListAncestorsR
 			&i.Name,
 			&i.Kind,
 			&i.Path,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChildFiles = `-- name: ListChildFiles :many
+SELECT id, name, size_bytes, mime_type, modified_at, has_acl
+  FROM nodes
+  WHERE parent_id = $1::bigint
+  AND kind = 'file'
+  AND deleted_at IS NULL
+  AND (name, id) > ($2::text, $3::bigint)
+  ORDER BY name, id
+  LIMIT $4::int
+`
+
+type ListChildFilesParams struct {
+	ParentID  int64
+	AfterName string
+	AfterID   int64
+	PageSize  int32
+}
+
+type ListChildFilesRow struct {
+	ID         int64
+	Name       string
+	SizeBytes  *int64
+	MimeType   *string
+	ModifiedAt pgtype.Timestamptz
+	HasAcl     bool
+}
+
+func (q *Queries) ListChildFiles(ctx context.Context, arg ListChildFilesParams) ([]ListChildFilesRow, error) {
+	rows, err := q.db.Query(ctx, listChildFiles,
+		arg.ParentID,
+		arg.AfterName,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChildFilesRow{}
+	for rows.Next() {
+		var i ListChildFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.SizeBytes,
+			&i.MimeType,
+			&i.ModifiedAt,
+			&i.HasAcl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChildFolders = `-- name: ListChildFolders :many
+SELECT id, name, has_acl, icon, color, modified_at
+  FROM nodes
+  WHERE parent_id = $1::bigint
+  AND kind = 'folder'
+  AND deleted_at IS NULL
+  ORDER BY name, id
+`
+
+type ListChildFoldersRow struct {
+	ID         int64
+	Name       string
+	HasAcl     bool
+	Icon       *string
+	Color      *string
+	ModifiedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ListChildFolders(ctx context.Context, parentID int64) ([]ListChildFoldersRow, error) {
+	rows, err := q.db.Query(ctx, listChildFolders, parentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChildFoldersRow{}
+	for rows.Next() {
+		var i ListChildFoldersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.HasAcl,
+			&i.Icon,
+			&i.Color,
+			&i.ModifiedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -539,7 +667,7 @@ func (q *Queries) ListChildren(ctx context.Context, arg ListChildrenParams) ([]L
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListChildrenRow
+	items := []ListChildrenRow{}
 	for rows.Next() {
 		var i ListChildrenRow
 		if err := rows.Scan(
@@ -603,7 +731,7 @@ func (q *Queries) ListChildrenByModified(ctx context.Context, arg ListChildrenBy
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListChildrenByModifiedRow
+	items := []ListChildrenByModifiedRow{}
 	for rows.Next() {
 		var i ListChildrenByModifiedRow
 		if err := rows.Scan(
@@ -647,7 +775,7 @@ func (q *Queries) ListExpiredNodeIDs(ctx context.Context, batch int32) ([]int64,
 		return nil, err
 	}
 	defer rows.Close()
-	var items []int64
+	items := []int64{}
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
@@ -686,7 +814,7 @@ func (q *Queries) ListFolders(ctx context.Context, ownerID int64) ([]ListFolders
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListFoldersRow
+	items := []ListFoldersRow{}
 	for rows.Next() {
 		var i ListFoldersRow
 		if err := rows.Scan(
@@ -723,10 +851,118 @@ func (q *Queries) ListNodeNames(ctx context.Context, ids []int64) ([]ListNodeNam
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListNodeNamesRow
+	items := []ListNodeNamesRow{}
 	for rows.Next() {
 		var i ListNodeNamesRow
 		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRootFiles = `-- name: ListRootFiles :many
+SELECT c.id, c.name, c.size_bytes, c.mime_type, c.modified_at, c.has_acl
+  FROM nodes r
+  JOIN nodes c ON c.parent_id = r.id
+  WHERE r.owner_id = $1::bigint
+  AND r.kind = 'root'
+  AND c.kind = 'file'
+  AND c.deleted_at IS NULL
+  AND (c.name, c.id) > ($2::text, $3::bigint)
+  ORDER BY c.name, c.id
+  LIMIT $4::int
+`
+
+type ListRootFilesParams struct {
+	OwnerID   int64
+	AfterName string
+	AfterID   int64
+	PageSize  int32
+}
+
+type ListRootFilesRow struct {
+	ID         int64
+	Name       string
+	SizeBytes  *int64
+	MimeType   *string
+	ModifiedAt pgtype.Timestamptz
+	HasAcl     bool
+}
+
+func (q *Queries) ListRootFiles(ctx context.Context, arg ListRootFilesParams) ([]ListRootFilesRow, error) {
+	rows, err := q.db.Query(ctx, listRootFiles,
+		arg.OwnerID,
+		arg.AfterName,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRootFilesRow{}
+	for rows.Next() {
+		var i ListRootFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.SizeBytes,
+			&i.MimeType,
+			&i.ModifiedAt,
+			&i.HasAcl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRootFolders = `-- name: ListRootFolders :many
+SELECT c.id, c.name, c.has_acl, c.icon, c.color, c.modified_at
+  FROM nodes r
+  JOIN nodes c ON c.parent_id = r.id
+  WHERE r.owner_id = $1::bigint
+  AND r.kind = 'root'
+  AND c.kind = 'folder'
+  AND c.deleted_at IS NULL
+  ORDER BY c.name, c.id
+`
+
+type ListRootFoldersRow struct {
+	ID         int64
+	Name       string
+	HasAcl     bool
+	Icon       *string
+	Color      *string
+	ModifiedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ListRootFolders(ctx context.Context, ownerID int64) ([]ListRootFoldersRow, error) {
+	rows, err := q.db.Query(ctx, listRootFolders, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRootFoldersRow{}
+	for rows.Next() {
+		var i ListRootFoldersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.HasAcl,
+			&i.Icon,
+			&i.Color,
+			&i.ModifiedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -763,7 +999,7 @@ func (q *Queries) ListSharedWithUser(ctx context.Context, userID int64) ([]ListS
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListSharedWithUserRow
+	items := []ListSharedWithUserRow{}
 	for rows.Next() {
 		var i ListSharedWithUserRow
 		if err := rows.Scan(
@@ -816,7 +1052,7 @@ func (q *Queries) ListSubtreeFiles(ctx context.Context, arg ListSubtreeFilesPara
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListSubtreeFilesRow
+	items := []ListSubtreeFilesRow{}
 	for rows.Next() {
 		var i ListSubtreeFilesRow
 		if err := rows.Scan(
@@ -876,7 +1112,7 @@ func (q *Queries) ListTrash(ctx context.Context, arg ListTrashParams) ([]ListTra
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListTrashRow
+	items := []ListTrashRow{}
 	for rows.Next() {
 		var i ListTrashRow
 		if err := rows.Scan(

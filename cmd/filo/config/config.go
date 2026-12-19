@@ -15,11 +15,12 @@ type Config struct {
 	Database Database `yaml:"database"`
 	Auth     Auth     `yaml:"auth"`
 	Qdrant   Qdrant   `yaml:"qdrant"`
+	S3       S3Config `yaml:"s3"`
 }
 
 type Server struct {
-	Address    string `yaml:"address" env:"SERVER_ADDRESS" env-default:":3000"`
-	CORSOrigin string `yaml:"cors_origin" env:"SERVER_CORS_ORIGIN" env-default:"http://localhost:3000"`
+	Address     string   `yaml:"address" env:"SERVER_ADDRESS" env-default:":3000"`
+	CORSOrigins []string `yaml:"cors_origin" env:"SERVER_CORS_ORIGIN" env-default:"http://localhost:3000,http://storage.localhost:9000"`
 }
 
 type Database struct {
@@ -34,7 +35,7 @@ type Database struct {
 }
 
 type Auth struct {
-	KratosPublicURI string `yaml:"kratos_public_uri" env:"KRATOS_PUBLIC_URL" env-default:"http://kratos:4433"`
+	KratosPublicURI     string `yaml:"kratos_public_uri" env:"KRATOS_PUBLIC_URL" env-default:"http://kratos:4433"`
 	KratosWebhookSecret string `yaml:"kratos_webhook_secret" env:"KRATOS_WEBHOOK_SECRET" env-default:"CHANGE-ME-long-random-string"`
 }
 
@@ -46,6 +47,14 @@ type Qdrant struct {
 	EmbeddingDimensions int    `yaml:"embedding_dimensions" env:"QDRANT_EMBEDDING_DIMENSIONS" env-default:"768"`
 	UpsertBatch         int    `yaml:"upsert_batch" env:"QDRANT_UPSERT_BATCH" env-default:"64"`
 	SearchTopK          int    `yaml:"search_top_k" env:"QDRANT_SEARCH_TOP_K" env-default:"5"`
+}
+
+type S3Config struct {
+	Endpoint  string `yaml:"endpoint" env:"S3_ENDPOINT" env-default:"http://storage.localhost:9000"`
+	AccessKey string `yaml:"access_key" env:"S3_ACCESS_KEY" env-default:"rustfsadmin"`
+	SecretKey string `yaml:"secret_key" env:"S3_SECRET_KEY" env-default:"rustfsadmin"`
+	Bucket    string `yaml:"bucket" env:"S3_BUCKET" env-default:"files"`
+	Region    string `yaml:"region" env:"S3_REGION" env-default:"us-east-1"`
 }
 
 func (d *Database) DSN() string {

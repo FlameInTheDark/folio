@@ -1,0 +1,309 @@
+package files
+
+import (
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/FlameInTheDark/filo/internal/api"
+	"github.com/FlameInTheDark/filo/internal/api/auth"
+	"github.com/FlameInTheDark/filo/internal/database/files"
+	"github.com/FlameInTheDark/filo/internal/database/nodes"
+	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5"
+)
+
+// StartUpload
+// @ID startUpload
+// @Summary      Start an upload
+// @Description  Checks access, folder rules and quota, reserves space, and returns a presigned PUT URL. Send the file bytes to that URL with the returned method and headers, then call the complete endpoint.
+// @Tags         files
+// @Accept       json
+// @Produce      json
+// @Param        request  body      StartUploadRequest  true  "Upload request"
+// @Success      201      {object}  StartUploadResponse
+// @Failure      400      {object}  api.ApiErrorResponse
+// @Failure      401      {object}  api.ApiErrorResponse
+// @Failure      404      {object}  api.ApiErrorResponse
+// @Failure      409      {object}  api.ApiErrorResponse
+// @Failure      413      {object}  api.ApiErrorResponse
+// @Failure      415      {object}  api.ApiErrorResponse
+// @Failure      500      {object}  api.ApiErrorResponse
+// @Router       /files/uploads [post]
+func (e *Entity) StartUpload(c fiber.Ctx) error {
+	uid := auth.UserIDFrom(c)
+
+	param := new(StartUploadRequest)
+
+	if err := c.Bind().Body(param); err != nil {
+		return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
+	}
+
+	name, err := cleanName(param.Name)
+	if err != nil {
+		return api.Error(c, fiber.StatusBadRequest, ErrIncorrectName)
+	}
+
+	if param.SizeBytes < 0 {
+		return api.Error(c, fiber.StatusBadRequest, ErrInvalidSize)
+	}
+
+	mimeType := normalizeMime(param.MimeType, name)
+
+	ok, err := e.nodes.CanWriteNode(c.Context(), nodes.CanWriteNodeParams{
+		NodeID: param.ParentID,
+		UserID: uid,
+	})
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToCheckWritePermissions)
+	}
+
+	if !ok {
+		return api.Error(c, fiber.StatusNotFound, ErrNotFound)
+	}
+
+	parent, err := e.nodes.GetNode(c.Context(), param.ParentID)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetParentNode)
+	}
+	if parent.Kind == nodes.NodeKindFile {
+		return api.Error(c, fiber.StatusBadRequest, ErrNotAFolder)
+	}
+
+	pol, err := e.policyFor(c.Context(), e.files, param.ParentID)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetPolicy)
+	}
+	if err := pol.Allow(param.SizeBytes, mimeType); err != nil {
+		return api.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+
+	existing, err := e.nodes.GetChildByName(c.Context(), nodes.GetChildByNameParams{
+		ParentID: param.ParentID,
+		Name:     name,
+	})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetChildByName)
+	}
+	if err == nil && (existing.Kind != nodes.NodeKindFile || !param.Overwrite) {
+		return api.Error(c, fiber.StatusForbidden, ErrNameAlreadyExist)
+	}
+	sessionID := e.id.Generate().Int64()
+	key := blobKey(uid, e.id.Generate().Int64())
+	expires := time.Now().Add(30 * time.Minute) // TODO: make configurable
+
+	url, headers, err := e.storage.PresignPut(c.Context(), key, mimeType, param.SHA256, param.SizeBytes)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToCreatePresignedURL)
+	}
+
+	err = pgx.BeginFunc(c.Context(), e.pool, func(tx pgx.Tx) error {
+		fdb := e.files.WithTx(tx)
+
+		if err := fdb.EnsureStorageUsage(c.Context(), uid); err != nil {
+			return err
+		}
+
+		n, err := fdb.ReserveSpace(c.Context(), files.ReserveSpaceParams{
+			Size:    param.SizeBytes,
+			OwnerID: uid,
+		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errors.New(ErrQuotaExceeded)
+		}
+
+		_, err = fdb.CreateUploadSession(c.Context(), files.CreateUploadSessionParams{
+			ID:            sessionID,
+			OwnerID:       parent.OwnerID,
+			CreatedBy:     uid,
+			ParentID:      param.ParentID,
+			Name:          name,
+			MimeType:      mimeType,
+			Overwrite:     param.Overwrite,
+			S3Key:         key,
+			ReservedBytes: param.SizeBytes,
+			ExpiresAt:     ts(expires),
+		})
+		if err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		slog.Error("unable to create file upload", slog.String("error", err.Error()))
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToCreateFileUpload)
+	}
+	return c.JSON(StartUploadResponse{
+		UploadID:  sessionID,
+		Method:    fiber.MethodPut,
+		URL:       url,
+		Headers:   headers,
+		ExpiresAt: expires,
+	})
+}
+
+// CompleteUpload
+// @ID completeUpload
+// @Summary      Complete an upload
+// @Description  Verifies the uploaded object and creates the file (or a new version when overwrite was requested). Safe to call again: a completed upload returns the same file.
+// @Tags         files
+// @Produce      json
+// @Param        id   path      string  true  "Upload id"
+// @Success      200  {object}  FileItem
+// @Failure      401  {object}  api.ApiErrorResponse
+// @Failure      404  {object}  api.ApiErrorResponse
+// @Failure      409  {object}  api.ApiErrorResponse
+// @Failure      410  {object}  api.ApiErrorResponse
+// @Failure      422  {object}  api.ApiErrorResponse
+// @Failure      500  {object}  api.ApiErrorResponse
+// @Router       /files/uploads/{id}/complete [post]
+func (e *Entity) CompleteUpload(c fiber.Ctx) error {
+	uid := auth.UserIDFrom(c)
+
+	id, err := idParam(c)
+	if err != nil {
+		return api.Error(c, fiber.StatusBadRequest, ErrInvalidID)
+	}
+
+	sess, err := e.loadSession(c.Context(), uid, id)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetUploadSession)
+	}
+
+	switch sess.Status {
+	case files.UploadStatusCompleted:
+		n, err := e.completedNode(c.Context(), sess)
+		if err != nil {
+			return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetCompleteNode)
+		}
+		return c.JSON(n)
+	case files.UploadStatusActive:
+	default:
+		return api.Error(c, fiber.StatusBadRequest, ErrUploadClosed)
+	}
+	if time.Now().After(sess.ExpiresAt.Time) {
+		return api.Error(c, fiber.StatusBadRequest, ErrUploadIsExpired)
+	}
+	ok, err := e.nodes.CanWriteNode(c.Context(), nodes.CanWriteNodeParams{
+		NodeID: sess.ParentID,
+		UserID: uid,
+	})
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToCheckWritePermissions)
+	}
+	if !ok {
+		return api.Error(c, fiber.StatusNotFound, ErrNotFound)
+	}
+
+	obj, err := e.storage.Head(c.Context(), sess.S3Key)
+	if err != nil {
+		if errors.Is(err, errObjectNotFound) {
+			return api.Error(c, fiber.StatusNotFound, ErrUploadIncomplete)
+		}
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToCheckObjectHead)
+	}
+
+	if obj.Size != sess.ReservedBytes {
+		if err := e.closeSession(c.Context(), id, files.UploadStatusFailed); err != nil {
+			return api.Error(c, fiber.StatusInternalServerError, ErrUnableToCloseUploadSession)
+		}
+		return api.Error(c, fiber.StatusForbidden, ErrSizeMismatch)
+	}
+
+	var node nodes.Node
+	err = pgx.BeginFunc(c.Context(), e.pool, func(tx pgx.Tx) error {
+		n, err := e.commit(c.Context(), e.files.WithTx(tx), e.nodes.WithTx(tx), sess, uid, obj.Size)
+		if err != nil {
+			return err
+		}
+		node = n
+		return nil
+	})
+	if err != nil {
+		return api.Error(c, fiber.StatusForbidden, err.Error())
+	}
+	item := toFileItem(node)
+	return c.JSON(item)
+}
+
+// AbortUpload
+// @ID abortUpload
+// @Summary      Abort an upload
+// @Description  Releases the reserved space and deletes the uploaded object, if any.
+// @Tags         uploads
+// @Param        id   path  string  true  "Upload id"
+// @Success      204
+// @Failure      401  {object}  api.ApiErrorResponse
+// @Failure      404  {object}  api.ApiErrorResponse
+// @Failure      500  {object}  api.ApiErrorResponse
+// @Router       /files/uploads/{id} [delete]
+func (e *Entity) AbortUpload(c fiber.Ctx) error {
+	uid := auth.UserIDFrom(c)
+
+	id, err := idParam(c)
+	if err != nil {
+		return api.Error(c, fiber.StatusBadRequest, ErrInvalidID)
+	}
+
+	sess, err := e.loadSession(c.Context(), uid, id)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetUploadSession)
+	}
+
+	err = e.closeSession(c.Context(), sess.ID, files.UploadStatusFailed)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToCloseUploadSession)
+	}
+	return c.SendStatus(fiber.StatusOK)
+}
+
+// Download
+// @ID downloadFile
+// @Summary      Get a download URL
+// @Description  Returns a short-lived presigned URL for the current version of a file.
+// @Tags         files
+// @Produce      json
+// @Param        id      path      string  true   "File id"
+// @Param        inline  query     bool    false  "Open in the browser instead of downloading"  default(false)
+// @Success      200     {object}  DownloadResponse
+// @Failure      400     {object}  api.ApiErrorResponse
+// @Failure      401     {object}  api.ApiErrorResponse
+// @Failure      404     {object}  api.ApiErrorResponse
+// @Failure      500     {object}  api.ApiErrorResponse
+// @Router       /files/nodes/{id}/download [get]
+func (e *Entity) Download(c fiber.Ctx) error {
+	uid := auth.UserIDFrom(c)
+
+	id, err := idParam(c)
+	if err != nil {
+		return api.Error(c, fiber.StatusBadRequest, ErrInvalidID)
+	}
+
+	ok, err := e.nodes.CanReadNode(c.Context(), nodes.CanReadNodeParams{
+		NodeID: id,
+		UserID: uid,
+	})
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToCheckWritePermissions)
+	}
+	if !ok {
+		return api.Error(c, fiber.StatusNotFound, ErrNotFound)
+	}
+
+	b, err := e.files.GetNodeBlob(c.Context(), id)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetNodeBlob)
+	}
+
+	url, err := e.storage.PresignGet(c.Context(), b.S3Key, b.MimeType, fiber.Query[bool](c, "inline", false))
+	if err != nil {
+		return api.Error(c, fiber.StatusInsufficientStorage, ErrUnableToGetObjectPresignedURL)
+	}
+	return c.JSON(DownloadResponse{
+		URL:       url,
+		ExpiresAt: time.Now().Add(30 * time.Minute),
+	})
+}

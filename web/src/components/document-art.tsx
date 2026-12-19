@@ -1,7 +1,7 @@
 import { category, type Item } from '@/lib/files';
 
 export function hasDocumentArt(item: Item) {
-  return !item.uploaded && (!!item.rows || category(item) === 'Presentation');
+  return !item.uploaded && !item.remote && (!!item.rows || category(item) === 'Presentation');
 }
 
 // Container units keep the same layout in the file grid and in the full preview.

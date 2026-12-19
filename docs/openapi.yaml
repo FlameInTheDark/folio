@@ -15,6 +15,446 @@ jsonSchemaDialect: https://spec.openapis.org/oas/3.1/dialect/base
 servers:
   - url: https://localhost:3000
 paths:
+  /files/nodes/{id}/download:
+    get:
+      tags:
+        - files
+      summary: Get a download URL
+      description: Returns a short-lived presigned URL for the current version of a file.
+      operationId: downloadFile
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+        - name: inline
+          in: query
+          description: Open in the browser instead of downloading
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadResponse'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/uploads:
+    post:
+      tags:
+        - files
+      summary: Start an upload
+      description: Checks access, folder rules and quota, reserves space, and returns a presigned PUT URL. Send the file bytes to that URL with the returned method and headers, then call the complete endpoint.
+      operationId: startUpload
+      requestBody:
+        description: Upload request
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartUploadRequest'
+        required: true
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartUploadResponse'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "413":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "415":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/uploads/{id}:
+    delete:
+      tags:
+        - uploads
+      summary: Abort an upload
+      description: Releases the reserved space and deletes the uploaded object, if any.
+      operationId: abortUpload
+      parameters:
+        - name: id
+          in: path
+          description: Upload id
+          required: true
+          schema:
+            type: string
+      responses:
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/uploads/{id}/complete:
+    post:
+      tags:
+        - files
+      summary: Complete an upload
+      description: 'Verifies the uploaded object and creates the file (or a new version when overwrite was requested). Safe to call again: a completed upload returns the same file.'
+      operationId: completeUpload
+      parameters:
+        - name: id
+          in: path
+          description: Upload id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileItem'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "410":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "422":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}/ancestors:
+    get:
+      tags:
+        - nodes
+      summary: Get breadcrumbs
+      description: Returns the path from the root to the node, root first. For shared nodes the list starts at the shared ancestor.
+      operationId: listAncestors
+      parameters:
+        - name: id
+          in: path
+          description: Node id (snowflake id as string)
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Breadcrumb'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}/children:
+    get:
+      tags:
+        - nodes
+      summary: List folder contents
+      description: 'Folders are returned only when no cursor is sent. Files are paginated: send next_cursor back as cursor until it is absent.'
+      operationId: listChildren
+      parameters:
+        - name: id
+          in: path
+          description: Folder id (snowflake id as string)
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size
+          schema:
+            type: integer
+            format: int32
+            default: 50
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: Opaque cursor from next_cursor of the previous response
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseListing'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/folders:
+    post:
+      tags:
+        - nodes
+      summary: Create folder
+      description: Creates a folder under the given parent node.
+      operationId: createFolder
+      requestBody:
+        description: Folder details
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFolderRequest'
+        required: true
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FolderItem'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/root:
+    get:
+      tags:
+        - nodes
+      summary: Get root node
+      description: Returns the caller's root node. Its id is the parent_id for uploads and new folders in the root.
+      operationId: getRoot
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeInfo'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/root/children:
+    get:
+      tags:
+        - nodes
+      summary: List root contents
+      description: 'Folders are returned only when no cursor is sent. Files are paginated: send next_cursor back as cursor until it is absent.'
+      operationId: getRootNodes
+      parameters:
+        - name: limit
+          in: query
+          description: Page size
+          schema:
+            type: integer
+            format: int32
+            default: 50
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: Opaque cursor from next_cursor of the previous response
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseListing'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
   /users/{id}:
     get:
       tags:
@@ -28,8 +468,7 @@ paths:
           description: User ID
           required: true
           schema:
-            type: integer
-            format: int32
+            type: string
       responses:
         "200":
           description: User found
@@ -266,6 +705,87 @@ components:
       properties:
         error:
           type: string
+    Breadcrumb:
+      type: object
+      properties:
+        id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+        kind:
+          type: string
+        name:
+          type: string
+    CreateFolderRequest:
+      type: object
+      properties:
+        color:
+          type: string
+        icon:
+          type: string
+        name:
+          type: string
+          example: Design
+        parent_id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+    DownloadResponse:
+      type: object
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+        url:
+          type: string
+    FileItem:
+      type: object
+      properties:
+        has_acl:
+          type: boolean
+        id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+        mime_type:
+          type: string
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+    FolderItem:
+      type: object
+      properties:
+        color:
+          type: string
+        has_acl:
+          type: boolean
+        icon:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+    NodeInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+        kind:
+          type: string
+        name:
+          type: string
     RequestUpdateUserProfile:
       type: object
       properties:
@@ -276,6 +796,19 @@ components:
       properties:
         settings:
           $ref: '#/components/schemas/UserSettings'
+    ResponseListing:
+      type: object
+      properties:
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileItem'
+        folders:
+          type: array
+          items:
+            $ref: '#/components/schemas/FolderItem'
+        next_cursor:
+          type: string
     ResponseUser:
       type: object
       properties:
@@ -284,9 +817,10 @@ components:
         createdAt:
           type: string
           format: date-time
-        iD:
-          type: integer
+        id:
+          type: string
           format: int64
+          example: "7284105190000001024"
         name:
           type: string
     ResponseUserById:
@@ -301,6 +835,48 @@ components:
         version:
           type: integer
           format: int32
+    StartUploadRequest:
+      type: object
+      properties:
+        mime_type:
+          type: string
+          example: application/pdf
+        name:
+          type: string
+          example: report.pdf
+        overwrite:
+          type: boolean
+        parent_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        sha256:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+          example: "1048576"
+    StartUploadResponse:
+      type: object
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+        headers:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        method:
+          type: string
+          example: PUT
+        upload_id:
+          type: string
+          format: int64
+          example: "7284105300000005120"
+        url:
+          type: string
     UploadAvatarRequest:
       type: object
       properties:
@@ -352,6 +928,161 @@ components:
       properties:
         error:
           type: string
+    files.DownloadResponse:
+      type: object
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+        url:
+          type: string
+    files.FileItem:
+      type: object
+      properties:
+        has_acl:
+          type: boolean
+        id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+        mime_type:
+          type: string
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+    files.StartUploadRequest:
+      type: object
+      properties:
+        mime_type:
+          type: string
+          example: application/pdf
+        name:
+          type: string
+          example: report.pdf
+        overwrite:
+          type: boolean
+        parent_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        sha256:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+          example: "1048576"
+    files.StartUploadResponse:
+      type: object
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+        headers:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        method:
+          type: string
+          example: PUT
+        upload_id:
+          type: string
+          format: int64
+          example: "7284105300000005120"
+        url:
+          type: string
+    nodes.Breadcrumb:
+      type: object
+      properties:
+        id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+        kind:
+          type: string
+        name:
+          type: string
+    nodes.CreateFolderRequest:
+      type: object
+      properties:
+        color:
+          type: string
+        icon:
+          type: string
+        name:
+          type: string
+          example: Design
+        parent_id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+    nodes.FileItem:
+      type: object
+      properties:
+        has_acl:
+          type: boolean
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        mime_type:
+          type: string
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+    nodes.FolderItem:
+      type: object
+      properties:
+        color:
+          type: string
+        has_acl:
+          type: boolean
+        icon:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+    nodes.NodeInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+        kind:
+          type: string
+        name:
+          type: string
+    nodes.ResponseListing:
+      type: object
+      properties:
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileItem'
+        folders:
+          type: array
+          items:
+            $ref: '#/components/schemas/FolderItem'
+        next_cursor:
+          type: string
     users.RequestUpdateUserProfile:
       type: object
       properties:
@@ -370,9 +1101,10 @@ components:
         createdAt:
           type: string
           format: date-time
-        iD:
-          type: integer
+        id:
+          type: string
           format: int64
+          example: "7284105190000001024"
         name:
           type: string
     users.ResponseUserById:

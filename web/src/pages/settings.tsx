@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronRight, KeyRound, LogOut, Monitor, Trash2, Upload } from 'lucide-react';
+import { ChevronRight, Copy, KeyRound, LogOut, Monitor, Trash2, Upload } from 'lucide-react';
 import type { SettingsFlow } from '@ory/client-fetch';
 import { toast } from 'sonner';
-import { loadSettingsFlow, submitSettingsPassword } from '@/lib/auth';
+import {
+  loadSettingsFlow,
+  submitSettingsPassword,
+  submitSettingsTotp,
+  unlinkSettingsTotp,
+} from '@/lib/auth';
 import { useWorkspace } from '@/lib/workspace';
 import { category, fileCount, humanSize, timeZones, totalBytes, type Item } from '@/lib/files';
-import { useStored } from '@/lib/storage';
+import { copyText, useStored } from '@/lib/storage';
 import { Row, ConfigTitle, SettingsPage, ToggleRow, SelectRow, SaveRow } from '@/components/settings-layout';
 import { Choice } from '@/components/common';
 import { FileIcon, Portrait } from '@/components/graphics';
@@ -39,7 +44,7 @@ const sections = {
 };
 
 function Profile() {
-  const { currentUser, setMembers, prefs, setPrefs, admin, addLog } = useWorkspace();
+  const { currentUser, setMembers, prefs, setPrefs, admin, addLog, session, go } = useWorkspace();
   const { avatar, name, email, role } = currentUser;
   const initial = { avatar, name, email, timezone: prefs.timezone };
   const [form, setForm] = useState(initial);
@@ -49,6 +54,12 @@ function Profile() {
   const dirty = JSON.stringify(initial) !== JSON.stringify(form);
   const picker = useRef<HTMLInputElement>(null);
   const lastAvatar = useRef(currentUser.avatar);
+  const verifiedAddresses = session?.identity?.verifiable_addresses ?? [];
+  const emailAddress =
+    verifiedAddresses.find(
+      (address) => address.via === 'email' && address.value.toLowerCase() === currentUser.email.toLowerCase(),
+    ) ?? verifiedAddresses.find((address) => address.via === 'email');
+  const needsVerification = Boolean(emailAddress && !emailAddress.verified);
 
   useEffect(() => {
     if (lastAvatar.current === currentUser.avatar) return;
@@ -172,6 +183,22 @@ function Profile() {
         }}
         onConfirm={uploadPhoto}
       />
+      {needsVerification && emailAddress && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/25 bg-primary/5 px-3.5 py-3 text-[13px]">
+          <span className="text-muted-foreground">
+            Confirm <strong className="font-medium text-foreground">{emailAddress.value}</strong> to finish securing
+            your account.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => go('verification', '', { email: emailAddress.value })}
+          >
+            Verify email
+          </Button>
+        </div>
+      )}
       <div className="config-fields">
         <div className="field">
           <Label htmlFor="display-name">Full name</Label>
@@ -293,14 +320,121 @@ function Notifications() {
   );
 }
 
+interface TotpInfo {
+  available: boolean;
+  enabled: boolean;
+  qr?: string;
+  secret?: string;
+}
+
+function totpInfo(flow: SettingsFlow): TotpInfo {
+  const nodes = flow.ui.nodes.filter((node) => node.group === 'totp');
+  let enabled = false;
+  let qr: string | undefined;
+  let secret: string | undefined;
+
+  for (const node of nodes) {
+    const attributes = node.attributes as unknown as Record<string, unknown>;
+    if (attributes.name === 'totp_unlink') enabled = true;
+    if (node.type === 'img' && attributes.id === 'totp_qr' && typeof attributes.src === 'string') {
+      qr = attributes.src;
+    }
+    if (node.type === 'text' && attributes.id === 'totp_secret_key') {
+      const text = attributes.text;
+      if (typeof text === 'string') {
+        secret = text;
+      } else if (typeof text === 'object' && text !== null) {
+        const context = (text as { context?: unknown }).context;
+        if (typeof context === 'object' && context !== null) {
+          const value = (context as { secret?: unknown }).secret;
+          if (typeof value === 'string') secret = value;
+        }
+        if (!secret) {
+          const value = (text as { text?: unknown }).text;
+          if (typeof value === 'string') secret = value;
+        }
+      }
+    }
+  }
+
+  return { available: nodes.length > 0, enabled, qr, secret };
+}
+
 function Security() {
-  const { prefs, setPrefs, signOut, admin, pendingSettingsFlow, setPendingSettingsFlow } = useWorkspace();
+  const { signOut, admin, pendingSettingsFlow, setPendingSettingsFlow } = useWorkspace();
   const [password, setPassword] = useState(false);
   const [settingsFlow, setSettingsFlow] = useState<SettingsFlow | null>(null);
   const [loadingFlow, setLoadingFlow] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const autoOpened = useRef(false);
+  const initialized = useRef(false);
+  const lastTotpMessage = useRef<string | null>(null);
+  const [totpStatus, setTotpStatus] = useState<'loading' | 'enabled' | 'disabled' | 'error'>('loading');
+  const [totpSetup, setTotpSetup] = useState<{ qr?: string; secret?: string } | null>(null);
+  const [totpNotice, setTotpNotice] = useState<string | null>(null);
+  const [totpDialog, setTotpDialog] = useState<'setup' | 'disable' | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpBusy, setTotpBusy] = useState(false);
+  const [totpError, setTotpError] = useState<string | null>(null);
+  const totpEnabled = totpStatus === 'enabled';
+
+  function applySecurityFlow(flow: SettingsFlow) {
+    setSettingsFlow(flow);
+    const info = totpInfo(flow);
+    if (info.enabled) {
+      setTotpStatus('enabled');
+      setTotpSetup(null);
+      setTotpNotice(null);
+    } else if (info.available) {
+      setTotpStatus('disabled');
+      setTotpSetup(info.qr || info.secret ? { qr: info.qr, secret: info.secret } : null);
+      setTotpNotice(null);
+    } else {
+      setTotpStatus('error');
+      setTotpSetup(null);
+      setTotpNotice('Two-step verification is not available for this account.');
+    }
+  }
+
+  async function prepareSecurityFlow(flowId?: string): Promise<SettingsFlow | null> {
+    setTotpBusy(true);
+    setTotpError(null);
+    try {
+      const result = await loadSettingsFlow(flowId);
+      if (result.kind === 'flow') {
+        lastTotpMessage.current = null;
+        applySecurityFlow(result.flow);
+        return result.flow;
+      }
+      lastTotpMessage.current = result.message;
+      if (result.kind === 'aal2') {
+        setTotpStatus('enabled');
+        setTotpSetup(null);
+        setTotpNotice(result.message);
+      } else {
+        setTotpStatus('error');
+        setTotpNotice(result.message);
+      }
+      return null;
+    } catch {
+      const message = 'Could not load your security settings. Please try again.';
+      lastTotpMessage.current = message;
+      setTotpStatus('error');
+      setTotpNotice(message);
+      return null;
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (initialized.current) return;
+    initialized.current = true;
+    if (pendingSettingsFlow) return;
+    void prepareSecurityFlow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function openPassword(flowId?: string) {
     setPassword(true);
@@ -309,9 +443,15 @@ function Security() {
     try {
       const result = await loadSettingsFlow(flowId);
       if (result.kind === 'flow') {
-        setSettingsFlow(result.flow);
+        applySecurityFlow(result.flow);
       } else {
         setSettingsFlow(null);
+        if (result.kind === 'aal2') {
+          setTotpStatus('enabled');
+          setTotpNotice(result.message);
+        } else if (result.kind === 'refresh') {
+          setTotpNotice(result.message);
+        }
         setError(result.message);
       }
     } catch {
@@ -358,7 +498,7 @@ function Security() {
           return;
         }
         flow = loaded.flow;
-        setSettingsFlow(flow);
+        applySecurityFlow(flow);
       }
       const result = await submitSettingsPassword(flow, next);
       if (result.kind === 'success') {
@@ -366,16 +506,18 @@ function Security() {
         setPassword(false);
         setSettingsFlow(null);
         toast.success('Password updated.');
+        void prepareSecurityFlow();
         return;
       }
       if (result.kind === 'flow') {
-        setSettingsFlow(result.flow);
+        applySecurityFlow(result.flow);
         setError(result.messages.join(' '));
         return;
       }
       if (result.kind === 'expired') {
         const loaded = await loadSettingsFlow();
-        setSettingsFlow(loaded.kind === 'flow' ? loaded.flow : null);
+        if (loaded.kind === 'flow') applySecurityFlow(loaded.flow);
+        else setSettingsFlow(null);
         setError(result.message);
         return;
       }
@@ -387,11 +529,145 @@ function Security() {
     }
   }
 
+  async function toggleTotp(next: boolean) {
+    if (totpBusy || loadingFlow) return;
+    setTotpError(null);
+    const flow = await prepareSecurityFlow();
+    if (!flow) {
+      toast.error(lastTotpMessage.current ?? 'Could not load two-step verification settings. Please try again.');
+      return;
+    }
+    const info = totpInfo(flow);
+    if (next) {
+      if (info.enabled) {
+        toast.info('Two-step verification is already enabled.');
+        return;
+      }
+      if (!info.available) {
+        toast.error('Two-step verification is not available for this account.');
+        return;
+      }
+      setTotpSetup({ qr: info.qr, secret: info.secret });
+      setTotpCode('');
+      setTotpDialog('setup');
+      return;
+    }
+    if (!info.enabled) {
+      toast.info('Two-step verification is already disabled.');
+      return;
+    }
+    setTotpDialog('disable');
+  }
+
+  async function submitTotpSetup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (totpBusy) return;
+    const value = totpCode.trim();
+    if (!/^\d{6}$/.test(value)) {
+      setTotpError('Enter the 6-digit code from your authenticator app.');
+      return;
+    }
+    const flow = settingsFlow;
+    if (!flow) {
+      setTotpError('Your security session expired. Close this dialog and try again.');
+      return;
+    }
+    setTotpBusy(true);
+    setTotpError(null);
+    try {
+      const result = await submitSettingsTotp(flow, value);
+      if (result.kind === 'success') {
+        setTotpDialog(null);
+        setTotpCode('');
+        setTotpStatus('enabled');
+        setTotpSetup(null);
+        setTotpNotice(null);
+        setSettingsFlow(result.flow);
+        toast.success('Two-step verification enabled.');
+        const refreshed = await loadSettingsFlow();
+        if (refreshed.kind === 'flow') applySecurityFlow(refreshed.flow);
+        return;
+      }
+      if (result.kind === 'flow') {
+        applySecurityFlow(result.flow);
+        setTotpError(result.messages.join(' '));
+        return;
+      }
+      if (result.kind === 'expired') {
+        setTotpError(result.message);
+        const refreshed = await loadSettingsFlow();
+        if (refreshed.kind === 'flow') applySecurityFlow(refreshed.flow);
+        return;
+      }
+      if (result.kind === 'refresh' || result.kind === 'aal2') {
+        setTotpNotice(result.message);
+      }
+      setTotpError(result.message);
+    } catch {
+      setTotpError('Could not enable two-step verification. Please try again.');
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  async function submitTotpDisable(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (totpBusy) return;
+    const flow = settingsFlow;
+    if (!flow) {
+      setTotpError('Your security session expired. Close this dialog and try again.');
+      return;
+    }
+    setTotpBusy(true);
+    setTotpError(null);
+    try {
+      const result = await unlinkSettingsTotp(flow);
+      if (result.kind === 'success') {
+        setTotpDialog(null);
+        setTotpStatus('disabled');
+        setTotpSetup(null);
+        setTotpNotice(null);
+        setSettingsFlow(result.flow);
+        toast.success('Two-step verification disabled.');
+        const refreshed = await loadSettingsFlow();
+        if (refreshed.kind === 'flow') applySecurityFlow(refreshed.flow);
+        return;
+      }
+      if (result.kind === 'flow') {
+        applySecurityFlow(result.flow);
+        setTotpError(result.messages.join(' '));
+        return;
+      }
+      if (result.kind === 'expired') {
+        setTotpError(result.message);
+        const refreshed = await loadSettingsFlow();
+        if (refreshed.kind === 'flow') applySecurityFlow(refreshed.flow);
+        return;
+      }
+      if (result.kind === 'refresh' || result.kind === 'aal2') {
+        setTotpNotice(result.message);
+      }
+      setTotpError(result.message);
+    } catch {
+      setTotpError('Could not disable two-step verification. Please try again.');
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  const totpHint =
+    totpNotice ??
+    (totpStatus === 'loading'
+      ? 'Checking your two-step verification settings…'
+      : totpEnabled
+        ? 'Authenticator app verification is active when you sign in.'
+        : 'Use an authenticator app to request a verification code after entering your password.');
+
   return (
     <section>
       <ConfigTitle
         title="Sign-in and security"
-        subtitle="Manage your Ory Kratos password and active session."
+        subtitle="Manage your Ory Kratos password, two-step verification, and active session."
       />
       <Row label="Password" hint="Use at least eight characters.">
         <Button variant="outline" aria-label="Change password" onClick={() => void openPassword()}>
@@ -403,14 +679,10 @@ function Security() {
       </Row>
       <ToggleRow
         label="Two-step sign-in"
-        hint={
-          admin.requireMfa
-            ? 'Required by your administrator.'
-            : 'Request a verification code after entering your password.'
-        }
-        disabled={admin.requireMfa}
-        value={admin.requireMfa || prefs.twoStep}
-        change={(twoStep) => setPrefs({ ...prefs, twoStep })}
+        hint={admin.requireMfa && !totpEnabled ? `Required by your administrator. ${totpHint}` : totpHint}
+        disabled={totpBusy || loadingFlow || totpStatus === 'loading' || (admin.requireMfa && totpEnabled)}
+        value={totpEnabled}
+        change={(next) => void toggleTotp(next)}
       />
       <h3 className="config-section-label">Active session</h3>
       <div className="config-row">
@@ -473,6 +745,105 @@ function Security() {
               required
             />
           </div>
+        </FormDialog>
+      </Dialog>
+      <Dialog
+        open={totpDialog === 'setup'}
+        onOpenChange={(open) => {
+          if (!open && !totpBusy) {
+            setTotpDialog(null);
+            setTotpError(null);
+            setTotpCode('');
+          }
+        }}
+      >
+        <FormDialog
+          title="Set up two-step verification"
+          description="Scan the QR code with your authenticator app, then enter the 6-digit code to confirm setup."
+          onSubmit={submitTotpSetup}
+          submit={totpBusy ? 'Verifying…' : 'Verify and enable'}
+          disabled={totpBusy}
+        >
+          {totpError && (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] leading-5 text-destructive"
+            >
+              {totpError}
+            </p>
+          )}
+          <div className="flex flex-col items-center gap-3">
+            {totpSetup?.qr && (
+              <img
+                src={totpSetup.qr}
+                alt="Authenticator app QR code"
+                className="size-48 rounded-md border bg-white p-2"
+              />
+            )}
+            {totpSetup?.secret && (
+              <div className="w-full rounded-md border bg-muted/40 p-3">
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Can’t scan the QR code? Enter this setup key manually:
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <code className="flex-1 font-mono text-[13px] tracking-wide break-all">{totpSetup.secret}</code>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Copy setup key"
+                    onClick={() => void copyText(totpSetup.secret ?? '', 'Setup key copied')}
+                  >
+                    <Copy />
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="field">
+            <Label htmlFor="totp-code">Verification code</Label>
+            <Input
+              id="totp-code"
+              name="totp_code"
+              required
+              inputMode="numeric"
+              maxLength={6}
+              pattern="[0-9]{6}"
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              className="h-12! text-center text-lg! tracking-[.4em]"
+              placeholder="000000"
+              autoComplete="one-time-code"
+              disabled={totpBusy}
+            />
+          </div>
+        </FormDialog>
+      </Dialog>
+      <Dialog
+        open={totpDialog === 'disable'}
+        onOpenChange={(open) => {
+          if (!open && !totpBusy) {
+            setTotpDialog(null);
+            setTotpError(null);
+          }
+        }}
+      >
+        <FormDialog
+          title="Disable two-step verification?"
+          description="You will no longer be asked for an authenticator app code when signing in. Your current authenticator setup will be removed."
+          onSubmit={submitTotpDisable}
+          submit={totpBusy ? 'Disabling…' : 'Disable two-step verification'}
+          disabled={totpBusy}
+          danger
+        >
+          {totpError && (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] leading-5 text-destructive"
+            >
+              {totpError}
+            </p>
+          )}
         </FormDialog>
       </Dialog>
     </section>

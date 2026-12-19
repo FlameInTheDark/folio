@@ -10,11 +10,11 @@ const maxAvatarSize = 256 * 1024
 const maxAvatarSide = 512
 
 type RequestUserById struct {
-	ID int64 `uri:"id"`
+	ID int64 `json:"id,string" uri:"id" swaggertype:"string" example:"7284105190000001024"`
 }
 
 type ResponseUser struct {
-	ID        int64
+	ID        int64     `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
 	Name      string    `json:"name,omitempty"`
 	Avatar    *string   `json:"avatar,omitempty"`
 	CreatedAt time.Time `swaggertype:"string" format:"date-time"`

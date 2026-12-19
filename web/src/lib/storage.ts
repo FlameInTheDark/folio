@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { get } from 'idb-keyval';
 import { toast } from 'sonner';
+import { downloadFile } from './file-api';
 import { ancestors, category, nestedItems, type Item } from './files';
 
 export function useStored<T>(name: string, defaults: T | (() => T)) {
@@ -28,14 +29,30 @@ export function usePreviewUrl(item: Item, full = false) {
   const [source, setSource] = useState('');
   useEffect(() => {
     setSource('');
-    if (!item.uploaded || (!full && category(item) !== 'Image')) return;
+    const type = category(item);
+    if (item.remote) {
+      const previewable = type === 'Image' || (full && (type === 'Video' || type === 'Audio' || type === 'PDF'));
+      if (!previewable) return;
+      let active = true;
+      downloadFile(item.id, full)
+        .then((response) => {
+          if (active && response.url) setSource(response.url);
+        })
+        .catch(() => {
+          if (active) toast.error('This preview is unavailable.');
+        });
+      return () => {
+        active = false;
+      };
+    }
+    if (!item.uploaded || (!full && type !== 'Image')) return;
     let url = '';
     let active = true;
     get<Blob>(item.id)
       .then((blob) => {
         if (!blob || !active) return;
         // Only expose PDF data to the embedded viewer, even for renamed uploads.
-        const data = category(item) === 'PDF' ? blob.slice(0, blob.size, 'application/pdf') : blob;
+        const data = type === 'PDF' ? blob.slice(0, blob.size, 'application/pdf') : blob;
         url = URL.createObjectURL(data);
         setSource(url);
       })
@@ -46,7 +63,7 @@ export function usePreviewUrl(item: Item, full = false) {
       active = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [item.id, item.uploaded, full, item.name]);
+  }, [item.id, item.remote, item.uploaded, item.mime, item.name, full]);
   return (full && item.movie) || item.cover || source;
 }
 
@@ -60,6 +77,13 @@ function saveBlob(data: Blob, name: string) {
 }
 
 async function exportItem(item: Item) {
+  if (item.remote) {
+    const response = await downloadFile(item.id, false);
+    if (!response.url) throw new Error('The download link is unavailable.');
+    const file = await fetch(response.url);
+    if (!file.ok) throw new Error('The file could not be downloaded.');
+    return { blob: await file.blob(), name: item.name };
+  }
   if (item.uploaded) {
     const blob = await get<Blob>(item.id);
     if (!blob) throw new Error('This upload is not available on this device.');
@@ -86,7 +110,7 @@ async function exportItem(item: Item) {
 }
 
 export async function download(chosen: Item[], items: Item[]) {
-  const sample = chosen.some((i) => !i.uploaded && category(i) !== 'Image' && !i.movie);
+  const sample = chosen.some((i) => !i.uploaded && !i.remote && category(i) !== 'Image' && !i.movie);
   try {
     if (chosen.length === 1 && !chosen[0].color) {
       const { blob, name } = await exportItem(chosen[0]);
