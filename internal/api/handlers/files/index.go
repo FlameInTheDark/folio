@@ -5,9 +5,9 @@ import (
 	"log/slog"
 	"strconv"
 
-	"github.com/FlameInTheDark/filo/internal/api"
-	"github.com/FlameInTheDark/filo/internal/api/auth"
-	"github.com/FlameInTheDark/filo/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/api"
+	"github.com/FlameInTheDark/folio/internal/api/auth"
+	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 )

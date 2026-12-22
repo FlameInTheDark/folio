@@ -3,7 +3,7 @@ package files
 import (
 	"time"
 
-	"github.com/FlameInTheDark/filo/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/database/nodes"
 )
 
 type StartUploadRequest struct {

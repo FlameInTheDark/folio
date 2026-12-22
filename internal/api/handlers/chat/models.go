@@ -3,7 +3,7 @@ package chat
 import (
 	"time"
 
-	chatservice "github.com/FlameInTheDark/filo/internal/chat"
+	chatservice "github.com/FlameInTheDark/folio/internal/chat"
 )
 
 type RequestScope struct {

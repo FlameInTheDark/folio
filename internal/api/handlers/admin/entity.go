@@ -1,8 +1,8 @@
 package admin
 
 import (
-	adminservice "github.com/FlameInTheDark/filo/internal/admin"
-	"github.com/FlameInTheDark/filo/internal/api/auth"
+	adminservice "github.com/FlameInTheDark/folio/internal/admin"
+	"github.com/FlameInTheDark/folio/internal/api/auth"
 	"github.com/gofiber/fiber/v3"
 )
 

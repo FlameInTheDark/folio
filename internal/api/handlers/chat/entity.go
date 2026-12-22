@@ -1,7 +1,7 @@
 package chat
 
 import (
-	chatservice "github.com/FlameInTheDark/filo/internal/chat"
+	chatservice "github.com/FlameInTheDark/folio/internal/chat"
 	"github.com/gofiber/fiber/v3"
 )
 

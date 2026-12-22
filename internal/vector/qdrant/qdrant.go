@@ -3,7 +3,7 @@ package qdrant
 import (
 	"context"
 
-	"github.com/FlameInTheDark/filo/internal/vector"
+	"github.com/FlameInTheDark/folio/internal/vector"
 	"github.com/pkg/errors"
 	"github.com/qdrant/go-client/qdrant"
 )

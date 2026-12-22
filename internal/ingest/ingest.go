@@ -18,12 +18,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	dbfiles "github.com/FlameInTheDark/filo/internal/database/files"
-	"github.com/FlameInTheDark/filo/internal/llm"
-	"github.com/FlameInTheDark/filo/internal/queue"
-	"github.com/FlameInTheDark/filo/internal/search"
-	"github.com/FlameInTheDark/filo/internal/storage"
-	"github.com/FlameInTheDark/filo/internal/vector"
+	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
+	"github.com/FlameInTheDark/folio/internal/llm"
+	"github.com/FlameInTheDark/folio/internal/queue"
+	"github.com/FlameInTheDark/folio/internal/search"
+	"github.com/FlameInTheDark/folio/internal/storage"
+	"github.com/FlameInTheDark/folio/internal/vector"
 )
 
 const (
@@ -591,5 +591,5 @@ func isTextFile(mimeType, name string) bool {
 }
 
 func chunkPointID(chunkID int64) string {
-	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("filo:chunk:"+strconv.FormatInt(chunkID, 10))).String()
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("folio:chunk:"+strconv.FormatInt(chunkID, 10))).String()
 }

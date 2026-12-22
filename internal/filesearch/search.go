@@ -9,11 +9,11 @@ import (
 	"time"
 	"unicode"
 
-	dbfiles "github.com/FlameInTheDark/filo/internal/database/files"
-	"github.com/FlameInTheDark/filo/internal/database/nodes"
-	"github.com/FlameInTheDark/filo/internal/llm"
-	searchengine "github.com/FlameInTheDark/filo/internal/search"
-	"github.com/FlameInTheDark/filo/internal/vector"
+	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
+	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/llm"
+	searchengine "github.com/FlameInTheDark/folio/internal/search"
+	"github.com/FlameInTheDark/folio/internal/vector"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

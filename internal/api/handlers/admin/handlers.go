@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	adminservice "github.com/FlameInTheDark/filo/internal/admin"
-	"github.com/FlameInTheDark/filo/internal/api"
-	"github.com/FlameInTheDark/filo/internal/api/auth"
-	"github.com/FlameInTheDark/filo/internal/ingest"
-	"github.com/FlameInTheDark/filo/internal/llm"
+	adminservice "github.com/FlameInTheDark/folio/internal/admin"
+	"github.com/FlameInTheDark/folio/internal/api"
+	"github.com/FlameInTheDark/folio/internal/api/auth"
+	"github.com/FlameInTheDark/folio/internal/ingest"
+	"github.com/FlameInTheDark/folio/internal/llm"
 	"github.com/gofiber/fiber/v3"
 )
 

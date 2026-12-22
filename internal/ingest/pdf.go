@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/FlameInTheDark/filo/internal/llm"
+	"github.com/FlameInTheDark/folio/internal/llm"
 	pdflib "github.com/ledongthuc/pdf"
 	"github.com/pkg/errors"
 )
@@ -22,7 +22,7 @@ const (
 )
 
 func extractPDFChunks(ctx context.Context, name string, data []byte, cfg ProfileConfig, processMedia bool) ([]pendingChunk, error) {
-	dir, err := os.MkdirTemp("", "filo-pdf-*")
+	dir, err := os.MkdirTemp("", "folio-pdf-*")
 	if err != nil {
 		return nil, errors.Wrap(err, "unable to create pdf temp directory")
 	}

@@ -7,7 +7,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/FlameInTheDark/filo/internal/queue"
+	"github.com/FlameInTheDark/folio/internal/queue"
 )
 
 type Config struct {
@@ -25,7 +25,7 @@ type Queue struct {
 func New(ctx context.Context, cfg Config) (*Queue, error) {
 	key := cfg.Key
 	if key == "" {
-		key = "filo:search:index"
+		key = "folio:search:index"
 	}
 	client := redis.NewClient(&redis.Options{
 		Addr:     cfg.Address,

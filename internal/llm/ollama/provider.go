@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FlameInTheDark/filo/internal/llm"
+	"github.com/FlameInTheDark/folio/internal/llm"
 	"github.com/ollama/ollama/api"
 	"github.com/pkg/errors"
 )

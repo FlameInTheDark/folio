@@ -1,10 +1,10 @@
 package users
 
 import (
-	chatdb "github.com/FlameInTheDark/filo/internal/database/chat"
-	dbfiles "github.com/FlameInTheDark/filo/internal/database/files"
-	"github.com/FlameInTheDark/filo/internal/database/settings"
-	"github.com/FlameInTheDark/filo/internal/database/users"
+	chatdb "github.com/FlameInTheDark/folio/internal/database/chat"
+	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
+	"github.com/FlameInTheDark/folio/internal/database/settings"
+	"github.com/FlameInTheDark/folio/internal/database/users"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

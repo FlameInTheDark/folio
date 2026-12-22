@@ -18,14 +18,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	chatdb "github.com/FlameInTheDark/filo/internal/database/chat"
-	dbfiles "github.com/FlameInTheDark/filo/internal/database/files"
-	"github.com/FlameInTheDark/filo/internal/database/nodes"
-	"github.com/FlameInTheDark/filo/internal/database/settings"
-	storageusage "github.com/FlameInTheDark/filo/internal/database/storageeusage"
-	"github.com/FlameInTheDark/filo/internal/filesearch"
-	searchengine "github.com/FlameInTheDark/filo/internal/search"
-	"github.com/FlameInTheDark/filo/internal/storage"
+	chatdb "github.com/FlameInTheDark/folio/internal/database/chat"
+	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
+	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/database/settings"
+	storageusage "github.com/FlameInTheDark/folio/internal/database/storageeusage"
+	"github.com/FlameInTheDark/folio/internal/filesearch"
+	searchengine "github.com/FlameInTheDark/folio/internal/search"
+	"github.com/FlameInTheDark/folio/internal/storage"
 )
 
 type Config struct {

@@ -3,7 +3,7 @@ package admin
 import (
 	"testing"
 
-	"github.com/FlameInTheDark/filo/internal/llm"
+	"github.com/FlameInTheDark/folio/internal/llm"
 )
 
 func TestModelViewCapabilityClassification(t *testing.T) {

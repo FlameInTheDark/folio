@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FlameInTheDark/filo/internal/admin"
-	"github.com/FlameInTheDark/filo/internal/database/users"
+	"github.com/FlameInTheDark/folio/internal/admin"
+	"github.com/FlameInTheDark/folio/internal/database/users"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"

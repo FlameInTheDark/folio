@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	admindb "github.com/FlameInTheDark/filo/internal/database/admin"
+	admindb "github.com/FlameInTheDark/folio/internal/database/admin"
 	"github.com/bwmarrin/snowflake"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -1053,7 +1053,7 @@ func (s *Service) ActiveProvider(ctx context.Context, settings Settings) (admind
 func (s *Service) encryptionKey() []byte {
 	key := strings.TrimSpace(s.cfg.EncryptionKey)
 	if key == "" {
-		key = "filo-default-encryption-key"
+		key = "folio-default-encryption-key"
 	}
 	sum := sha256.Sum256([]byte(key))
 	return sum[:]

@@ -8,7 +8,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/FlameInTheDark/filo/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/firebase/genkit/go/ai"
 )
 

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/FlameInTheDark/filo/internal/api"
-	"github.com/FlameInTheDark/filo/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/api"
+	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"

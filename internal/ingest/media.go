@@ -23,7 +23,7 @@ type mediaInput struct {
 }
 
 func extractVideoMedia(ctx context.Context, name string, data []byte, cfg ProfileConfig) ([]mediaInput, error) {
-	dir, err := os.MkdirTemp("", "filo-video-*")
+	dir, err := os.MkdirTemp("", "folio-video-*")
 	if err != nil {
 		return nil, errors.Wrap(err, "unable to create video temp directory")
 	}

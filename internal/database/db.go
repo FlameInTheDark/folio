@@ -6,11 +6,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pkg/errors"
 
-	"github.com/FlameInTheDark/filo/internal/database/files"
-	"github.com/FlameInTheDark/filo/internal/database/nodes"
-	"github.com/FlameInTheDark/filo/internal/database/settings"
-	storageusage "github.com/FlameInTheDark/filo/internal/database/storageeusage"
-	"github.com/FlameInTheDark/filo/internal/database/users"
+	"github.com/FlameInTheDark/folio/internal/database/files"
+	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/database/settings"
+	storageusage "github.com/FlameInTheDark/folio/internal/database/storageeusage"
+	"github.com/FlameInTheDark/folio/internal/database/users"
 )
 
 type DB struct {

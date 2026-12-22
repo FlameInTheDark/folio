@@ -11,10 +11,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/FlameInTheDark/filo/internal/database/files"
-	"github.com/FlameInTheDark/filo/internal/queue"
-	"github.com/FlameInTheDark/filo/internal/search"
-	"github.com/FlameInTheDark/filo/internal/storage"
+	"github.com/FlameInTheDark/folio/internal/database/files"
+	"github.com/FlameInTheDark/folio/internal/queue"
+	"github.com/FlameInTheDark/folio/internal/search"
+	"github.com/FlameInTheDark/folio/internal/storage"
 )
 
 const (

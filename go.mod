@@ -1,4 +1,4 @@
-module github.com/FlameInTheDark/filo
+module github.com/FlameInTheDark/folio
 
 go 1.27.4
 

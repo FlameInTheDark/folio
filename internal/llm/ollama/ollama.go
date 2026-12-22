@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FlameInTheDark/filo/internal/llm"
+	"github.com/FlameInTheDark/folio/internal/llm"
 	"github.com/ollama/ollama/api"
 	"github.com/ollama/ollama/types/model"
 	"github.com/pkg/errors"

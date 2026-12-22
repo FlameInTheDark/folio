@@ -93,7 +93,7 @@ identity:
 courier:
   smtp:
     from_address: no-reply@localhost
-    from_name: My App
+    from_name: Folio
 
 secrets:
   cookie:

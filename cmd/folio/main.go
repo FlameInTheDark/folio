@@ -12,26 +12,26 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/cors"
 
-	"github.com/FlameInTheDark/filo/cmd/filo/config"
-	adminservice "github.com/FlameInTheDark/filo/internal/admin"
-	"github.com/FlameInTheDark/filo/internal/api"
-	"github.com/FlameInTheDark/filo/internal/api/auth"
-	adminhandler "github.com/FlameInTheDark/filo/internal/api/handlers/admin"
-	chathandler "github.com/FlameInTheDark/filo/internal/api/handlers/chat"
-	"github.com/FlameInTheDark/filo/internal/api/handlers/files"
-	"github.com/FlameInTheDark/filo/internal/api/handlers/nodes"
-	searchhandler "github.com/FlameInTheDark/filo/internal/api/handlers/search"
-	"github.com/FlameInTheDark/filo/internal/api/handlers/users"
-	chatservice "github.com/FlameInTheDark/filo/internal/chat"
-	"github.com/FlameInTheDark/filo/internal/database"
-	"github.com/FlameInTheDark/filo/internal/filesearch"
-	"github.com/FlameInTheDark/filo/internal/maintenance"
-	"github.com/FlameInTheDark/filo/internal/queue/keydb"
-	"github.com/FlameInTheDark/filo/internal/search/indexer"
-	searchopensearch "github.com/FlameInTheDark/filo/internal/search/opensearch"
-	"github.com/FlameInTheDark/filo/internal/storage/s3"
-	"github.com/FlameInTheDark/filo/internal/vector"
-	"github.com/FlameInTheDark/filo/internal/vector/qdrant"
+	"github.com/FlameInTheDark/folio/cmd/folio/config"
+	adminservice "github.com/FlameInTheDark/folio/internal/admin"
+	"github.com/FlameInTheDark/folio/internal/api"
+	"github.com/FlameInTheDark/folio/internal/api/auth"
+	adminhandler "github.com/FlameInTheDark/folio/internal/api/handlers/admin"
+	chathandler "github.com/FlameInTheDark/folio/internal/api/handlers/chat"
+	"github.com/FlameInTheDark/folio/internal/api/handlers/files"
+	"github.com/FlameInTheDark/folio/internal/api/handlers/nodes"
+	searchhandler "github.com/FlameInTheDark/folio/internal/api/handlers/search"
+	"github.com/FlameInTheDark/folio/internal/api/handlers/users"
+	chatservice "github.com/FlameInTheDark/folio/internal/chat"
+	"github.com/FlameInTheDark/folio/internal/database"
+	"github.com/FlameInTheDark/folio/internal/filesearch"
+	"github.com/FlameInTheDark/folio/internal/maintenance"
+	"github.com/FlameInTheDark/folio/internal/queue/keydb"
+	"github.com/FlameInTheDark/folio/internal/search/indexer"
+	searchopensearch "github.com/FlameInTheDark/folio/internal/search/opensearch"
+	"github.com/FlameInTheDark/folio/internal/storage/s3"
+	"github.com/FlameInTheDark/folio/internal/vector"
+	"github.com/FlameInTheDark/folio/internal/vector/qdrant"
 )
 
 func main() {
@@ -91,7 +91,7 @@ func main() {
 		Address:  cfg.KeyDB.Address,
 		Password: cfg.KeyDB.Password,
 		DB:       cfg.KeyDB.DB,
-		Key:      "filo:search:index",
+		Key:      "folio:search:index",
 	})
 	if err != nil {
 		slog.Error("keydb connection error", slog.String("error", err.Error()))
@@ -103,7 +103,7 @@ func main() {
 		Address:  cfg.KeyDB.Address,
 		Password: cfg.KeyDB.Password,
 		DB:       cfg.KeyDB.DB,
-		Key:      "filo:ingest",
+		Key:      "folio:ingest",
 	})
 	if err != nil {
 		slog.Error("ingest queue connection error", slog.String("error", err.Error()))

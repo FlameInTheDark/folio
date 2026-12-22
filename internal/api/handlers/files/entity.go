@@ -1,11 +1,11 @@
 package files
 
 import (
-	adminservice "github.com/FlameInTheDark/filo/internal/admin"
-	"github.com/FlameInTheDark/filo/internal/database/files"
-	"github.com/FlameInTheDark/filo/internal/database/nodes"
-	"github.com/FlameInTheDark/filo/internal/queue"
-	fs "github.com/FlameInTheDark/filo/internal/storage"
+	adminservice "github.com/FlameInTheDark/folio/internal/admin"
+	"github.com/FlameInTheDark/folio/internal/database/files"
+	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/queue"
+	fs "github.com/FlameInTheDark/folio/internal/storage"
 	"github.com/bwmarrin/snowflake"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgxpool"

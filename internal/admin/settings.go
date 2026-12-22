@@ -5,7 +5,7 @@ import (
 	"net/mail"
 	"strings"
 
-	"github.com/FlameInTheDark/filo/internal/ingest"
+	"github.com/FlameInTheDark/folio/internal/ingest"
 )
 
 const (

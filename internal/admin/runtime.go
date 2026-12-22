@@ -16,16 +16,16 @@ import (
 
 	"github.com/bwmarrin/snowflake"
 
-	chatservice "github.com/FlameInTheDark/filo/internal/chat"
-	admindb "github.com/FlameInTheDark/filo/internal/database/admin"
-	"github.com/FlameInTheDark/filo/internal/filesearch"
-	"github.com/FlameInTheDark/filo/internal/ingest"
-	"github.com/FlameInTheDark/filo/internal/llm"
-	"github.com/FlameInTheDark/filo/internal/llm/ollama"
-	"github.com/FlameInTheDark/filo/internal/queue"
-	searchengine "github.com/FlameInTheDark/filo/internal/search"
-	"github.com/FlameInTheDark/filo/internal/storage"
-	"github.com/FlameInTheDark/filo/internal/vector"
+	chatservice "github.com/FlameInTheDark/folio/internal/chat"
+	admindb "github.com/FlameInTheDark/folio/internal/database/admin"
+	"github.com/FlameInTheDark/folio/internal/filesearch"
+	"github.com/FlameInTheDark/folio/internal/ingest"
+	"github.com/FlameInTheDark/folio/internal/llm"
+	"github.com/FlameInTheDark/folio/internal/llm/ollama"
+	"github.com/FlameInTheDark/folio/internal/queue"
+	searchengine "github.com/FlameInTheDark/folio/internal/search"
+	"github.com/FlameInTheDark/folio/internal/storage"
+	"github.com/FlameInTheDark/folio/internal/vector"
 )
 
 type RuntimeDeps struct {

@@ -13,7 +13,7 @@ import (
 	"github.com/opensearch-project/opensearch-go/v5/opensearchapi"
 	"github.com/pkg/errors"
 
-	"github.com/FlameInTheDark/filo/internal/search"
+	"github.com/FlameInTheDark/folio/internal/search"
 )
 
 const indexMapping = `{

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FlameInTheDark/filo/internal/api"
-	"github.com/FlameInTheDark/filo/internal/api/auth"
-	chatservice "github.com/FlameInTheDark/filo/internal/chat"
+	"github.com/FlameInTheDark/folio/internal/api"
+	"github.com/FlameInTheDark/folio/internal/api/auth"
+	chatservice "github.com/FlameInTheDark/folio/internal/chat"
 	"github.com/gofiber/fiber/v3"
 )
 

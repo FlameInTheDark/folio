@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/FlameInTheDark/filo/internal/database/files"
+	"github.com/FlameInTheDark/folio/internal/database/files"
 )
 
 type Policy struct {

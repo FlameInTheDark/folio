@@ -3,7 +3,7 @@ package nodes
 import (
 	"time"
 
-	"github.com/FlameInTheDark/filo/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/database/nodes"
 )
 
 type NodeInfo struct {

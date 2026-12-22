@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	chatdb "github.com/FlameInTheDark/filo/internal/database/chat"
-	dbfiles "github.com/FlameInTheDark/filo/internal/database/files"
+	chatdb "github.com/FlameInTheDark/folio/internal/database/chat"
+	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
