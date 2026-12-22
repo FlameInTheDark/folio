@@ -54,6 +54,48 @@ func (ns NullNodeKind) Value() (driver.Value, error) {
 	return string(ns.NodeKind), nil
 }
 
+type PrincipalType string
+
+const (
+	PrincipalTypeUser  PrincipalType = "user"
+	PrincipalTypeGroup PrincipalType = "group"
+)
+
+func (e *PrincipalType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = PrincipalType(s)
+	case string:
+		*e = PrincipalType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for PrincipalType: %T", src)
+	}
+	return nil
+}
+
+type NullPrincipalType struct {
+	PrincipalType PrincipalType
+	Valid         bool // Valid is true if PrincipalType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullPrincipalType) Scan(value interface{}) error {
+	if value == nil {
+		ns.PrincipalType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.PrincipalType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullPrincipalType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.PrincipalType), nil
+}
+
 type ShareRole string
 
 const (
@@ -112,4 +154,15 @@ type Node struct {
 	ModifiedAt       pgtype.Timestamptz
 	HasAcl           bool
 	PurgeAfter       pgtype.Timestamptz
+}
+
+type ShareLink struct {
+	ID        int64
+	NodeID    int64
+	TokenHash string
+	Role      ShareRole
+	ExpiresAt pgtype.Timestamptz
+	Mode      string
+	CreatedBy *int64
+	CreatedAt pgtype.Timestamptz
 }

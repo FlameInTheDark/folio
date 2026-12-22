@@ -1,6 +1,8 @@
 package users
 
 import (
+	chatdb "github.com/FlameInTheDark/filo/internal/database/chat"
+	dbfiles "github.com/FlameInTheDark/filo/internal/database/files"
 	"github.com/FlameInTheDark/filo/internal/database/settings"
 	"github.com/FlameInTheDark/filo/internal/database/users"
 	"github.com/gofiber/fiber/v3"
@@ -10,12 +12,16 @@ import (
 type Entity struct {
 	users    *users.Queries
 	settings *settings.Queries
+	files    *dbfiles.Queries
+	chat     *chatdb.Queries
 }
 
 func New(pool *pgxpool.Pool) *Entity {
 	return &Entity{
 		users:    users.New(pool),
 		settings: settings.New(pool),
+		files:    dbfiles.New(pool),
+		chat:     chatdb.New(pool),
 	}
 }
 

@@ -1,6 +1,9 @@
 import type { Breadcrumb } from './api/models/breadcrumb';
 import type { FileItem } from './api/models/file-item';
 import type { FolderItem } from './api/models/folder-item';
+import type { NodeDetails } from './api/models/node-details';
+import type { RecentFileItem } from './api/models/recent-file-item';
+import type { TrashItem } from './api/models/trash-item';
 
 export const colors = {
   apricot: { label: 'Apricot', tab: '#ff914c', shade: '#ffb16f', light: '#ffd7b5', ink: '#6f3617' },
@@ -28,6 +31,9 @@ export type FileCategory =
   | 'Archive'
   | 'Other';
 
+export type AiIndexStatus = 'pending' | 'processing' | 'indexed' | 'skipped' | 'failed';
+export type AiStatusLabel = 'Folder' | 'Indexed' | 'Indexing' | 'Not indexed' | 'Failed';
+
 export interface Item {
   id: string;
   name: string;
@@ -50,7 +56,22 @@ export interface Item {
   mime?: string;
   members?: string[];
   link?: boolean;
-  indexAt?: number;
+  indexStatus?: AiIndexStatus;
+  sharedRoot?: boolean;
+  shareRole?: string;
+}
+
+export interface ItemAccess {
+  owner?: string;
+  shareRole?: string;
+}
+
+export function accessFromNodeDetails(details: NodeDetails): ItemAccess {
+  const role = details.role ?? 'owner';
+  return {
+    owner: role === 'owner' ? 'me' : details.owner_id ?? 'me',
+    shareRole: role,
+  };
 }
 
 export const KB = 1000;
@@ -193,11 +214,32 @@ export function byRecent(a: Item, b: Item) {
   return (b.opened ?? b.modified) - (a.opened ?? a.modified);
 }
 
-export function indexStatus(item: Item) {
+export function normalizeIndexStatus(value?: string): AiIndexStatus | undefined {
+  switch (value) {
+    case 'pending':
+    case 'processing':
+    case 'indexed':
+    case 'skipped':
+    case 'failed':
+      return value;
+    default:
+      return undefined;
+  }
+}
+
+export function indexStatus(item: Item): AiStatusLabel {
   if (item.color) return 'Folder';
-  if (item.indexAt === 0) return 'Not indexed';
-  if (item.indexAt && item.indexAt > Date.now()) return 'Indexing';
-  return 'Indexed';
+  switch (item.indexStatus) {
+    case 'pending':
+    case 'processing':
+      return 'Indexing';
+    case 'indexed':
+      return 'Indexed';
+    case 'failed':
+      return 'Failed';
+    default:
+      return 'Not indexed';
+  }
 }
 
 export function makeId() {
@@ -219,52 +261,130 @@ function modifiedTime(value?: string): number {
   return Number.isFinite(parsed) ? parsed : Date.now();
 }
 
-export function fileItemToItem(file: FileItem, parent: string, previous?: Item): Item {
+export function fileItemToItem(file: FileItem, parent: string, previous?: Item, access?: ItemAccess): Item {
+  const status = file.index_status
+    ? normalizeIndexStatus(file.index_status)
+    : previous?.indexStatus;
   return {
     ...(previous ?? {}),
     id: file.id ?? previous?.id ?? makeId(),
     name: file.name ?? previous?.name ?? 'Untitled',
     parent,
     size: file.size_bytes ?? previous?.size ?? 0,
-    owner: previous?.owner ?? 'me',
+    owner: access?.owner ?? previous?.owner ?? 'me',
+    shareRole: access?.shareRole ?? previous?.shareRole,
     modified: modifiedTime(file.modified_at),
     color: undefined,
     icon: undefined,
     remote: true,
     uploaded: false,
+    trash: undefined,
+    indexStatus: status,
     mime: file.mime_type || previous?.mime,
   };
 }
 
-export function folderItemToItem(folder: FolderItem, parent: string, previous?: Item): Item {
+export function recentFileItemToItem(file: RecentFileItem, parent: string, previous?: Item): Item {
+  const item = fileItemToItem(file, parent, previous);
+  const opened = file.opened_at ? Date.parse(file.opened_at) : NaN;
+  if (Number.isFinite(opened)) item.opened = opened;
+  return item;
+}
+
+export function folderItemToItem(folder: FolderItem, parent: string, previous?: Item, access?: ItemAccess): Item {
   return {
     ...(previous ?? {}),
     id: folder.id ?? previous?.id ?? makeId(),
     name: folder.name ?? previous?.name ?? 'Untitled folder',
     parent,
     size: 0,
-    owner: previous?.owner ?? 'me',
+    owner: access?.owner ?? previous?.owner ?? 'me',
+    shareRole: access?.shareRole ?? previous?.shareRole,
     modified: modifiedTime(folder.modified_at),
     color: resolveColor(folder.color, previous?.color ?? 'apricot'),
     icon: resolveIcon(folder.icon, previous?.icon ?? 'folder'),
     remote: true,
     uploaded: false,
+    trash: undefined,
+    indexStatus: undefined,
     mime: undefined,
   };
 }
 
-export function breadcrumbToFolder(crumb: Breadcrumb, parent: string, previous?: Item): Item {
+export function nodeDetailsToItem(details: NodeDetails, parent: string, previous?: Item): Item {
+  const kind = details.kind ?? '';
+  const container = kind === 'folder' || kind === 'root';
+  const access = accessFromNodeDetails(details);
+  return {
+    ...(previous ?? {}),
+    id: details.id ?? previous?.id ?? makeId(),
+    name: details.name ?? previous?.name ?? 'Untitled',
+    parent,
+    size: container ? 0 : details.size_bytes ?? previous?.size ?? 0,
+    owner: access.owner ?? previous?.owner ?? 'me',
+    shareRole: access.shareRole ?? previous?.shareRole,
+    modified: modifiedTime(details.modified_at),
+    color: container ? resolveColor(details.color ?? undefined, previous?.color ?? 'apricot') : undefined,
+    icon: container ? resolveIcon(details.icon ?? undefined, previous?.icon ?? 'folder') : undefined,
+    remote: true,
+    uploaded: false,
+    trash: undefined,
+    indexStatus: container ? undefined : details.index_status ? normalizeIndexStatus(details.index_status) : previous?.indexStatus,
+    mime: container ? undefined : details.mime_type || previous?.mime,
+    sharedRoot: previous?.sharedRoot,
+  };
+}
+
+export function breadcrumbToFolder(crumb: Breadcrumb, parent: string, previous?: Item, access?: ItemAccess): Item {
   return {
     ...(previous ?? {}),
     id: crumb.id ?? previous?.id ?? makeId(),
     name: crumb.name ?? previous?.name ?? 'Untitled folder',
     parent,
     size: 0,
-    owner: previous?.owner ?? 'me',
+    owner: access?.owner ?? previous?.owner ?? 'me',
+    shareRole: access?.shareRole ?? previous?.shareRole,
     modified: previous?.modified ?? Date.now(),
     color: previous?.color ?? 'apricot',
     icon: previous?.icon ?? 'folder',
     remote: true,
+    trash: undefined,
+    indexStatus: undefined,
+  };
+}
+
+export function trashItemToItem(item: TrashItem): Item {
+  const deleted = item.deleted_at ? Date.parse(item.deleted_at) : NaN;
+  const trash = Number.isFinite(deleted) ? deleted : Date.now();
+  if (item.kind === 'folder') {
+    return {
+      ...folderItemToItem(
+        {
+          id: item.id,
+          name: item.name,
+          has_acl: item.has_acl,
+          icon: item.icon,
+          color: item.color,
+          modified_at: item.modified_at,
+        },
+        '',
+      ),
+      trash,
+    };
+  }
+  return {
+    ...fileItemToItem(
+      {
+        id: item.id,
+        name: item.name,
+        size_bytes: item.size_bytes,
+        mime_type: item.mime_type,
+        modified_at: item.modified_at,
+        has_acl: item.has_acl,
+      },
+      '',
+    ),
+    trash,
   };
 }
 

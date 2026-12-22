@@ -1,6 +1,7 @@
 import type { RawAxiosRequestConfig } from 'axios';
 import { FilesApi } from './api/apis/files-api';
 import { NodesApi } from './api/apis/nodes-api';
+import { SearchApi, type SearchApiAiSearchFilesRequest, type SearchApiSearchFilesRequest } from './api/apis/search-api';
 import { UploadsApi } from './api/apis/uploads-api';
 import { Configuration } from './api/configuration';
 import type { Breadcrumb } from './api/models/breadcrumb';
@@ -8,8 +9,18 @@ import type { CreateFolderRequest } from './api/models/create-folder-request';
 import type { DownloadResponse } from './api/models/download-response';
 import type { FileItem } from './api/models/file-item';
 import type { FolderItem } from './api/models/folder-item';
+import type { NodeDetails } from './api/models/node-details';
 import type { NodeInfo } from './api/models/node-info';
+import type { NodeShare } from './api/models/node-share';
+import type { RecentFileItem } from './api/models/recent-file-item';
+import type { RequestNodeIDs } from './api/models/request-node-ids';
+import type { RequestNodeShare } from './api/models/request-node-share';
+import type { RequestShareLink } from './api/models/request-share-link';
+import type { ShareLink } from './api/models/share-link';
+import type { ResponseNodeShares } from './api/models/response-node-shares';
 import type { ResponseListing } from './api/models/response-listing';
+import type { ResponseSearchFiles } from './api/models/response-search-files';
+import type { ResponseTrashListing } from './api/models/response-trash-listing';
 import type { StartUploadRequest } from './api/models/start-upload-request';
 import type { StartUploadResponse } from './api/models/start-upload-response';
 
@@ -20,14 +31,16 @@ const configuration = new Configuration({
 
 const nodesApi = new NodesApi(configuration);
 const filesApi = new FilesApi(configuration);
+const searchApi = new SearchApi(configuration);
 const uploadsApi = new UploadsApi(configuration);
 
 export function fileApiError(error: unknown, fallback: string): string {
   if (typeof error === 'object' && error !== null && 'response' in error) {
     const response = (error as { response?: { data?: unknown } }).response;
     const data = response?.data;
-    if (typeof data === 'object' && data !== null && 'error' in data) {
-      const message = (data as { error?: unknown }).error;
+    if (data && typeof data === 'object') {
+      const record = data as { error?: unknown; Error?: unknown };
+      const message = record.error ?? record.Error;
       if (typeof message === 'string' && message.trim()) return message;
     }
   }
@@ -58,6 +71,91 @@ export async function listChildren(id: string, limit?: number, cursor?: string):
 export async function listAncestors(id: string): Promise<Breadcrumb[]> {
   const response = await nodesApi.listAncestors({ id });
   return response.data;
+}
+
+export async function getFilesByIDs(ids: string[]): Promise<FileItem[]> {
+  const request: RequestNodeIDs = { ids };
+  const response = await nodesApi.getFilesByIDs({ requestNodeIDs: request });
+  return response.data;
+}
+
+export async function getFoldersByIDs(ids: string[]): Promise<FolderItem[]> {
+  const request: RequestNodeIDs = { ids };
+  const response = await nodesApi.getFoldersByIDs({ requestNodeIDs: request });
+  return response.data;
+}
+
+export async function listRecentFiles(): Promise<RecentFileItem[]> {
+  const response = await nodesApi.listRecentFiles();
+  return response.data;
+}
+
+export async function recordRecentFile(id: string): Promise<void> {
+  await nodesApi.recordRecentFile({ id });
+}
+
+export async function listFavoriteFolders(): Promise<FolderItem[]> {
+  const response = await nodesApi.listFavoriteFolders();
+  return response.data;
+}
+
+export async function addFavoriteFolder(id: string): Promise<void> {
+  await nodesApi.addFavoriteFolder({ id });
+}
+
+export async function removeFavoriteFolder(id: string): Promise<void> {
+  await nodesApi.removeFavoriteFolder({ id });
+}
+
+export async function listStarredNodes(): Promise<ResponseListing> {
+  const response = await nodesApi.listStarredNodes();
+  return response.data;
+}
+
+export async function addStarredNode(id: string): Promise<void> {
+  await nodesApi.addStarredNode({ id });
+}
+
+export async function removeStarredNode(id: string): Promise<void> {
+  await nodesApi.removeStarredNode({ id });
+}
+
+export async function searchFiles(params: SearchApiSearchFilesRequest = {}): Promise<ResponseSearchFiles> {
+  const response = await searchApi.searchFiles(params);
+  return response.data;
+}
+
+export async function aiSearchFiles(params: SearchApiAiSearchFilesRequest): Promise<ResponseSearchFiles> {
+  const response = await searchApi.aiSearchFiles(params);
+  return response.data;
+}
+
+export async function listTrash(limit = 100, cursor?: string): Promise<ResponseTrashListing> {
+  const response = await nodesApi.listTrash({ limit, cursor });
+  return response.data;
+}
+
+export async function trashNodes(ids: string[]): Promise<void> {
+  const request: RequestNodeIDs = { ids };
+  await nodesApi.trashNodes({ requestNodeIDs: request });
+}
+
+export async function restoreNodes(ids: string[]): Promise<void> {
+  const request: RequestNodeIDs = { ids };
+  await nodesApi.restoreNodes({ requestNodeIDs: request });
+}
+
+export async function purgeNodes(ids: string[]): Promise<void> {
+  const request: RequestNodeIDs = { ids };
+  await nodesApi.purgeNodes({ requestNodeIDs: request });
+}
+
+export async function indexFile(id: string): Promise<void> {
+  await filesApi.indexFile({ id });
+}
+
+export async function reindexFiles(): Promise<void> {
+  await filesApi.reindexFiles();
 }
 
 export async function downloadFile(id: string, inline?: boolean): Promise<DownloadResponse> {
@@ -115,6 +213,7 @@ export async function uploadFile(
   parentId: string,
   name: string,
   signal?: AbortSignal,
+  indexForSearch = true,
 ): Promise<FileItem> {
   if (signal?.aborted) throw cancelled();
   const sha256 = await fileSha256(file);
@@ -127,6 +226,7 @@ export async function uploadFile(
       size_bytes: file.size,
       mime_type: file.type || undefined,
       sha256,
+      index_for_search: indexForSearch,
     },
     signal ? { signal } : undefined,
   );
@@ -156,4 +256,48 @@ export async function uploadFile(
     await release();
     throw error;
   }
+}
+
+export async function getNodeDetails(id: string): Promise<NodeDetails> {
+  const response = await nodesApi.getNode({ id });
+  return response.data;
+}
+
+export async function listSharedNodes(): Promise<NodeDetails[]> {
+  const response = await nodesApi.listSharedNodes();
+  return response.data.items ?? [];
+}
+
+export async function getNodeShares(id: string): Promise<ResponseNodeShares> {
+  const response = await nodesApi.listNodeShares({ id });
+  return response.data;
+}
+
+export async function shareNode(id: string, email: string, role: 'viewer' | 'editor'): Promise<NodeShare> {
+  const payload: RequestNodeShare = { email, role };
+  const response = await nodesApi.upsertNodeShare({ id, requestNodeShare: payload });
+  return response.data;
+}
+
+export async function removeNodeShare(id: string, userId: string): Promise<void> {
+  await nodesApi.removeNodeShare({ id, userId });
+}
+
+export async function listNodeShareLinks(id: string): Promise<ShareLink[]> {
+  const response = await nodesApi.listNodeShareLinks({ id });
+  return response.data.items ?? [];
+}
+
+export async function createNodeShareLink(
+  id: string,
+  mode: 'everyone' | 'permitted',
+  ttlSeconds: number,
+): Promise<ShareLink> {
+  const payload: RequestShareLink = { mode, ttl_seconds: ttlSeconds };
+  const response = await nodesApi.createNodeShareLink({ id, requestShareLink: payload });
+  return response.data;
+}
+
+export async function deleteNodeShareLink(id: string, linkId: string): Promise<void> {
+  await nodesApi.deleteNodeShareLink({ id, linkId });
 }

@@ -3,6 +3,7 @@ import type { Session } from '@ory/client-fetch';
 import { delMany } from 'idb-keyval';
 import { toast } from 'sonner';
 import type { Breadcrumb } from './api/models/breadcrumb';
+import type { NodeDetails } from './api/models/node-details';
 import type { ResponseListing } from './api/models/response-listing';
 import { getSession, logout, type SessionState } from './auth';
 import { avatarImageSrc } from './avatar';
@@ -12,23 +13,51 @@ import {
   updateCurrentUserSettings,
   userApiError,
 } from './user';
-import { fileApiError, getRoot, getRootNodes, listAncestors, listChildren } from './file-api';
+import {
+  addFavoriteFolder,
+  addStarredNode,
+  fileApiError,
+  getFilesByIDs,
+  getNodeDetails,
+  getRoot,
+  getRootNodes,
+  listAncestors,
+  listChildren,
+  listFavoriteFolders,
+  listRecentFiles,
+  listSharedNodes,
+  listStarredNodes,
+  listTrash,
+  purgeNodes,
+  recordRecentFile,
+  removeFavoriteFolder,
+  removeStarredNode,
+  restoreNodes,
+  trashNodes,
+} from './file-api';
 import { applyUserSettings, preferencesToUserSettings } from './preferences';
 import {
-  ancestors,
+  accessFromNodeDetails,
   breadcrumbToFolder,
   byRecent,
   fileItemToItem,
   folderItemToItem,
   GB,
+  MB,
   isDeleted,
   makeId,
   nestedItems,
+  nodeDetailsToItem,
+  normalizeIndexStatus,
+  recentFileItemToItem,
   totalBytes,
-  uniqueName,
+  trashItemToItem,
+  type AiIndexStatus,
   type Item,
+  type ItemAccess,
 } from './files';
-import { defaultAdmin, defaultPreferences, minutesAgo, people, sampleItems, type Preferences } from './sample';
+import { defaultMember, defaultPreferences, type Person, type Preferences } from './sample';
+import { getPublicInstance, type AdminPublicInstance } from './admin';
 import { navigate, pages, useRoute, type Navigate, type Page } from './navigation';
 import { download, useStored } from './storage';
 
@@ -47,31 +76,6 @@ interface Activity {
   read?: boolean;
 }
 
-const initialActivity = (): Activity[] => [
-  {
-    id: 'first',
-    text: 'Mia Chen shared Q3 Budget.xlsx with you',
-    fileId: 'budget',
-    when: minutesAgo(125),
-    notification: true,
-  },
-  {
-    id: 'second',
-    text: 'Brand Guidelines.pdf is ready for AI Search',
-    fileId: 'guidelines',
-    when: minutesAgo(196),
-    notification: true,
-  },
-  {
-    id: 'third',
-    text: 'Daniel Lee shared Marketing Strategy.pptx with you',
-    fileId: 'strategy',
-    when: minutesAgo(1650),
-    notification: true,
-    read: true,
-  },
-];
-
 type AuthStatus = 'loading' | 'anonymous' | 'aal2' | 'authenticated';
 
 function identityTraits(session: Session): { email?: string; name?: string } {
@@ -86,31 +90,56 @@ function identityTraits(session: Session): { email?: string; name?: string } {
 
 const LIST_PAGE_SIZE = 50;
 
-function listingItems(listing: ResponseListing, parent: string, existing: Item[]): Item[] {
+function listingItems(listing: ResponseListing, parent: string, existing: Item[], access?: ItemAccess): Item[] {
   const previousById = new Map(existing.map((item) => [item.id, item]));
   return [
     ...(listing.folders ?? []).map((folder) =>
-      folderItemToItem(folder, parent, folder.id ? previousById.get(folder.id) : undefined),
+      folderItemToItem(folder, parent, folder.id ? previousById.get(folder.id) : undefined, access),
     ),
     ...(listing.files ?? []).map((file) =>
-      fileItemToItem(file, parent, file.id ? previousById.get(file.id) : undefined),
+      fileItemToItem(file, parent, file.id ? previousById.get(file.id) : undefined, access),
     ),
   ];
 }
 
-function replaceDirectoryListing(listing: ResponseListing, parent: string, existing: Item[], replaceAll: boolean) {
-  const mapped = listingItems(listing, parent, existing);
-  if (replaceAll) return mapped;
-  return [...existing.filter((item) => item.parent !== parent), ...mapped];
+function replaceDirectoryListing(
+  listing: ResponseListing,
+  parent: string,
+  existing: Item[],
+  replaceAll: boolean,
+  access?: ItemAccess,
+) {
+  const mapped = listingItems(listing, parent, existing, access);
+  const mappedIds = new Set(mapped.map((item) => item.id));
+  if (replaceAll) {
+    const trashed = existing.filter((item) => item.trash && !mappedIds.has(item.id));
+    return [...mapped, ...trashed];
+  }
+  return [
+    ...existing.filter((item) => !mappedIds.has(item.id) && (item.trash || item.parent !== parent)),
+    ...mapped,
+  ];
 }
 
-function appendDirectoryListing(listing: ResponseListing, parent: string, existing: Item[]) {
-  const mapped = listingItems(listing, parent, existing);
+function appendDirectoryListing(listing: ResponseListing, parent: string, existing: Item[], access?: ItemAccess) {
+  const mapped = listingItems(listing, parent, existing, access);
   const known = new Set(existing.map((item) => item.id));
   return [...existing, ...mapped.filter((item) => !known.has(item.id))];
 }
 
-function mergeAncestorFolders(existing: Item[], breadcrumbs: Breadcrumb[]) {
+function mergeLibraryItems(existing: Item[], updates: Item[]) {
+  const byId = new Map(updates.map((item) => [item.id, item]));
+  const known = new Set(existing.map((item) => item.id));
+  const merged = existing.map((item) => ({ ...item, ...(byId.get(item.id) ?? {}) }));
+  return [...merged, ...updates.filter((item) => !known.has(item.id))];
+}
+
+function addMissingItems(existing: Item[], additions: Item[]) {
+  const known = new Set(existing.map((item) => item.id));
+  return [...existing, ...additions.filter((item) => !known.has(item.id))];
+}
+
+function mergeAncestorFolders(existing: Item[], breadcrumbs: Breadcrumb[], access?: ItemAccess) {
   if (!breadcrumbs.length) return existing;
   const result = [...existing];
   let parent = '';
@@ -120,9 +149,13 @@ function mergeAncestorFolders(existing: Item[], breadcrumbs: Breadcrumb[]) {
       parent = crumb.id;
       continue;
     }
+    if (crumb.kind !== 'folder') {
+      parent = crumb.id;
+      continue;
+    }
     const index = result.findIndex((item) => item.id === crumb.id);
     const previous = index >= 0 ? result[index] : undefined;
-    const folder = breadcrumbToFolder(crumb, parent, previous);
+    const folder = breadcrumbToFolder(crumb, parent, previous, access);
     if (index >= 0) result[index] = folder;
     else result.push(folder);
     parent = crumb.id;
@@ -135,13 +168,19 @@ function useWorkspaceState() {
   const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
   const [session, setSession] = useState<Session | null>(null);
   const [pendingSettingsFlow, setPendingSettingsFlow] = useState<string | null>(null);
-  const [items, setItems] = useStored('items', sampleItems);
-  const [members, setMembers] = useStored('members', people);
+  const [items, setItems] = useStored<Item[]>('items', []);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const [members, setMembers] = useStored('members', () => [{ ...defaultMember }]);
   const [prefs, setPrefs] = useStored('preferences', defaultPreferences);
   const prefsRef = useRef(prefs);
   const settingsQueue = useRef<Promise<void>>(Promise.resolve());
-  const [admin, setAdmin] = useStored('admin', defaultAdmin);
-  const [activity, setActivity] = useStored('activity', initialActivity);
+  const [instance, setInstance] = useState<AdminPublicInstance>({});
+  const [instanceLoaded, setInstanceLoaded] = useState(false);
+  const [systemAdmin, setSystemAdmin] = useState(false);
+  const [systemAdminReady, setSystemAdminReady] = useState(false);
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [activity, setActivity] = useStored<Activity[]>('activity', []);
   const [collapsed, setCollapsed] = useStored('collapsed', false);
   const [drawer, setDrawer] = useState(false);
   const [modal, setModal] = useState<Modal | null>(null);
@@ -154,9 +193,13 @@ function useWorkspaceState() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [directoryVersion, setDirectoryVersion] = useState(0);
+  const [remoteRecent, setRemoteRecent] = useState<Item[] | null>(null);
+  const recentItemsRef = useRef<Item[]>([]);
+  const favoriteItemsRef = useRef<Item[]>([]);
+  const starredItemsRef = useRef<Item[]>([]);
   const remoteInitialized = useRef(false);
   const directoryRequest = useRef(0);
-  const currentUser = members.find((person) => person.id === 'me') ?? members[0] ?? people[0];
+  const currentUser = members.find((person) => person.id === 'me') ?? members[0] ?? defaultMember;
   const publicView =
     authStatus !== 'authenticated' ||
     page === 'login' ||
@@ -164,11 +207,55 @@ function useWorkspaceState() {
     page === 'registration' ||
     page === 'verification';
   const active = useMemo(() => items.filter((i) => !isDeleted(i, items)), [items]);
-  const recent = useMemo(() => active.filter((i) => !i.color && i.opened).sort(byRecent), [active]);
+  const recent = useMemo(
+    () => remoteRecent ?? active.filter((i) => !i.color && i.opened).sort(byRecent),
+    [active, remoteRecent],
+  );
   const currentFolder = page === 'folder' ? active.find((i) => i.id === section && i.color) : undefined;
   const usage = totalBytes(items.filter((i) => i.owner === 'me'));
+  const admin = useMemo(() => {
+    const quotaBytes = instance.default_quota_bytes ?? 100_000_000_000;
+    const uploadBytes = instance.max_upload_bytes ?? 500_000_000;
+    return {
+      workspace: instance.workspace_name?.trim() || 'My workspace',
+      contact: '',
+      region: '',
+      quota: String(quotaBytes / GB),
+      uploadSize: String(uploadBytes / MB),
+      trashDays: String(instance.trash_retention_days ?? 30),
+      versioning: instance.versioning ?? true,
+      sharing: false,
+      ai: instance.ai_enabled ?? true,
+      autoIndex: instance.index_new_uploads_by_default ?? true,
+      recognition: true,
+      model: '',
+      embedding: '',
+      chunk: '',
+      provider: 'Qdrant',
+      retention: '90',
+      requireMfa: instance.require_mfa ?? false,
+      inviteOnly: instance.invite_only ?? false,
+      session: '720',
+    };
+  }, [instance]);
   const capacity = Number(admin.quota) * GB;
   const statusPercent = Math.min(100, Math.round((usage / capacity) * 100));
+
+  const refreshInstance = useCallback(async () => {
+    try {
+      const next = await getPublicInstance();
+      setInstance(next);
+      return next;
+    } catch {
+      return null;
+    } finally {
+      setInstanceLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshInstance();
+  }, [refreshInstance]);
 
   const go: Navigate = useCallback((...args) => {
     setModal(null);
@@ -202,29 +289,77 @@ function useWorkspaceState() {
     [setMembers],
   );
 
+  const rememberOwners = useCallback(
+    (detailsList: NodeDetails[]) => {
+      const owners = new Map<string, Person>();
+      for (const details of detailsList) {
+        if (!details.owner_id || details.role === 'owner') continue;
+        if (owners.has(details.owner_id)) continue;
+        owners.set(details.owner_id, {
+          id: details.owner_id,
+          name: details.owner_name?.trim() || details.owner_email || 'Member',
+          email: details.owner_email || '',
+          role: 'Member',
+        });
+      }
+      if (!owners.size) return;
+      setMembers((list) => {
+        let changed = false;
+        const next = [...list];
+        for (const owner of owners.values()) {
+          const index = next.findIndex((person) => person.id === owner.id);
+          if (index >= 0) {
+            if (next[index].name !== owner.name || next[index].email !== owner.email) {
+              next[index] = { ...next[index], name: owner.name, email: owner.email };
+              changed = true;
+            }
+          } else {
+            next.push(owner);
+            changed = true;
+          }
+        }
+        return changed ? next : list;
+      });
+    },
+    [setMembers],
+  );
+
   const syncCurrentUser = useCallback(async () => {
-    const [userResult, settingsResult] = await Promise.allSettled([
-      getCurrentUser(),
-      getCurrentUserSettings(),
-    ]);
+    const [userResult, settingsResult, recentResult, favoritesResult, starredResult, trashResult, sharedResult] =
+      await Promise.allSettled([
+        getCurrentUser(),
+        getCurrentUserSettings(),
+        listRecentFiles(),
+        listFavoriteFolders(),
+        listStarredNodes(),
+        listTrash(200),
+        listSharedNodes(),
+      ]);
 
     if (userResult.status === 'fulfilled') {
       const user = userResult.value;
+      const isAdmin = Boolean(user.system_admin);
+      setSystemAdmin(isAdmin);
+      setMfaRequired(Boolean(user.mfa_required));
+      const role = isAdmin ? 'System admin' : 'Member';
       setMembers((list) =>
         list.map((person, index) => {
           const isCurrent = person.id === 'me' || (index === 0 && !list.some((item) => item.id === 'me'));
           if (!isCurrent) return person;
           const name = user.name?.trim();
           const avatar = avatarImageSrc(user.avatar);
-          if ((!name || person.name === name) && person.avatar === avatar) return person;
+          if ((!name || person.name === name) && person.avatar === avatar && person.role === role)
+            return person;
           return {
             ...person,
             ...(name ? { name } : {}),
             avatar,
+            role,
           };
         }),
       );
     }
+    setSystemAdminReady(true);
 
     if (settingsResult.status === 'fulfilled') {
       const loaded = settingsResult.value.settings;
@@ -236,7 +371,127 @@ function useWorkspaceState() {
         });
       }
     }
-  }, [setMembers, setPrefs]);
+
+    if (recentResult.status === 'fulfilled') {
+      const previousById = new Map(itemsRef.current.map((item) => [item.id, item]));
+      const mapped = recentResult.value
+        .filter((file) => Boolean(file.id))
+        .map((file) => {
+          const previous = previousById.get(file.id!);
+          return recentFileItemToItem(file, previous?.parent ?? '', previous);
+        });
+      recentItemsRef.current = mapped;
+      setRemoteRecent(mapped);
+      setItems((prev) => mergeLibraryItems(prev, mapped));
+    }
+
+    if (favoritesResult.status === 'fulfilled') {
+      const favoriteIds = new Set(
+        favoritesResult.value.map((folder) => folder.id).filter((id): id is string => Boolean(id)),
+      );
+      const previousById = new Map(itemsRef.current.map((item) => [item.id, item]));
+      const mapped = favoritesResult.value
+        .filter((folder) => Boolean(folder.id))
+        .map((folder) => {
+          const previous = previousById.get(folder.id!);
+          return { ...folderItemToItem(folder, previous?.parent ?? '', previous), pinned: true };
+        });
+      favoriteItemsRef.current = mapped;
+      setItems((prev) => {
+        const unpinned = prev.map((item) =>
+          item.color && item.remote && item.pinned && !favoriteIds.has(item.id)
+            ? { ...item, pinned: false }
+            : item,
+        );
+        return mergeLibraryItems(unpinned, mapped);
+      });
+    }
+
+    if (starredResult.status === 'fulfilled') {
+      const { folders = [], files = [] } = starredResult.value;
+      const previousById = new Map(itemsRef.current.map((item) => [item.id, item]));
+      const mapped = [
+        ...folders
+          .filter((folder) => Boolean(folder.id))
+          .map((folder) => {
+            const previous = previousById.get(folder.id!);
+            return { ...folderItemToItem(folder, previous?.parent ?? '', previous), starred: true };
+          }),
+        ...files
+          .filter((file) => Boolean(file.id))
+          .map((file) => {
+            const previous = previousById.get(file.id!);
+            return { ...fileItemToItem(file, previous?.parent ?? '', previous), starred: true };
+          }),
+      ];
+      const starredIds = new Set(mapped.map((item) => item.id));
+      starredItemsRef.current = mapped;
+      setItems((prev) => {
+        const unstarred = prev.map((item) =>
+          item.remote && item.starred && !starredIds.has(item.id)
+            ? { ...item, starred: false }
+            : item,
+        );
+        return mergeLibraryItems(unstarred, mapped);
+      });
+    }
+
+    if (trashResult.status === 'fulfilled') {
+      const mapped = (trashResult.value.items ?? [])
+        .filter((item) => Boolean(item.id))
+        .map((item) => trashItemToItem(item));
+      const trashById = new Map(mapped.map((item) => [item.id, item]));
+      setItems((prev) => {
+        const next: Item[] = [];
+        const known = new Set<string>();
+        for (const item of prev) {
+          const trashed = trashById.get(item.id);
+          if (trashed) {
+            next.push({
+              ...item,
+              ...trashed,
+              parent: item.parent || trashed.parent,
+              starred: false,
+              pinned: false,
+              opened: undefined,
+            });
+            known.add(item.id);
+            continue;
+          }
+          if (item.trash) continue;
+          next.push(item);
+          known.add(item.id);
+        }
+        for (const item of mapped) {
+          if (known.has(item.id)) continue;
+          next.push({ ...item, starred: false, pinned: false, opened: undefined });
+        }
+        return next;
+      });
+    }
+
+    if (sharedResult.status === 'fulfilled') {
+      const shared = sharedResult.value;
+      rememberOwners(shared);
+      const previousById = new Map(itemsRef.current.map((item) => [item.id, item]));
+      const mapped = shared
+        .filter((details) => Boolean(details.id))
+        .map((details) => {
+          const previous = previousById.get(details.id!);
+          return {
+            ...nodeDetailsToItem(details, details.parent_id ?? previous?.parent ?? '', previous),
+            sharedRoot: true,
+          };
+        });
+      const sharedIds = new Set(mapped.map((item) => item.id));
+      setItems((prev) => {
+        const unshared = prev.map((item) =>
+          item.sharedRoot && !sharedIds.has(item.id) ? { ...item, sharedRoot: false } : item,
+        );
+        return mergeLibraryItems(unshared, mapped);
+      });
+    }
+  }, [rememberOwners, setItems, setMembers, setPrefs]);
 
   const refreshSession = useCallback(async (): Promise<SessionState> => {
     try {
@@ -311,67 +566,166 @@ function useWorkspaceState() {
       go('folder', item.id);
       return;
     }
-    if (!item.trash) update([item.id], { opened: Date.now() });
+    if (!item.trash) {
+      const stamp = Date.now();
+      update([item.id], { opened: stamp });
+      if (item.remote) {
+        const entry = { ...item, opened: stamp };
+        setRemoteRecent((prev) => {
+          const next = [entry, ...(prev ?? []).filter((i) => i.id !== item.id)].slice(0, 50);
+          recentItemsRef.current = next;
+          return next;
+        });
+        void recordRecentFile(item.id).catch(() => undefined);
+      }
+    }
     setModal({ kind: 'preview', id: item.id });
   }
 
-  function toggle(item: Item, field: 'starred' | 'pinned') {
-    update([item.id], { [field]: !item[field] });
+  function toggle(item: Item, field: 'starred' | 'pinned', silent = false) {
+    const nextValue = !item[field];
     const msg =
       field === 'starred'
-        ? item.starred
-          ? 'Removed from Starred'
-          : 'Added to Starred'
-        : item.pinned
-          ? 'Folder unpinned'
-          : 'Folder pinned';
-    toast.success(msg);
+        ? nextValue
+          ? 'Added to Starred'
+          : 'Removed from Starred'
+        : nextValue
+          ? 'Folder pinned'
+          : 'Folder unpinned';
+    if (item.remote && (field === 'starred' || field === 'pinned')) {
+      update([item.id], { [field]: nextValue });
+      if (field === 'starred') {
+        if (nextValue) {
+          starredItemsRef.current = [
+            ...starredItemsRef.current.filter((node) => node.id !== item.id),
+            { ...item, starred: true },
+          ];
+        } else {
+          starredItemsRef.current = starredItemsRef.current.filter((node) => node.id !== item.id);
+        }
+        const request = nextValue ? addStarredNode(item.id) : removeStarredNode(item.id);
+        void request.catch((error: unknown) => {
+          update([item.id], { starred: !nextValue });
+          if (nextValue) {
+            starredItemsRef.current = starredItemsRef.current.filter((node) => node.id !== item.id);
+          } else {
+            starredItemsRef.current = [...starredItemsRef.current, item];
+          }
+          toast.error(fileApiError(error, 'Could not update starred items. Please try again.'));
+        });
+      } else {
+        if (nextValue) {
+          favoriteItemsRef.current = [
+            ...favoriteItemsRef.current.filter((folder) => folder.id !== item.id),
+            { ...item, pinned: true },
+          ];
+        } else {
+          favoriteItemsRef.current = favoriteItemsRef.current.filter((folder) => folder.id !== item.id);
+        }
+        const request = nextValue ? addFavoriteFolder(item.id) : removeFavoriteFolder(item.id);
+        void request.catch((error: unknown) => {
+          update([item.id], { pinned: !nextValue });
+          if (nextValue) {
+            favoriteItemsRef.current = favoriteItemsRef.current.filter((folder) => folder.id !== item.id);
+          } else {
+            favoriteItemsRef.current = [...favoriteItemsRef.current, item];
+          }
+          toast.error(fileApiError(error, 'Could not update favorite folders. Please try again.'));
+        });
+      }
+      if (!silent) toast.success(msg);
+      return;
+    }
+    update([item.id], { [field]: nextValue });
+    if (!silent) toast.success(msg);
   }
 
-  function restore(ids: string[]) {
-    setItems((list) => {
-      const parents = list.filter((i) => ids.includes(i.id)).flatMap((i) => ancestors(i, list).map((p) => p.id));
-      const restoring = new Set([...parents, ...ids]);
-      const result = [...list];
-      list.forEach((item, index) => {
-        if (!item.trash || !restoring.has(item.id)) return;
-        const name = uniqueName(item.name, item.parent, result);
-        result[index] = { ...item, name, trash: undefined };
-      });
-      return result;
-    });
+  async function restore(ids: string[]) {
+    const targets = itemsRef.current.filter((item) => ids.includes(item.id));
+    const remoteIds = targets.filter((item) => item.remote).map((item) => item.id);
+    if (remoteIds.length) {
+      try {
+        await restoreNodes(remoteIds);
+      } catch (error) {
+        toast.error(fileApiError(error, 'Could not restore those items. Please try again.'));
+        return;
+      }
+    }
+    setItems((list) =>
+      list.map((item) =>
+        ids.includes(item.id)
+          ? { ...item, trash: undefined, indexStatus: item.remote && !item.color ? 'pending' : item.indexStatus }
+          : item,
+      ),
+    );
     setModal(null);
     const message = ids.length > 1 ? `${ids.length} items restored` : 'Item restored';
     addLog(message, ids[0]);
     toast.success(message);
+    refreshDirectory();
   }
 
-  function trash(ids: string[]) {
-    update(ids, { trash: Date.now() });
+  async function trash(ids: string[]) {
+    const targets = itemsRef.current.filter((item) => ids.includes(item.id));
+    const remoteIds = targets.filter((item) => item.remote).map((item) => item.id);
+    if (remoteIds.length) {
+      try {
+        await trashNodes(remoteIds);
+      } catch (error) {
+        toast.error(fileApiError(error, 'Could not move those items to Trash. Please try again.'));
+        return;
+      }
+    }
+    const stamp = Date.now();
+    const affected = nestedItems(ids, itemsRef.current);
+    const affectedIds = new Set(affected.map((item) => item.id));
+    setItems((list) =>
+      list.map((item) => {
+        if (!affectedIds.has(item.id)) return item;
+        return {
+          ...item,
+          ...(ids.includes(item.id) ? { trash: stamp } : {}),
+          opened: undefined,
+          starred: false,
+          pinned: false,
+        };
+      }),
+    );
+    recentItemsRef.current = recentItemsRef.current.filter((item) => !affectedIds.has(item.id));
+    favoriteItemsRef.current = favoriteItemsRef.current.filter((item) => !affectedIds.has(item.id));
+    starredItemsRef.current = starredItemsRef.current.filter((item) => !affectedIds.has(item.id));
+    setRemoteRecent((prev) => (prev ? prev.filter((item) => !affectedIds.has(item.id)) : prev));
     setModal(null);
     if (currentFolder && ids.includes(currentFolder.id)) {
       if (currentFolder.parent && currentFolder.parent !== rootId) go('folder', currentFolder.parent);
       else go('files');
     }
-    const label = ids.length > 1 ? `${ids.length} items` : items.find((i) => i.id === ids[0])?.name;
+    const label = ids.length > 1 ? `${ids.length} items` : targets[0]?.name;
     const message = `Moved ${label} to Trash`;
     addLog(message);
-    toast.success(message, { action: { label: 'Undo', onClick: () => restore(ids) } });
+    toast.success(message, { action: { label: 'Undo', onClick: () => void restore(ids) } });
   }
 
   async function purge(ids: string[]) {
-    const removed = nestedItems(ids, items);
-    const blobs = removed.filter((i) => i.uploaded).map((i) => i.id);
+    const targets = itemsRef.current.filter((item) => ids.includes(item.id));
+    const remoteIds = targets.filter((item) => item.remote).map((item) => item.id);
     try {
-      if (blobs.length) await delMany(blobs);
-      const deletedIds = new Set(removed.map((i) => i.id));
-      setItems((list) => list.filter((i) => !deletedIds.has(i.id)));
+      if (remoteIds.length) await purgeNodes(remoteIds);
+      const removed = nestedItems(ids, itemsRef.current);
+      const blobs = removed.filter((item) => item.uploaded).map((item) => item.id);
+      if (blobs.length) await delMany(blobs).catch(() => undefined);
+      const deletedIds = new Set(removed.map((item) => item.id));
+      setItems((list) => list.filter((item) => !deletedIds.has(item.id)));
+      recentItemsRef.current = recentItemsRef.current.filter((item) => !deletedIds.has(item.id));
+      favoriteItemsRef.current = favoriteItemsRef.current.filter((item) => !deletedIds.has(item.id));
+      starredItemsRef.current = starredItemsRef.current.filter((item) => !deletedIds.has(item.id));
+      setRemoteRecent((prev) => (prev ? prev.filter((item) => !deletedIds.has(item.id)) : prev));
       setModal(null);
       const message = `Permanently deleted ${ids.length === 1 ? '1 item' : ids.length + ' items'}`;
       addLog(message);
       toast.success(message);
-    } catch {
-      toast.error('Could not remove those files. Try again.');
+    } catch (error) {
+      toast.error(fileApiError(error, 'Could not remove those files. Try again.'));
     }
   }
 
@@ -397,7 +751,9 @@ function useWorkspaceState() {
           ? await listChildren(section, LIST_PAGE_SIZE, cursor)
           : await getRootNodes(LIST_PAGE_SIZE, cursor);
       if (request !== directoryRequest.current) return;
-      setItems((prev) => appendDirectoryListing(listing, parent, prev));
+      const folder = page === 'folder' ? itemsRef.current.find((item) => item.id === section) : undefined;
+      const access = folder ? { owner: folder.owner, shareRole: folder.shareRole } : undefined;
+      setItems((prev) => appendDirectoryListing(listing, parent, prev, access));
       setNextCursor(listing.next_cursor || null);
     } catch (error) {
       if (request === directoryRequest.current) {
@@ -428,7 +784,14 @@ function useWorkspaceState() {
   useEffect(() => {
     if (authStatus !== 'authenticated') {
       remoteInitialized.current = false;
+      setSystemAdmin(false);
+      setSystemAdminReady(false);
+      setMfaRequired(false);
       directoryRequest.current += 1;
+      recentItemsRef.current = [];
+      favoriteItemsRef.current = [];
+      starredItemsRef.current = [];
+      setRemoteRecent(null);
       setRootId(null);
       setRootLoading(false);
       setBreadcrumbs([]);
@@ -483,25 +846,59 @@ function useWorkspaceState() {
         page === 'folder' ? listChildren(section, LIST_PAGE_SIZE) : getRootNodes(LIST_PAGE_SIZE);
       const ancestorsPromise =
         page === 'folder' ? listAncestors(section) : Promise.resolve<Breadcrumb[]>([]);
-      const [listingResult, ancestorsResult] = await Promise.allSettled([listingPromise, ancestorsPromise]);
+      const detailsPromise =
+        page === 'folder' ? getNodeDetails(section) : Promise.resolve<NodeDetails | null>(null);
+      const [listingResult, ancestorsResult, detailsResult] = await Promise.allSettled([
+        listingPromise,
+        ancestorsPromise,
+        detailsPromise,
+      ]);
       if (cancelled || request !== directoryRequest.current) return;
-      if (ancestorsResult.status === 'fulfilled') setBreadcrumbs(ancestorsResult.value);
+      const trail = ancestorsResult.status === 'fulfilled' ? ancestorsResult.value : [];
+      const details = detailsResult.status === 'fulfilled' ? detailsResult.value : null;
+      if (details) rememberOwners([details]);
+      if (page === 'folder' && ancestorsResult.status === 'fulfilled') setBreadcrumbs(trail);
+      const existingFolder = page === 'folder' ? itemsRef.current.find((item) => item.id === section) : undefined;
+      const access: ItemAccess | undefined = details
+        ? accessFromNodeDetails(details)
+        : existingFolder
+          ? { owner: existingFolder.owner, shareRole: existingFolder.shareRole }
+          : undefined;
+      const folderParent = details
+        ? trail.length >= 2
+          ? trail[trail.length - 2].id ?? ''
+          : details.role === 'owner'
+            ? details.parent_id ?? ''
+            : ''
+        : '';
       if (listingResult.status === 'fulfilled') {
         const listing = listingResult.value;
-        const trail = ancestorsResult.status === 'fulfilled' ? ancestorsResult.value : [];
         setItems((prev) => {
           const replaceAll = !remoteInitialized.current;
-          let next = replaceDirectoryListing(listing, parent, prev, replaceAll);
-          if (page === 'folder') next = mergeAncestorFolders(next, trail);
+          const previousById = new Map(prev.map((item) => [item.id, item]));
+          let next = prev;
+          if (details) {
+            const folder = {
+              ...nodeDetailsToItem(details, folderParent, previousById.get(section)),
+              sharedRoot: previousById.get(section)?.sharedRoot,
+            };
+            next = mergeLibraryItems(next, [folder]);
+          }
+          next = replaceDirectoryListing(listing, parent, next, replaceAll, access);
+          if (page === 'folder' && trail.length) next = mergeAncestorFolders(next, trail, access);
+          next = addMissingItems(next, [
+            ...favoriteItemsRef.current,
+            ...(recentItemsRef.current ?? []),
+            ...starredItemsRef.current,
+          ]);
           return next;
         });
         remoteInitialized.current = true;
         setNextCursor(listing.next_cursor || null);
         setDirectoryError(null);
       } else {
-        if (page === 'folder' && ancestorsResult.status === 'fulfilled') {
-          const trail = ancestorsResult.value;
-          setItems((prev) => mergeAncestorFolders(prev, trail));
+        if (page === 'folder' && trail.length) {
+          setItems((prev) => mergeAncestorFolders(prev, trail, access));
         }
         setDirectoryError(
           fileApiError(
@@ -515,11 +912,18 @@ function useWorkspaceState() {
     return () => {
       cancelled = true;
     };
-  }, [authStatus, rootId, page, section, directoryVersion, setItems]);
+  }, [authStatus, rootId, page, section, directoryVersion, rememberOwners, setItems]);
 
   useEffect(() => {
     prefsRef.current = prefs;
   }, [prefs]);
+
+  useEffect(() => {
+    if (!mfaRequired) return;
+    if (page !== 'settings' || section !== 'security') {
+      go('settings', 'security');
+    }
+  }, [mfaRequired, page, section, go]);
 
   useEffect(() => {
     if (session) syncIdentity(session);
@@ -544,9 +948,30 @@ function useWorkspaceState() {
   useEffect(() => {
     setDrawer(false);
     const previewId = new URLSearchParams(route.split('?')[1]).get('preview');
-    setModal(previewId ? { kind: 'preview', id: previewId } : null);
     document.getElementById('workspace')?.scrollTo(0, 0);
-  }, [route]);
+    if (!previewId) {
+      setModal(null);
+      return;
+    }
+    if (authStatus !== 'authenticated') return;
+    let cancelled = false;
+    setModal({ kind: 'preview', id: previewId });
+    getNodeDetails(previewId)
+      .then((details) => {
+        if (cancelled) return;
+        rememberOwners([details]);
+        const previous = itemsRef.current.find((item) => item.id === previewId);
+        const mapped = nodeDetailsToItem(details, details.parent_id ?? previous?.parent ?? '', previous);
+        setItems((prev) => mergeLibraryItems(prev, [mapped]));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setItems((prev) => prev.filter((item) => item.id !== previewId));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, rememberOwners, route, setItems]);
 
   useEffect(() => {
     if (publicView) return;
@@ -560,26 +985,65 @@ function useWorkspaceState() {
     return () => window.removeEventListener('keydown', handleKeys);
   }, [publicView]);
 
-  // Uploaded files are local. The short queue simulates indexing in the UI.
+  const pendingIndexKey = items
+    .filter((item) => item.remote && !item.trash && (item.indexStatus === 'pending' || item.indexStatus === 'processing'))
+    .map((item) => `${item.id}:${item.indexStatus}`)
+    .sort()
+    .join(',');
+
   useEffect(() => {
-    const queued = items.filter((i) => i.indexAt);
-    if (!queued.length) return;
-    const next = Math.min(...queued.map((i) => i.indexAt!));
-    const timer = window.setTimeout(
-      () => {
-        const ready = queued.filter((i) => i.indexAt! <= Date.now());
-        if (ready.length) {
+    if (!pendingIndexKey || authStatus !== 'authenticated') return;
+    const ids = pendingIndexKey.split(',').map((entry) => entry.split(':')[0]);
+    let cancelled = false;
+    const poll = () => {
+      getFilesByIDs(ids)
+        .then((files) => {
+          if (cancelled) return;
+          const statuses = new Map<string, AiIndexStatus>();
+          for (const file of files) {
+            if (!file.id) continue;
+            const status = normalizeIndexStatus(file.index_status);
+            if (status) statuses.set(file.id, status);
+          }
+          if (!statuses.size) return;
+          const current = new Map(itemsRef.current.map((item) => [item.id, item]));
+          const transitions: { id: string; name: string; status: AiIndexStatus }[] = [];
+          for (const [id, status] of statuses) {
+            const item = current.get(id);
+            if (!item || item.indexStatus === status) continue;
+            if (item.indexStatus === 'pending' || item.indexStatus === 'processing') {
+              transitions.push({ id, name: item.name, status });
+            }
+          }
           setItems((list) =>
-            list.map((i) => (i.indexAt && i.indexAt <= Date.now() ? { ...i, indexAt: undefined } : i)),
+            list.map((item) => {
+              const status = statuses.get(item.id);
+              return status && status !== item.indexStatus ? { ...item, indexStatus: status } : item;
+            }),
           );
-          const message = ready.length === 1 ? `${ready[0].name} is ready` : `${ready.length} files are ready`;
-          addLog(`${message} for AI Search`, ready[0].id, prefs.indexUpdates);
-        }
-      },
-      Math.max(0, next - Date.now()) + 30,
-    );
-    return () => window.clearTimeout(timer);
-  }, [items, setItems, addLog, prefs.indexUpdates]);
+          for (const change of transitions) {
+            if (!prefsRef.current.indexUpdates) continue;
+            const message =
+              change.status === 'indexed'
+                ? `${change.name} is ready for AI Search`
+                : change.status === 'failed'
+                  ? `${change.name} failed AI indexing`
+                  : change.status === 'skipped'
+                    ? `${change.name} was skipped for AI Search`
+                    : `${change.name} is being indexed for AI Search`;
+            addLog(message, change.id, change.status === 'failed');
+          }
+        })
+        .catch(() => undefined);
+    };
+    const initial = window.setTimeout(poll, 400);
+    const interval = window.setInterval(poll, 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initial);
+      window.clearInterval(interval);
+    };
+  }, [addLog, authStatus, pendingIndexKey, setItems]);
 
   return {
     page,
@@ -613,7 +1077,12 @@ function useWorkspaceState() {
     setPrefs,
     updatePreferences,
     admin,
-    setAdmin,
+    instance,
+    instanceLoaded,
+    refreshInstance,
+    mfaRequired,
+    systemAdmin,
+    systemAdminReady,
     activity,
     setActivity,
     addLog,

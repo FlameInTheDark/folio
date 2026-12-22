@@ -26,16 +26,9 @@ ALTER TABLE ingest_profiles
     ALTER COLUMN revision SET DEFAULT 1,
     ADD CONSTRAINT ingest_profiles_owner_name_key UNIQUE (owner_id, name);
 
-ALTER TABLE blobs ADD COLUMN owner_id BIGINT REFERENCES users(id);
-
-UPDATE blobs b
-    SET owner_id = n.owner_id
-    FROM file_versions v
-    JOIN nodes n ON n.id = v.node_id
-    WHERE v.blob_id = b.id;
+ALTER TABLE blobs ADD COLUMN owner_id BIGINT NOT NULL REFERENCES users(id);
 
 ALTER TABLE blobs
-    ALTER COLUMN owner_id SET NOT NULL,
     ADD CONSTRAINT blobs_size_chk CHECK (size_bytes >= 0);
 
 CREATE INDEX blobs_owner_idx ON blobs (owner_id);
@@ -63,16 +56,6 @@ ALTER TABLE nodes
     ADD COLUMN modified_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     ADD COLUMN has_acl     BOOLEAN NOT NULL DEFAULT false,
     ADD COLUMN purge_after TIMESTAMPTZ;
-
-UPDATE nodes n
-    SET size_bytes  = b.size_bytes,
-    mime_type   = b.mime_type,
-    modified_at = v.created_at
-    FROM file_versions v
-    JOIN blobs b ON b.id = v.blob_id
-    WHERE n.kind = 'file' AND v.id = n.current_version_id;
-
-UPDATE nodes SET has_acl = true WHERE id IN (SELECT node_id FROM permissions);
 
 -- +goose StatementBegin
 DO $$
@@ -196,16 +179,6 @@ CREATE TABLE outbox (
 
 CREATE INDEX outbox_ready_idx ON outbox (available_at) WHERE processed_at IS NULL;
 
-INSERT INTO storage_usage (owner_id, used_bytes)
-    SELECT u.id, COALESCE(SUM(b.size_bytes), 0)
-    FROM users u
-    LEFT JOIN blobs b ON b.owner_id = u.id
-    GROUP BY u.id;
-
-INSERT INTO folder_policies (node_id, mode)
-    SELECT id, 'off' FROM nodes WHERE kind = 'root'
-    ON CONFLICT (node_id) DO NOTHING;
-
 -- +goose Down
 DROP TABLE outbox;
 DROP TABLE upload_sessions;
@@ -216,7 +189,6 @@ ALTER TABLE user_settings
     ALTER COLUMN settings DROP DEFAULT,
     ALTER COLUMN version  DROP DEFAULT;
 
-UPDATE chunks SET page = 0 WHERE page IS NULL;
 ALTER TABLE chunks
     DROP CONSTRAINT chunks_version_ordinal_key,
     DROP CONSTRAINT chunks_version_fk,
@@ -242,7 +214,6 @@ ALTER TABLE permissions
     ALTER COLUMN role           TYPE TEXT USING role::text;
 
 DROP INDEX folder_policies_profile_idx;
-DELETE FROM folder_policies WHERE ingest_profile_id IS NULL;
 ALTER TABLE folder_policies
     DROP CONSTRAINT folder_policies_size_chk,
     DROP CONSTRAINT folder_policies_retention_chk,
@@ -276,7 +247,6 @@ ALTER TABLE file_versions
     ALTER COLUMN index_status DROP NOT NULL,
     ALTER COLUMN index_status DROP DEFAULT;
 ALTER TABLE file_versions ALTER COLUMN index_status TYPE TEXT USING index_status::text;
-DELETE FROM file_versions WHERE ingest_profile_id IS NULL;
 ALTER TABLE file_versions ALTER COLUMN ingest_profile_id SET NOT NULL;
 ALTER TABLE file_versions ALTER COLUMN created_at DROP DEFAULT;
 ALTER TABLE file_versions RENAME COLUMN created_at TO updated_at;

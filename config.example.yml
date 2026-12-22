@@ -1,5 +1,7 @@
 server:
   address: ":3000"
+  public_url: "http://localhost:3000"
+encryption_key: "CHANGE-ME-encryption-key-change-in-production"
 database:
   hostname: localhost
   port: 5432
@@ -10,10 +12,56 @@ database:
   pool_max_conns: 10
   pool_min_conns: 2
 auth:
-  uri: "http://kratos:4433"
+  kratos_public_uri: "http://kratos:4433"
+  kratos_admin_uri: "http://kratos:4434"
+  kratos_webhook_secret: "CHANGE-ME-long-random-string"
+smtp:
+  host: "mailpit"
+  port: 1025
+  username: ""
+  password: ""
+  from_address: "no-reply@folio.local"
+  from_name: "Folio"
 s3:
   endpoint: "http://storage.localhost:9000"
   access_key: "rustfsadmin"
   secret_key: "rustfsadmin"
   bucket: "files"
   region: "us-east-1"
+search:
+  url: "http://search-engine:9200"
+  index: "files"
+  username: ""
+  password: ""
+keydb:
+  address: "keydb:6379"
+  password: "change_me_keydb"
+  db: 0
+qdrant:
+  host: "qdrant"
+  port: 6334
+  api_key: "change_me_qdrant"
+  collection: "files"
+  embedding_dimensions: 768
+  upsert_batch: 64
+  search_top_k: 5
+ollama:
+  host: "http://host.docker.internal:11434"
+  embedding: "embeddinggemma-2:latest"
+  embedding_dimensions: 768
+  text_model: "gemma4:e4b"
+  max_concurrent: 1
+  chat_max_concurrent: 1
+  timeout_seconds: 180
+ai_search:
+  min_score: 0.55
+  score_ratio: 0.94
+chat:
+  max_tool_rounds: 4
+  history_turns: 20
+  history_chars: 12000
+  max_question_chars: 4000
+  request_timeout_seconds: 300
+  temperature: 0.2
+  max_output_tokens: 1024
+  num_ctx: 8192

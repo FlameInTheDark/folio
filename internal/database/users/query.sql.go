@@ -11,16 +11,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countUsers = `-- name: CountUsers :one
+SELECT count(*)::bigint
+FROM users
+`
+
+func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countUsers)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createUser = `-- name: CreateUser :exec
-INSERT INTO users (id, kratos_id, name, email)
-VALUES ($1, $2, $3, $4)
+INSERT INTO users (id, kratos_id, name, email, system_admin)
+VALUES ($1, $2, $3, $4, $5)
 `
 
 type CreateUserParams struct {
-	ID       int64
-	KratosID pgtype.UUID
-	Name     string
-	Email    string
+	ID          int64
+	KratosID    pgtype.UUID
+	Name        string
+	Email       string
+	SystemAdmin bool
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
@@ -29,13 +42,14 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
 		arg.KratosID,
 		arg.Name,
 		arg.Email,
+		arg.SystemAdmin,
 	)
 	return err
 }
 
 const ensureUser = `-- name: EnsureUser :one
-INSERT INTO users (id, kratos_id, email, name)
-VALUES ($1, $2, $3, $4)
+INSERT INTO users (id, kratos_id, email, name, system_admin)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT(kratos_id) DO UPDATE
 SET email = EXCLUDED.email,
     name = EXCLUDED.name
@@ -43,10 +57,11 @@ RETURNING id
 `
 
 type EnsureUserParams struct {
-	ID       int64
-	KratosID pgtype.UUID
-	Email    string
-	Name     string
+	ID          int64
+	KratosID    pgtype.UUID
+	Email       string
+	Name        string
+	SystemAdmin bool
 }
 
 func (q *Queries) EnsureUser(ctx context.Context, arg EnsureUserParams) (int64, error) {
@@ -55,6 +70,7 @@ func (q *Queries) EnsureUser(ctx context.Context, arg EnsureUserParams) (int64, 
 		arg.KratosID,
 		arg.Email,
 		arg.Name,
+		arg.SystemAdmin,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -62,7 +78,7 @@ func (q *Queries) EnsureUser(ctx context.Context, arg EnsureUserParams) (int64, 
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, kratos_id, name, email, created_at, avatar
+SELECT id, kratos_id, name, email, created_at, avatar, system_admin, disabled_at
 FROM users
 WHERE id = $1
 LIMIT 1
@@ -78,12 +94,14 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
 		&i.Email,
 		&i.CreatedAt,
 		&i.Avatar,
+		&i.SystemAdmin,
+		&i.DisabledAt,
 	)
 	return i, err
 }
 
 const getUserByKratosID = `-- name: GetUserByKratosID :one
-SELECT id, kratos_id, name, email, created_at, avatar
+SELECT id, kratos_id, name, email, created_at, avatar, system_admin, disabled_at
 FROM users
 WHERE kratos_id = $1
 LIMIT 1
@@ -99,15 +117,41 @@ func (q *Queries) GetUserByKratosID(ctx context.Context, kratosID pgtype.UUID) (
 		&i.Email,
 		&i.CreatedAt,
 		&i.Avatar,
+		&i.SystemAdmin,
+		&i.DisabledAt,
 	)
 	return i, err
+}
+
+const lockUserRegistration = `-- name: LockUserRegistration :exec
+SELECT pg_advisory_xact_lock(732401923)
+`
+
+func (q *Queries) LockUserRegistration(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockUserRegistration)
+	return err
+}
+
+const promoteFirstUserIfNoAdmin = `-- name: PromoteFirstUserIfNoAdmin :execrows
+UPDATE users
+SET system_admin = TRUE
+WHERE id = (SELECT id FROM users ORDER BY created_at ASC, id ASC LIMIT 1)
+  AND NOT EXISTS (SELECT 1 FROM users WHERE system_admin)
+`
+
+func (q *Queries) PromoteFirstUserIfNoAdmin(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, promoteFirstUserIfNoAdmin)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const removeAvatar = `-- name: RemoveAvatar :one
 UPDATE users
 SET avatar = NULL
 WHERE id = $1
-RETURNING id, kratos_id, name, email, created_at, avatar
+RETURNING id, kratos_id, name, email, created_at, avatar, system_admin, disabled_at
 `
 
 func (q *Queries) RemoveAvatar(ctx context.Context, id int64) (User, error) {
@@ -120,6 +164,8 @@ func (q *Queries) RemoveAvatar(ctx context.Context, id int64) (User, error) {
 		&i.Email,
 		&i.CreatedAt,
 		&i.Avatar,
+		&i.SystemAdmin,
+		&i.DisabledAt,
 	)
 	return i, err
 }
@@ -128,7 +174,7 @@ const setAvatar = `-- name: SetAvatar :one
 UPDATE users
 SET avatar = $2
 WHERE id = $1
-RETURNING id, kratos_id, name, email, created_at, avatar
+RETURNING id, kratos_id, name, email, created_at, avatar, system_admin, disabled_at
 `
 
 type SetAvatarParams struct {
@@ -146,6 +192,8 @@ func (q *Queries) SetAvatar(ctx context.Context, arg SetAvatarParams) (User, err
 		&i.Email,
 		&i.CreatedAt,
 		&i.Avatar,
+		&i.SystemAdmin,
+		&i.DisabledAt,
 	)
 	return i, err
 }
@@ -154,7 +202,7 @@ const updateUser = `-- name: UpdateUser :one
 UPDATE users
 SET name = COALESCE($1, name)
 WHERE id = $2
-RETURNING id, kratos_id, name, email, created_at, avatar
+RETURNING id, kratos_id, name, email, created_at, avatar, system_admin, disabled_at
 `
 
 type UpdateUserParams struct {
@@ -172,6 +220,8 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.Email,
 		&i.CreatedAt,
 		&i.Avatar,
+		&i.SystemAdmin,
+		&i.DisabledAt,
 	)
 	return i, err
 }

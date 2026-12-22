@@ -3,7 +3,7 @@ package api
 import "github.com/gofiber/fiber/v3"
 
 type ApiErrorResponse struct {
-	Error string
+	Error string `json:"error"`
 }
 
 func Error(c fiber.Ctx, status int, error string) error {

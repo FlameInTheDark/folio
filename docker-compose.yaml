@@ -1,4 +1,4 @@
-services:
+﻿services:
   postgres:
     image: postgres:19-alpine
     environment:
@@ -68,6 +68,7 @@ services:
     - qdrant:/qdrant/storage
     environment:
       QDRANT__SERVICE__API_KEY: "${QDRANT_API_KEY}"
+    networks: [internal]
 
   volume-permission-helper:
       image: alpine:latest
@@ -108,6 +109,38 @@ services:
           aliases:
             - storage.localhost
 
+  search-engine:
+    image: opensearchproject/opensearch:latest
+    environment:
+      - discovery.type=single-node
+      - DISABLE_SECURITY_PLUGIN=true
+      - DISABLE_INSTALL_DEMO_CONFIG=true
+      - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
+      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASS}
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    ports:
+      - "9200:9200"
+    restart: unless-stopped
+    networks: [internal]
+
+  keydb:
+    image: eqalpha/keydb:latest
+    command: keydb-server /etc/keydb/keydb.conf --appendonly yes --requirepass "${KEYDB_PASSWORD:-change_me_keydb}"
+    volumes:
+      - keydb_data:/data
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    networks: [internal]
+
   backend:
     build:
       context: .
@@ -119,12 +152,41 @@ services:
       DB_USERNAME: app
       DB_DATABASE: app
       KRATOS_PUBLIC_URL: http://kratos:4433
+      KRATOS_ADMIN_URL: http://kratos:4434
+      PUBLIC_BASE_URL: http://localhost:3000
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM_ADDRESS: no-reply@folio.local
+      SMTP_FROM_NAME: Folio
+      APP_ENCRYPTION_KEY: "${APP_ENCRYPTION_KEY:-CHANGE-ME-encryption-key-change-in-production}"
       S3_ENDPOINT: http://storage.localhost:9000
       S3_ACCESS_KEY: "${RUSTFS_ACCESS_KEY:-rustfsadmin}"
       S3_SECRET_KEY: "${RUSTFS_SECRET_KEY:-rustfsadmin}"
       S3_BUCKET: files
       S3_REGION: us-east-1
+      OPENSEARCH_URL: http://search-engine:9200
+      OPENSEARCH_INDEX: files
+      OPENSEARCH_USERNAME: ""
+      OPENSEARCH_PASSWORD: ""
+      KEYDB_ADDRESS: keydb:6379
+      KEYDB_PASSWORD: "${KEYDB_PASSWORD:-change_me_keydb}"
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: "6334"
+      QDRANT_API_KEY: "${QDRANT_API_KEY}"
+      QDRANT_COLLECTION: files
+      QDRANT_EMBEDDING_DIMENSIONS: "768"
+      OLLAMA_HOST: http://host.docker.internal:11434
+      OLLAMA_EMBEDDING: embeddinggemma-2:latest
+      OLLAMA_EMBEDDING_DIMENSIONS: "768"
+      OLLAMA_TEXT_MODEL: gemma4:e4b
+      OLLAMA_MAX_CONCURRENT: "1"
+      OLLAMA_CHAT_MAX_CONCURRENT: "1"
+      OLLAMA_TIMEOUT_SECONDS: "180"
+      AI_SEARCH_MIN_SCORE: "0.55"
+      AI_SEARCH_SCORE_RATIO: "0.94"
       SERVER_CORS_ORIGIN: http://localhost:3000,http://storage.localhost:9000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
     - "8080:8080"
     depends_on:
@@ -133,6 +195,12 @@ services:
       kratos:
         condition: service_started
       rustfs:
+        condition: service_started
+      search-engine:
+        condition: service_started
+      keydb:
+        condition: service_started
+      qdrant:
         condition: service_started
     restart: unless-stopped
     # Uncomment if your backend has a /health route:
@@ -161,6 +229,8 @@ volumes:
   qdrant:
   rustfs_data:
   rustfs_logs:
+  opensearch_data:
+  keydb_data:
 
 networks:
   internal:

@@ -14,10 +14,12 @@ type RequestUserById struct {
 }
 
 type ResponseUser struct {
-	ID        int64     `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
-	Name      string    `json:"name,omitempty"`
-	Avatar    *string   `json:"avatar,omitempty"`
-	CreatedAt time.Time `swaggertype:"string" format:"date-time"`
+	ID          int64     `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
+	Name        string    `json:"name,omitempty"`
+	Avatar      *string   `json:"avatar,omitempty"`
+	SystemAdmin bool      `json:"system_admin"`
+	MFARequired bool      `json:"mfa_required,omitempty"`
+	CreatedAt   time.Time `swaggertype:"string" format:"date-time"`
 }
 
 type ResponseUserById struct {
@@ -60,6 +62,7 @@ func (us UserSettings) Validate() error {
 type UserSettingsAI struct {
 	IncludeSharedFiles bool `json:"include_shared_files"`
 	SaveSearchHistory  bool `json:"save_search_history"`
+	IndexFileContent   bool `json:"index_file_content"`
 }
 
 type UserSettingsNotifications struct {
@@ -75,6 +78,7 @@ var defaultSettings = UserSettings{
 	AI: UserSettingsAI{
 		IncludeSharedFiles: true,
 		SaveSearchHistory:  true,
+		IndexFileContent:   false,
 	},
 	Notifications: UserSettingsNotifications{
 		SharingActivity: true,

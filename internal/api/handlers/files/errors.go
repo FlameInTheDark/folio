@@ -29,7 +29,9 @@ const (
 	ErrSizeMismatch                  = "size mismatch"
 	ErrNameTaken                     = "name taken"
 	ErrUnableToGetNodeBlob           = "unable to get node blob"
-	ErrUnableToGetObjectPresignedURL   = "unable to get object presigned url"
+	ErrUnableToGetObjectPresignedURL = "unable to get object presigned url"
+	ErrAccessDenied                  = "access denied"
+	ErrUnableToIndexFile             = "unable to index file"
 )
 
 var errObjectNotFound = errors.New("object not found")

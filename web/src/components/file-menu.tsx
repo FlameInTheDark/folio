@@ -35,6 +35,7 @@ import {
 } from '@/components/ui/context-menu';
 import { cn } from '@/utils/cn';
 import { category, indexStatus, type Item } from '@/lib/files';
+import { fileApiError, indexFile } from '@/lib/file-api';
 import { useWorkspace } from '@/lib/workspace';
 
 type MenuParts = { Item: ElementType; Separator: ElementType };
@@ -47,6 +48,9 @@ export function FileActionItems({ item, parts }: { item: Item; parts: MenuParts 
   const { toggle, trash, restore, downloadItems, setModal, openItem, go, admin, update } = useWorkspace();
   const { Item, Separator } = parts;
   const id = item.id;
+  const status = indexStatus(item);
+  const owned = item.owner === 'me';
+  const canEdit = owned || item.shareRole === 'editor';
   if (item.trash) {
     return (
       <>
@@ -67,27 +71,35 @@ export function FileActionItems({ item, parts }: { item: Item; parts: MenuParts 
         {item.color ? <FolderOpen /> : <Eye />}
         {item.color ? 'Open folder' : 'Preview'}
       </Item>
-      {admin.ai && (item.color || indexStatus(item) === 'Indexed') && (
+      {admin.ai && (item.color || status === 'Indexed') && (
         <Item onSelect={() => go('ai', 'chat', { file: id })}>
           <MessageCircle />
           Ask AI
         </Item>
       )}
-      {admin.ai && indexStatus(item) === 'Not indexed' && category(item) !== 'Archive' && (
+      {admin.ai && canEdit && (status === 'Failed' || (status === 'Not indexed' && category(item) !== 'Archive')) && (
         <Item
           onSelect={() => {
-            update([id], { indexAt: Date.now() + 3500 });
-            toast.success('Indexing for AI Search');
+            void indexFile(id)
+              .then(() => {
+                update([id], { indexStatus: 'pending' });
+                toast.success('Indexing for AI Search');
+              })
+              .catch((error: unknown) => {
+                toast.error(fileApiError(error, 'Could not start AI indexing. Please try again.'));
+              });
           }}
         >
           <Sparkles />
-          Index for AI Search
+          {status === 'Failed' ? 'Retry AI indexing' : 'Index for AI Search'}
         </Item>
       )}
-      <Item onSelect={() => setModal({ kind: 'share', id })}>
-        <Share2 />
-        Share
-      </Item>
+      {owned && (
+        <Item onSelect={() => setModal({ kind: 'share', id })}>
+          <Share2 />
+          Share
+        </Item>
+      )}
       <Item onSelect={() => downloadItems([item])}>
         <Download />
         Download
@@ -103,25 +115,33 @@ export function FileActionItems({ item, parts }: { item: Item; parts: MenuParts 
           {item.pinned ? 'Unpin folder' : 'Pin to sidebar'}
         </Item>
       )}
-      <Item onSelect={() => setModal({ kind: 'rename', id })}>
-        <PenLine />
-        {item.color ? 'Edit folder' : 'Rename'}
-      </Item>
-      <Item onSelect={() => setModal({ kind: 'move', ids: [id] })}>
-        <FolderInput />
-        Move to...
-      </Item>
+      {owned && (
+        <>
+          <Item onSelect={() => setModal({ kind: 'rename', id })}>
+            <PenLine />
+            {item.color ? 'Edit folder' : 'Rename'}
+          </Item>
+          <Item onSelect={() => setModal({ kind: 'move', ids: [id] })}>
+            <FolderInput />
+            Move to...
+          </Item>
+        </>
+      )}
       {item.color && (
         <Item onSelect={() => setModal({ kind: 'preview', id })}>
           <Info />
           Folder details
         </Item>
       )}
-      <Separator />
-      <Item variant="destructive" onSelect={() => trash([id])}>
-        <Trash2 />
-        Move to Trash
-      </Item>
+      {owned && (
+        <>
+          <Separator />
+          <Item variant="destructive" onSelect={() => trash([id])}>
+            <Trash2 />
+            Move to Trash
+          </Item>
+        </>
+      )}
     </>
   );
 }

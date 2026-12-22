@@ -11,10 +11,12 @@ import { Register } from '@/pages/register';
 import { VerifyEmail } from '@/pages/verification';
 import { UserSettings } from '@/pages/settings';
 import { AdminPanel } from '@/pages/admin';
+import { SharedLinkPage } from '@/pages/share-link';
 import { WorkspaceProvider, useWorkspace } from '@/lib/workspace';
 
 function Screen() {
-  const { page } = useWorkspace();
+  const { page, mfaRequired } = useWorkspace();
+  if (mfaRequired) return <UserSettings />;
   switch (page) {
     case 'ai':
       return <AIPage />;
@@ -31,7 +33,9 @@ function Workspace() {
   const { dark, publicView, authStatus, page } = useWorkspace();
   return (
     <>
-      {authStatus === 'loading' ? (
+      {page === 'share' ? (
+        <SharedLinkPage />
+      ) : authStatus === 'loading' ? (
         <main className="grid min-h-dvh place-items-center bg-background" aria-busy="true">
           <div className="flex flex-col items-center gap-4 text-muted-foreground">
             <Logo />

@@ -18,6 +18,8 @@ export interface ResponseUser {
     'avatar'?: string;
     'createdAt'?: string;
     'id'?: string;
+    'mfa_required'?: boolean;
     'name'?: string;
+    'system_admin'?: boolean;
 }
 

@@ -11,6 +11,38 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addFavoriteFolder = `-- name: AddFavoriteFolder :exec
+INSERT INTO favorite_folders (user_id, node_id)
+  VALUES ($1::bigint, $2::bigint)
+  ON CONFLICT (user_id, node_id) DO NOTHING
+`
+
+type AddFavoriteFolderParams struct {
+	UserID int64
+	NodeID int64
+}
+
+func (q *Queries) AddFavoriteFolder(ctx context.Context, arg AddFavoriteFolderParams) error {
+	_, err := q.db.Exec(ctx, addFavoriteFolder, arg.UserID, arg.NodeID)
+	return err
+}
+
+const addStarredNode = `-- name: AddStarredNode :exec
+INSERT INTO starred_nodes (user_id, node_id)
+  VALUES ($1::bigint, $2::bigint)
+  ON CONFLICT (user_id, node_id) DO NOTHING
+`
+
+type AddStarredNodeParams struct {
+	UserID int64
+	NodeID int64
+}
+
+func (q *Queries) AddStarredNode(ctx context.Context, arg AddStarredNodeParams) error {
+	_, err := q.db.Exec(ctx, addStarredNode, arg.UserID, arg.NodeID)
+	return err
+}
+
 const canReadNode = `-- name: CanReadNode :one
 SELECT EXISTS (
   SELECT 1 FROM nodes n
@@ -204,6 +236,83 @@ func (q *Queries) CreateRootNode(ctx context.Context, arg CreateRootNodeParams) 
 	return i, err
 }
 
+const createShareLink = `-- name: CreateShareLink :one
+INSERT INTO share_links (id, node_id, token_hash, role, mode, expires_at, created_by)
+VALUES ($1::bigint, $2::bigint, $3::text, $4::share_role,
+        $5::text, $6::timestamptz, $7::bigint)
+RETURNING id, node_id, token_hash, role, expires_at, mode, created_by, created_at
+`
+
+type CreateShareLinkParams struct {
+	ID        int64
+	NodeID    int64
+	TokenHash string
+	Role      ShareRole
+	Mode      string
+	ExpiresAt pgtype.Timestamptz
+	CreatedBy int64
+}
+
+func (q *Queries) CreateShareLink(ctx context.Context, arg CreateShareLinkParams) (ShareLink, error) {
+	row := q.db.QueryRow(ctx, createShareLink,
+		arg.ID,
+		arg.NodeID,
+		arg.TokenHash,
+		arg.Role,
+		arg.Mode,
+		arg.ExpiresAt,
+		arg.CreatedBy,
+	)
+	var i ShareLink
+	err := row.Scan(
+		&i.ID,
+		&i.NodeID,
+		&i.TokenHash,
+		&i.Role,
+		&i.ExpiresAt,
+		&i.Mode,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const decrementStorageUsage = `-- name: DecrementStorageUsage :exec
+UPDATE storage_usage
+  SET used_bytes = GREATEST(0, used_bytes - $1::bigint)
+  WHERE owner_id = $2::bigint
+`
+
+type DecrementStorageUsageParams struct {
+	Amount  int64
+	OwnerID int64
+}
+
+func (q *Queries) DecrementStorageUsage(ctx context.Context, arg DecrementStorageUsageParams) error {
+	_, err := q.db.Exec(ctx, decrementStorageUsage, arg.Amount, arg.OwnerID)
+	return err
+}
+
+const deleteNodeShare = `-- name: DeleteNodeShare :execrows
+DELETE FROM permissions
+WHERE node_id = $1::bigint
+  AND principal_type = 'user'
+  AND principal_id = $2::bigint
+`
+
+type DeleteNodeShareParams struct {
+	NodeID      int64
+	PrincipalID int64
+}
+
+func (q *Queries) DeleteNodeShare(ctx context.Context, arg DeleteNodeShareParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteNodeShare, arg.NodeID, arg.PrincipalID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteNodesByIDs = `-- name: DeleteNodesByIDs :exec
 DELETE FROM nodes
   WHERE id = ANY($1::bigint[]) AND deleted_at IS NOT NULL
@@ -211,6 +320,75 @@ DELETE FROM nodes
 
 func (q *Queries) DeleteNodesByIDs(ctx context.Context, ids []int64) error {
 	_, err := q.db.Exec(ctx, deleteNodesByIDs, ids)
+	return err
+}
+
+const deletePurgeBlobs = `-- name: DeletePurgeBlobs :exec
+DELETE FROM blobs
+  WHERE id = ANY($1::bigint[])
+`
+
+func (q *Queries) DeletePurgeBlobs(ctx context.Context, ids []int64) error {
+	_, err := q.db.Exec(ctx, deletePurgeBlobs, ids)
+	return err
+}
+
+const deleteShareLink = `-- name: DeleteShareLink :execrows
+DELETE FROM share_links
+WHERE id = $1::bigint
+  AND node_id = $2::bigint
+`
+
+type DeleteShareLinkParams struct {
+	ID     int64
+	NodeID int64
+}
+
+func (q *Queries) DeleteShareLink(ctx context.Context, arg DeleteShareLinkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteShareLink, arg.ID, arg.NodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSubtreeFileVersions = `-- name: DeleteSubtreeFileVersions :exec
+DELETE FROM file_versions
+  WHERE node_id IN (
+  SELECT id FROM nodes
+  WHERE path <@ $1::ltree AND kind = 'file'
+  )
+`
+
+func (q *Queries) DeleteSubtreeFileVersions(ctx context.Context, path string) error {
+	_, err := q.db.Exec(ctx, deleteSubtreeFileVersions, path)
+	return err
+}
+
+const deleteSubtreeNodes = `-- name: DeleteSubtreeNodes :exec
+DELETE FROM nodes
+  WHERE path <@ $1::ltree AND kind <> 'root'
+`
+
+func (q *Queries) DeleteSubtreeNodes(ctx context.Context, path string) error {
+	_, err := q.db.Exec(ctx, deleteSubtreeNodes, path)
+	return err
+}
+
+const deleteUploadSessionsForSubtree = `-- name: DeleteUploadSessionsForSubtree :exec
+DELETE FROM upload_sessions
+  WHERE node_id IN (
+  SELECT id FROM nodes
+  WHERE path <@ $1::ltree
+  )
+  OR parent_id IN (
+  SELECT id FROM nodes
+  WHERE path <@ $1::ltree
+  )
+`
+
+func (q *Queries) DeleteUploadSessionsForSubtree(ctx context.Context, path string) error {
+	_, err := q.db.Exec(ctx, deleteUploadSessionsForSubtree, path)
 	return err
 }
 
@@ -310,6 +488,32 @@ func (q *Queries) FindShareRoot(ctx context.Context, arg FindShareRootParams) (i
 	return id, err
 }
 
+const findShareUserByEmail = `-- name: FindShareUserByEmail :one
+SELECT id, name, email, disabled_at
+FROM users
+WHERE lower(email) = lower($1::text)
+LIMIT 1
+`
+
+type FindShareUserByEmailRow struct {
+	ID         int64
+	Name       string
+	Email      string
+	DisabledAt pgtype.Timestamptz
+}
+
+func (q *Queries) FindShareUserByEmail(ctx context.Context, email string) (FindShareUserByEmailRow, error) {
+	row := q.db.QueryRow(ctx, findShareUserByEmail, email)
+	var i FindShareUserByEmailRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.DisabledAt,
+	)
+	return i, err
+}
+
 const getChildByName = `-- name: GetChildByName :one
 SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after FROM nodes
   WHERE parent_id = $1::bigint
@@ -343,6 +547,29 @@ func (q *Queries) GetChildByName(ctx context.Context, arg GetChildByNameParams) 
 		&i.PurgeAfter,
 	)
 	return i, err
+}
+
+const getEffectiveShareRole = `-- name: GetEffectiveShareRole :one
+SELECT CASE WHEN bool_or(p.role = 'editor') THEN 'editor' ELSE 'viewer' END::text AS role
+FROM nodes target
+JOIN nodes a ON a.path @> target.path
+JOIN permissions p ON p.node_id = a.id
+WHERE target.id = $1::bigint
+  AND p.principal_type = 'user'
+  AND p.principal_id = $2::bigint
+HAVING count(*) > 0
+`
+
+type GetEffectiveShareRoleParams struct {
+	NodeID int64
+	UserID int64
+}
+
+func (q *Queries) GetEffectiveShareRole(ctx context.Context, arg GetEffectiveShareRoleParams) (string, error) {
+	row := q.db.QueryRow(ctx, getEffectiveShareRole, arg.NodeID, arg.UserID)
+	var role string
+	err := row.Scan(&role)
+	return role, err
 }
 
 const getNode = `-- name: GetNode :one
@@ -397,6 +624,38 @@ func (q *Queries) GetNodeForUpdate(ctx context.Context, id int64) (Node, error) 
 		&i.PurgeAfter,
 	)
 	return i, err
+}
+
+const getNodeIndexStatusesByIDs = `-- name: GetNodeIndexStatusesByIDs :many
+SELECT n.id, COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+  FROM nodes n
+  LEFT JOIN file_versions v ON v.id = n.current_version_id
+  WHERE n.id = ANY($1::bigint[])
+`
+
+type GetNodeIndexStatusesByIDsRow struct {
+	ID          int64
+	IndexStatus string
+}
+
+func (q *Queries) GetNodeIndexStatusesByIDs(ctx context.Context, ids []int64) ([]GetNodeIndexStatusesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, getNodeIndexStatusesByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetNodeIndexStatusesByIDsRow{}
+	for rows.Next() {
+		var i GetNodeIndexStatusesByIDsRow
+		if err := rows.Scan(&i.ID, &i.IndexStatus); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getNodesByIDs = `-- name: GetNodesByIDs :many
@@ -454,6 +713,135 @@ func (q *Queries) GetNodesByIDs(ctx context.Context, ids []int64) ([]GetNodesByI
 	return items, nil
 }
 
+const getOwnedActiveFilesByIDs = `-- name: GetOwnedActiveFilesByIDs :many
+SELECT n.id, n.owner_id, n.parent_id, n.name, n.path, n.size_bytes, n.mime_type,
+  n.modified_at, n.current_version_id,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+  FROM nodes n
+  LEFT JOIN file_versions v ON v.id = n.current_version_id
+  WHERE n.id = ANY($1::bigint[])
+  AND n.owner_id = $2::bigint
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+`
+
+type GetOwnedActiveFilesByIDsParams struct {
+	Ids     []int64
+	OwnerID int64
+}
+
+type GetOwnedActiveFilesByIDsRow struct {
+	ID               int64
+	OwnerID          int64
+	ParentID         *int64
+	Name             string
+	Path             string
+	SizeBytes        *int64
+	MimeType         *string
+	ModifiedAt       pgtype.Timestamptz
+	CurrentVersionID *int64
+	IndexStatus      string
+}
+
+func (q *Queries) GetOwnedActiveFilesByIDs(ctx context.Context, arg GetOwnedActiveFilesByIDsParams) ([]GetOwnedActiveFilesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, getOwnedActiveFilesByIDs, arg.Ids, arg.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetOwnedActiveFilesByIDsRow{}
+	for rows.Next() {
+		var i GetOwnedActiveFilesByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.ParentID,
+			&i.Name,
+			&i.Path,
+			&i.SizeBytes,
+			&i.MimeType,
+			&i.ModifiedAt,
+			&i.CurrentVersionID,
+			&i.IndexStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getReadableNodesByIDs = `-- name: GetReadableNodesByIDs :many
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+  FROM nodes n
+  LEFT JOIN file_versions v ON v.id = n.current_version_id
+  WHERE n.id = ANY($1::bigint[])
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = $2::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+      AND p.principal_type = 'user'
+      AND p.principal_id = $2::bigint
+    )
+  )
+`
+
+type GetReadableNodesByIDsParams struct {
+	Ids    []int64
+	UserID int64
+}
+
+type GetReadableNodesByIDsRow struct {
+	ID          int64
+	Kind        NodeKind
+	Name        string
+	SizeBytes   *int64
+	MimeType    *string
+	ModifiedAt  pgtype.Timestamptz
+	HasAcl      bool
+	Icon        *string
+	Color       *string
+	IndexStatus string
+}
+
+func (q *Queries) GetReadableNodesByIDs(ctx context.Context, arg GetReadableNodesByIDsParams) ([]GetReadableNodesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, getReadableNodesByIDs, arg.Ids, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetReadableNodesByIDsRow{}
+	for rows.Next() {
+		var i GetReadableNodesByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Name,
+			&i.SizeBytes,
+			&i.MimeType,
+			&i.ModifiedAt,
+			&i.HasAcl,
+			&i.Icon,
+			&i.Color,
+			&i.IndexStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getRootNode = `-- name: GetRootNode :one
 SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after FROM nodes WHERE owner_id = $1::bigint AND kind = 'root'
 `
@@ -479,6 +867,81 @@ func (q *Queries) GetRootNode(ctx context.Context, ownerID int64) (Node, error) 
 		&i.PurgeAfter,
 	)
 	return i, err
+}
+
+const getShareLinkByTokenHash = `-- name: GetShareLinkByTokenHash :one
+SELECT id, node_id, token_hash, role, expires_at, mode, created_by, created_at
+FROM share_links
+WHERE token_hash = $1::text
+LIMIT 1
+`
+
+func (q *Queries) GetShareLinkByTokenHash(ctx context.Context, tokenHash string) (ShareLink, error) {
+	row := q.db.QueryRow(ctx, getShareLinkByTokenHash, tokenHash)
+	var i ShareLink
+	err := row.Scan(
+		&i.ID,
+		&i.NodeID,
+		&i.TokenHash,
+		&i.Role,
+		&i.ExpiresAt,
+		&i.Mode,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getUserProfileByID = `-- name: GetUserProfileByID :one
+SELECT id, name, email, system_admin, disabled_at
+FROM users
+WHERE id = $1::bigint
+LIMIT 1
+`
+
+type GetUserProfileByIDRow struct {
+	ID          int64
+	Name        string
+	Email       string
+	SystemAdmin bool
+	DisabledAt  pgtype.Timestamptz
+}
+
+func (q *Queries) GetUserProfileByID(ctx context.Context, id int64) (GetUserProfileByIDRow, error) {
+	row := q.db.QueryRow(ctx, getUserProfileByID, id)
+	var i GetUserProfileByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.SystemAdmin,
+		&i.DisabledAt,
+	)
+	return i, err
+}
+
+const isNodeInSubtree = `-- name: IsNodeInSubtree :one
+SELECT EXISTS (
+    SELECT 1
+    FROM nodes child
+    JOIN nodes root ON root.id = $1::bigint
+    WHERE child.id = $2::bigint
+      AND child.deleted_at IS NULL
+      AND root.deleted_at IS NULL
+      AND child.path <@ root.path
+) AS allowed
+`
+
+type IsNodeInSubtreeParams struct {
+	RootID int64
+	NodeID int64
+}
+
+func (q *Queries) IsNodeInSubtree(ctx context.Context, arg IsNodeInSubtreeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isNodeInSubtree, arg.RootID, arg.NodeID)
+	var allowed bool
+	err := row.Scan(&allowed)
+	return allowed, err
 }
 
 const listAncestors = `-- name: ListAncestors :many
@@ -522,13 +985,15 @@ func (q *Queries) ListAncestors(ctx context.Context, id int64) ([]ListAncestorsR
 }
 
 const listChildFiles = `-- name: ListChildFiles :many
-SELECT id, name, size_bytes, mime_type, modified_at, has_acl
-  FROM nodes
-  WHERE parent_id = $1::bigint
-  AND kind = 'file'
-  AND deleted_at IS NULL
-  AND (name, id) > ($2::text, $3::bigint)
-  ORDER BY name, id
+SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl,
+  v.index_status::text AS index_status
+  FROM nodes n
+  JOIN file_versions v ON v.id = n.current_version_id
+  WHERE n.parent_id = $1::bigint
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+  AND (n.name, n.id) > ($2::text, $3::bigint)
+  ORDER BY n.name, n.id
   LIMIT $4::int
 `
 
@@ -540,12 +1005,13 @@ type ListChildFilesParams struct {
 }
 
 type ListChildFilesRow struct {
-	ID         int64
-	Name       string
-	SizeBytes  *int64
-	MimeType   *string
-	ModifiedAt pgtype.Timestamptz
-	HasAcl     bool
+	ID          int64
+	Name        string
+	SizeBytes   *int64
+	MimeType    *string
+	ModifiedAt  pgtype.Timestamptz
+	HasAcl      bool
+	IndexStatus string
 }
 
 func (q *Queries) ListChildFiles(ctx context.Context, arg ListChildFilesParams) ([]ListChildFilesRow, error) {
@@ -569,6 +1035,7 @@ func (q *Queries) ListChildFiles(ctx context.Context, arg ListChildFilesParams) 
 			&i.MimeType,
 			&i.ModifiedAt,
 			&i.HasAcl,
+			&i.IndexStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -755,6 +1222,65 @@ func (q *Queries) ListChildrenByModified(ctx context.Context, arg ListChildrenBy
 	return items, nil
 }
 
+const listChildrenForTool = `-- name: ListChildrenForTool :many
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at,
+  n.icon, n.color,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+FROM nodes n
+LEFT JOIN file_versions v ON v.id = n.current_version_id
+WHERE n.parent_id = $1::bigint
+  AND n.deleted_at IS NULL
+ORDER BY n.kind, n.name, n.id
+LIMIT $2::int
+`
+
+type ListChildrenForToolParams struct {
+	ParentID int64
+	PageSize int32
+}
+
+type ListChildrenForToolRow struct {
+	ID          int64
+	Kind        NodeKind
+	Name        string
+	SizeBytes   *int64
+	MimeType    *string
+	ModifiedAt  pgtype.Timestamptz
+	Icon        *string
+	Color       *string
+	IndexStatus string
+}
+
+func (q *Queries) ListChildrenForTool(ctx context.Context, arg ListChildrenForToolParams) ([]ListChildrenForToolRow, error) {
+	rows, err := q.db.Query(ctx, listChildrenForTool, arg.ParentID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChildrenForToolRow{}
+	for rows.Next() {
+		var i ListChildrenForToolRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Name,
+			&i.SizeBytes,
+			&i.MimeType,
+			&i.ModifiedAt,
+			&i.Icon,
+			&i.Color,
+			&i.IndexStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExpiredNodeIDs = `-- name: ListExpiredNodeIDs :many
 SELECT n.id
   FROM nodes n
@@ -782,6 +1308,62 @@ func (q *Queries) ListExpiredNodeIDs(ctx context.Context, batch int32) ([]int64,
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFavoriteFolders = `-- name: ListFavoriteFolders :many
+SELECT n.id, n.name, n.has_acl, n.icon, n.color, n.modified_at
+  FROM favorite_folders f
+  JOIN nodes n ON n.id = f.node_id
+  WHERE f.user_id = $1::bigint
+  AND n.kind = 'folder'
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = $1::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+      AND p.principal_type = 'user'
+      AND p.principal_id = $1::bigint
+    )
+  )
+  ORDER BY f.created_at ASC
+`
+
+type ListFavoriteFoldersRow struct {
+	ID         int64
+	Name       string
+	HasAcl     bool
+	Icon       *string
+	Color      *string
+	ModifiedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ListFavoriteFolders(ctx context.Context, userID int64) ([]ListFavoriteFoldersRow, error) {
+	rows, err := q.db.Query(ctx, listFavoriteFolders, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFavoriteFoldersRow{}
+	for rows.Next() {
+		var i ListFavoriteFoldersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.HasAcl,
+			&i.Icon,
+			&i.Color,
+			&i.ModifiedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -865,10 +1447,191 @@ func (q *Queries) ListNodeNames(ctx context.Context, ids []int64) ([]ListNodeNam
 	return items, nil
 }
 
+const listNodeShares = `-- name: ListNodeShares :many
+SELECT p.id, p.principal_id, p.role::text AS role, u.name, u.email
+FROM permissions p
+JOIN users u ON u.id = p.principal_id
+WHERE p.node_id = $1::bigint
+  AND p.principal_type = 'user'
+ORDER BY u.name, u.email, u.id
+`
+
+type ListNodeSharesRow struct {
+	ID          int64
+	PrincipalID int64
+	Role        string
+	Name        string
+	Email       string
+}
+
+func (q *Queries) ListNodeShares(ctx context.Context, nodeID int64) ([]ListNodeSharesRow, error) {
+	rows, err := q.db.Query(ctx, listNodeShares, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNodeSharesRow{}
+	for rows.Next() {
+		var i ListNodeSharesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PrincipalID,
+			&i.Role,
+			&i.Name,
+			&i.Email,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentFiles = `-- name: ListRecentFiles :many
+SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl,
+  v.index_status::text AS index_status, r.opened_at
+  FROM recent_files r
+  JOIN nodes n ON n.id = r.node_id
+  JOIN file_versions v ON v.id = n.current_version_id
+  WHERE r.user_id = $1::bigint
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = $1::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+      AND p.principal_type = 'user'
+      AND p.principal_id = $1::bigint
+    )
+  )
+  ORDER BY r.opened_at DESC
+  LIMIT $2::int
+`
+
+type ListRecentFilesParams struct {
+	UserID   int64
+	PageSize int32
+}
+
+type ListRecentFilesRow struct {
+	ID          int64
+	Name        string
+	SizeBytes   *int64
+	MimeType    *string
+	ModifiedAt  pgtype.Timestamptz
+	HasAcl      bool
+	IndexStatus string
+	OpenedAt    pgtype.Timestamptz
+}
+
+func (q *Queries) ListRecentFiles(ctx context.Context, arg ListRecentFilesParams) ([]ListRecentFilesRow, error) {
+	rows, err := q.db.Query(ctx, listRecentFiles, arg.UserID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentFilesRow{}
+	for rows.Next() {
+		var i ListRecentFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.SizeBytes,
+			&i.MimeType,
+			&i.ModifiedAt,
+			&i.HasAcl,
+			&i.IndexStatus,
+			&i.OpenedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentFilesForTool = `-- name: ListRecentFilesForTool :many
+SELECT n.id, n.path, n.name, n.size_bytes, n.mime_type, n.modified_at,
+  v.index_status::text AS index_status, r.opened_at
+FROM recent_files r
+JOIN nodes n ON n.id = r.node_id
+JOIN file_versions v ON v.id = n.current_version_id
+WHERE r.user_id = $1::bigint
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = $1::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+        AND p.principal_type = 'user'
+        AND p.principal_id = $1::bigint
+    )
+  )
+ORDER BY r.opened_at DESC
+LIMIT $2::int
+`
+
+type ListRecentFilesForToolParams struct {
+	UserID   int64
+	PageSize int32
+}
+
+type ListRecentFilesForToolRow struct {
+	ID          int64
+	Path        string
+	Name        string
+	SizeBytes   *int64
+	MimeType    *string
+	ModifiedAt  pgtype.Timestamptz
+	IndexStatus string
+	OpenedAt    pgtype.Timestamptz
+}
+
+func (q *Queries) ListRecentFilesForTool(ctx context.Context, arg ListRecentFilesForToolParams) ([]ListRecentFilesForToolRow, error) {
+	rows, err := q.db.Query(ctx, listRecentFilesForTool, arg.UserID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentFilesForToolRow{}
+	for rows.Next() {
+		var i ListRecentFilesForToolRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Path,
+			&i.Name,
+			&i.SizeBytes,
+			&i.MimeType,
+			&i.ModifiedAt,
+			&i.IndexStatus,
+			&i.OpenedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRootFiles = `-- name: ListRootFiles :many
-SELECT c.id, c.name, c.size_bytes, c.mime_type, c.modified_at, c.has_acl
+SELECT c.id, c.name, c.size_bytes, c.mime_type, c.modified_at, c.has_acl,
+  v.index_status::text AS index_status
   FROM nodes r
   JOIN nodes c ON c.parent_id = r.id
+  JOIN file_versions v ON v.id = c.current_version_id
   WHERE r.owner_id = $1::bigint
   AND r.kind = 'root'
   AND c.kind = 'file'
@@ -886,12 +1649,13 @@ type ListRootFilesParams struct {
 }
 
 type ListRootFilesRow struct {
-	ID         int64
-	Name       string
-	SizeBytes  *int64
-	MimeType   *string
-	ModifiedAt pgtype.Timestamptz
-	HasAcl     bool
+	ID          int64
+	Name        string
+	SizeBytes   *int64
+	MimeType    *string
+	ModifiedAt  pgtype.Timestamptz
+	HasAcl      bool
+	IndexStatus string
 }
 
 func (q *Queries) ListRootFiles(ctx context.Context, arg ListRootFilesParams) ([]ListRootFilesRow, error) {
@@ -915,6 +1679,7 @@ func (q *Queries) ListRootFiles(ctx context.Context, arg ListRootFilesParams) ([
 			&i.MimeType,
 			&i.ModifiedAt,
 			&i.HasAcl,
+			&i.IndexStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -973,10 +1738,51 @@ func (q *Queries) ListRootFolders(ctx context.Context, ownerID int64) ([]ListRoo
 	return items, nil
 }
 
+const listShareLinksForNode = `-- name: ListShareLinksForNode :many
+SELECT id, node_id, token_hash, role, expires_at, mode, created_by, created_at
+FROM share_links
+WHERE node_id = $1::bigint
+ORDER BY created_at DESC, id DESC
+`
+
+func (q *Queries) ListShareLinksForNode(ctx context.Context, nodeID int64) ([]ShareLink, error) {
+	rows, err := q.db.Query(ctx, listShareLinksForNode, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ShareLink{}
+	for rows.Next() {
+		var i ShareLink
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeID,
+			&i.TokenHash,
+			&i.Role,
+			&i.ExpiresAt,
+			&i.Mode,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSharedWithUser = `-- name: ListSharedWithUser :many
-SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, p.role
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status,
+  n.parent_id, n.owner_id, u.name AS owner_name, u.email AS owner_email,
+  p.role::text AS role
   FROM permissions p
   JOIN nodes n ON n.id = p.node_id
+  JOIN users u ON u.id = n.owner_id
+  LEFT JOIN file_versions v ON v.id = n.current_version_id
   WHERE p.principal_type = 'user'
   AND p.principal_id = $1::bigint
   AND n.deleted_at IS NULL
@@ -984,13 +1790,21 @@ SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, p.role
 `
 
 type ListSharedWithUserRow struct {
-	ID         int64
-	Kind       NodeKind
-	Name       string
-	SizeBytes  *int64
-	MimeType   *string
-	ModifiedAt pgtype.Timestamptz
-	Role       ShareRole
+	ID          int64
+	Kind        NodeKind
+	Name        string
+	SizeBytes   *int64
+	MimeType    *string
+	ModifiedAt  pgtype.Timestamptz
+	HasAcl      bool
+	Icon        *string
+	Color       *string
+	IndexStatus string
+	ParentID    *int64
+	OwnerID     int64
+	OwnerName   string
+	OwnerEmail  string
+	Role        string
 }
 
 func (q *Queries) ListSharedWithUser(ctx context.Context, userID int64) ([]ListSharedWithUserRow, error) {
@@ -1009,11 +1823,185 @@ func (q *Queries) ListSharedWithUser(ctx context.Context, userID int64) ([]ListS
 			&i.SizeBytes,
 			&i.MimeType,
 			&i.ModifiedAt,
+			&i.HasAcl,
+			&i.Icon,
+			&i.Color,
+			&i.IndexStatus,
+			&i.ParentID,
+			&i.OwnerID,
+			&i.OwnerName,
+			&i.OwnerEmail,
 			&i.Role,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStarredNodes = `-- name: ListStarredNodes :many
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+  FROM starred_nodes s
+  JOIN nodes n ON n.id = s.node_id
+  LEFT JOIN file_versions v ON v.id = n.current_version_id
+  WHERE s.user_id = $1::bigint
+  AND n.kind IN ('file', 'folder')
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = $1::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+      AND p.principal_type = 'user'
+      AND p.principal_id = $1::bigint
+    )
+  )
+  ORDER BY s.created_at DESC
+`
+
+type ListStarredNodesRow struct {
+	ID          int64
+	Kind        NodeKind
+	Name        string
+	SizeBytes   *int64
+	MimeType    *string
+	ModifiedAt  pgtype.Timestamptz
+	HasAcl      bool
+	Icon        *string
+	Color       *string
+	IndexStatus string
+}
+
+func (q *Queries) ListStarredNodes(ctx context.Context, userID int64) ([]ListStarredNodesRow, error) {
+	rows, err := q.db.Query(ctx, listStarredNodes, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStarredNodesRow{}
+	for rows.Next() {
+		var i ListStarredNodesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Name,
+			&i.SizeBytes,
+			&i.MimeType,
+			&i.ModifiedAt,
+			&i.HasAcl,
+			&i.Icon,
+			&i.Color,
+			&i.IndexStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStarredNodesForTool = `-- name: ListStarredNodesForTool :many
+SELECT n.id, n.kind, n.name, n.path, n.size_bytes, n.mime_type, n.modified_at,
+  n.icon, n.color,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+FROM starred_nodes s
+JOIN nodes n ON n.id = s.node_id
+LEFT JOIN file_versions v ON v.id = n.current_version_id
+WHERE s.user_id = $1::bigint
+  AND n.kind IN ('file', 'folder')
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = $1::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+        AND p.principal_type = 'user'
+        AND p.principal_id = $1::bigint
+    )
+  )
+ORDER BY s.created_at DESC
+LIMIT $2::int
+`
+
+type ListStarredNodesForToolParams struct {
+	UserID   int64
+	PageSize int32
+}
+
+type ListStarredNodesForToolRow struct {
+	ID          int64
+	Kind        NodeKind
+	Name        string
+	Path        string
+	SizeBytes   *int64
+	MimeType    *string
+	ModifiedAt  pgtype.Timestamptz
+	Icon        *string
+	Color       *string
+	IndexStatus string
+}
+
+func (q *Queries) ListStarredNodesForTool(ctx context.Context, arg ListStarredNodesForToolParams) ([]ListStarredNodesForToolRow, error) {
+	rows, err := q.db.Query(ctx, listStarredNodesForTool, arg.UserID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStarredNodesForToolRow{}
+	for rows.Next() {
+		var i ListStarredNodesForToolRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Name,
+			&i.Path,
+			&i.SizeBytes,
+			&i.MimeType,
+			&i.ModifiedAt,
+			&i.Icon,
+			&i.Color,
+			&i.IndexStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSubtreeFileIDs = `-- name: ListSubtreeFileIDs :many
+SELECT id FROM nodes
+  WHERE path <@ $1::ltree
+  AND kind = 'file'
+  AND deleted_at IS NULL
+`
+
+func (q *Queries) ListSubtreeFileIDs(ctx context.Context, path string) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listSubtreeFileIDs, path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1072,8 +2060,56 @@ func (q *Queries) ListSubtreeFiles(ctx context.Context, arg ListSubtreeFilesPara
 	return items, nil
 }
 
+const listSubtreePurgeBlobs = `-- name: ListSubtreePurgeBlobs :many
+SELECT DISTINCT b.id, b.owner_id, b.s3_key, b.size_bytes
+  FROM nodes n
+  JOIN file_versions v ON v.node_id = n.id
+  JOIN blobs b ON b.id = v.blob_id
+  WHERE n.path <@ $1::ltree
+  AND NOT EXISTS (
+  SELECT 1
+  FROM file_versions v2
+  JOIN nodes n2 ON n2.id = v2.node_id
+  WHERE v2.blob_id = b.id
+  AND NOT (n2.path <@ $1::ltree)
+  )
+`
+
+type ListSubtreePurgeBlobsRow struct {
+	ID        int64
+	OwnerID   int64
+	S3Key     string
+	SizeBytes int64
+}
+
+func (q *Queries) ListSubtreePurgeBlobs(ctx context.Context, path string) ([]ListSubtreePurgeBlobsRow, error) {
+	rows, err := q.db.Query(ctx, listSubtreePurgeBlobs, path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSubtreePurgeBlobsRow{}
+	for rows.Next() {
+		var i ListSubtreePurgeBlobsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.S3Key,
+			&i.SizeBytes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTrash = `-- name: ListTrash :many
-SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.deleted_at, n.purge_after
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+  n.deleted_at, n.purge_after
   FROM nodes n
   JOIN nodes p ON p.id = n.parent_id
   WHERE n.owner_id = $1::bigint
@@ -1097,6 +2133,10 @@ type ListTrashRow struct {
 	Name       string
 	SizeBytes  *int64
 	MimeType   *string
+	ModifiedAt pgtype.Timestamptz
+	HasAcl     bool
+	Icon       *string
+	Color      *string
 	DeletedAt  pgtype.Timestamptz
 	PurgeAfter pgtype.Timestamptz
 }
@@ -1121,6 +2161,10 @@ func (q *Queries) ListTrash(ctx context.Context, arg ListTrashParams) ([]ListTra
 			&i.Name,
 			&i.SizeBytes,
 			&i.MimeType,
+			&i.ModifiedAt,
+			&i.HasAcl,
+			&i.Icon,
+			&i.Color,
 			&i.DeletedAt,
 			&i.PurgeAfter,
 		); err != nil {
@@ -1132,6 +2176,21 @@ func (q *Queries) ListTrash(ctx context.Context, arg ListTrashParams) ([]ListTra
 		return nil, err
 	}
 	return items, nil
+}
+
+const markSubtreeFilesIndexPending = `-- name: MarkSubtreeFilesIndexPending :exec
+UPDATE file_versions v
+  SET index_status = 'pending'
+  FROM nodes n
+  WHERE v.id = n.current_version_id
+  AND n.path <@ $1::ltree
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+`
+
+func (q *Queries) MarkSubtreeFilesIndexPending(ctx context.Context, path string) error {
+	_, err := q.db.Exec(ctx, markSubtreeFilesIndexPending, path)
+	return err
 }
 
 const moveSubtree = `-- name: MoveSubtree :exec
@@ -1151,6 +2210,23 @@ func (q *Queries) MoveSubtree(ctx context.Context, arg MoveSubtreeParams) error 
 	return err
 }
 
+const recordRecentFile = `-- name: RecordRecentFile :exec
+INSERT INTO recent_files (user_id, node_id, opened_at)
+  VALUES ($1::bigint, $2::bigint, now())
+  ON CONFLICT (user_id, node_id) DO UPDATE
+  SET opened_at = now()
+`
+
+type RecordRecentFileParams struct {
+	UserID int64
+	NodeID int64
+}
+
+func (q *Queries) RecordRecentFile(ctx context.Context, arg RecordRecentFileParams) error {
+	_, err := q.db.Exec(ctx, recordRecentFile, arg.UserID, arg.NodeID)
+	return err
+}
+
 const refreshHasACL = `-- name: RefreshHasACL :exec
 UPDATE nodes
   SET has_acl = EXISTS (SELECT 1 FROM permissions WHERE node_id = $1::bigint)
@@ -1159,6 +2235,38 @@ UPDATE nodes
 
 func (q *Queries) RefreshHasACL(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, refreshHasACL, id)
+	return err
+}
+
+const removeFavoriteFolder = `-- name: RemoveFavoriteFolder :exec
+DELETE FROM favorite_folders
+  WHERE user_id = $1::bigint
+  AND node_id = $2::bigint
+`
+
+type RemoveFavoriteFolderParams struct {
+	UserID int64
+	NodeID int64
+}
+
+func (q *Queries) RemoveFavoriteFolder(ctx context.Context, arg RemoveFavoriteFolderParams) error {
+	_, err := q.db.Exec(ctx, removeFavoriteFolder, arg.UserID, arg.NodeID)
+	return err
+}
+
+const removeStarredNode = `-- name: RemoveStarredNode :exec
+DELETE FROM starred_nodes
+  WHERE user_id = $1::bigint
+  AND node_id = $2::bigint
+`
+
+type RemoveStarredNodeParams struct {
+	UserID int64
+	NodeID int64
+}
+
+func (q *Queries) RemoveStarredNode(ctx context.Context, arg RemoveStarredNodeParams) error {
+	_, err := q.db.Exec(ctx, removeStarredNode, arg.UserID, arg.NodeID)
 	return err
 }
 
@@ -1328,4 +2436,134 @@ func (q *Queries) SumFolderUsage(ctx context.Context, rootPath string) (SumFolde
 	var i SumFolderUsageRow
 	err := row.Scan(&i.TotalBytes, &i.FileCount)
 	return i, err
+}
+
+const trimRecentFiles = `-- name: TrimRecentFiles :exec
+DELETE FROM recent_files
+  WHERE user_id = $1::bigint
+  AND node_id NOT IN (
+    SELECT node_id FROM recent_files
+    WHERE user_id = $1::bigint
+    ORDER BY opened_at DESC
+    LIMIT $2::int
+  )
+`
+
+type TrimRecentFilesParams struct {
+	UserID int64
+	Keep   int32
+}
+
+func (q *Queries) TrimRecentFiles(ctx context.Context, arg TrimRecentFilesParams) error {
+	_, err := q.db.Exec(ctx, trimRecentFiles, arg.UserID, arg.Keep)
+	return err
+}
+
+const upsertNodeShare = `-- name: UpsertNodeShare :one
+INSERT INTO permissions (id, node_id, principal_type, principal_id, role)
+VALUES ($1::bigint, $2::bigint, 'user'::principal_type, $3::bigint, $4::share_role)
+ON CONFLICT (node_id, principal_type, principal_id)
+DO UPDATE SET role = EXCLUDED.role
+RETURNING id, node_id, principal_type, principal_id, role::text AS role
+`
+
+type UpsertNodeShareParams struct {
+	ID          int64
+	NodeID      int64
+	PrincipalID int64
+	Role        ShareRole
+}
+
+type UpsertNodeShareRow struct {
+	ID            int64
+	NodeID        int64
+	PrincipalType PrincipalType
+	PrincipalID   int64
+	Role          string
+}
+
+func (q *Queries) UpsertNodeShare(ctx context.Context, arg UpsertNodeShareParams) (UpsertNodeShareRow, error) {
+	row := q.db.QueryRow(ctx, upsertNodeShare,
+		arg.ID,
+		arg.NodeID,
+		arg.PrincipalID,
+		arg.Role,
+	)
+	var i UpsertNodeShareRow
+	err := row.Scan(
+		&i.ID,
+		&i.NodeID,
+		&i.PrincipalType,
+		&i.PrincipalID,
+		&i.Role,
+	)
+	return i, err
+}
+
+const upsertSubtreeFileIndexEvents = `-- name: UpsertSubtreeFileIndexEvents :many
+INSERT INTO outbox (id, event_type, aggregate_id, payload)
+SELECT -n.id, 'file_index', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id)
+  FROM nodes n
+  WHERE n.path <@ $1::ltree
+  AND n.kind = 'file'
+  ON CONFLICT (id) DO UPDATE
+  SET processed_at = NULL,
+  attempts = 0,
+  available_at = now(),
+  last_error = NULL
+  RETURNING id
+`
+
+func (q *Queries) UpsertSubtreeFileIndexEvents(ctx context.Context, path string) ([]int64, error) {
+	rows, err := q.db.Query(ctx, upsertSubtreeFileIndexEvents, path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const upsertSubtreeFileIngestEvents = `-- name: UpsertSubtreeFileIngestEvents :many
+INSERT INTO outbox (id, event_type, aggregate_id, payload)
+SELECT -(n.id * 2), 'file_ingest', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id)
+  FROM nodes n
+  WHERE n.path <@ $1::ltree
+  AND n.kind = 'file'
+  ON CONFLICT (id) DO UPDATE
+  SET processed_at = NULL,
+  attempts = 0,
+  available_at = now(),
+  last_error = NULL
+  RETURNING id
+`
+
+func (q *Queries) UpsertSubtreeFileIngestEvents(ctx context.Context, path string) ([]int64, error) {
+	rows, err := q.db.Query(ctx, upsertSubtreeFileIngestEvents, path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

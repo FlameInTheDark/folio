@@ -92,11 +92,12 @@ function DriveHeading() {
         name: crumb.name || 'Untitled',
       }))
     : ancestors(currentFolder, items).map((item) => ({ id: item.id, name: item.name }));
+  const sharedFolder = currentFolder.owner !== 'me';
   return (
     <div className="min-w-0">
       <div className="mb-2 flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[13px] text-muted-foreground">
-        <button onClick={() => go('files')} className="hover:text-foreground">
-          My files
+        <button onClick={() => (sharedFolder ? go('shared') : go('files'))} className="hover:text-foreground">
+          {sharedFolder ? 'Shared with me' : 'My files'}
         </button>
         <ChevronRight size={13} />
         {path.map((item) => (
@@ -143,6 +144,10 @@ export function Drive() {
   const children = active.filter((i) => i.parent === (currentFolder?.id ?? rootId ?? ''));
   const folders = children.filter((i) => i.color);
   const bin = items.filter((i) => i.trash);
+  const canWrite =
+    page === 'files' ||
+    page === 'folders' ||
+    Boolean(currentFolder && (currentFolder.owner === 'me' || currentFolder.shareRole === 'editor'));
 
   function filteredItems(): Item[] {
     switch (page) {
@@ -153,7 +158,7 @@ export function Drive() {
       case 'starred':
         return active.filter((i) => i.starred);
       case 'shared':
-        return active.filter((i) => i.owner !== 'me');
+        return active.filter((i) => i.sharedRoot);
       default:
         return children.filter((i) => !i.color);
     }
@@ -196,7 +201,7 @@ export function Drive() {
   return (
     <ActionContextMenu
       actions={[
-        ...(directory
+        ...(directory && canWrite
           ? [
               {
                 label: 'New folder',
@@ -240,7 +245,7 @@ export function Drive() {
       <div
         className="page min-h-full"
         onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes('Files')) return;
+          if (!canWrite || !event.dataTransfer.types.includes('Files')) return;
           event.preventDefault();
           if (directory) setDropping(true);
         }}
@@ -250,7 +255,7 @@ export function Drive() {
         onDrop={(event) => {
           event.preventDefault();
           setDropping(false);
-          if (directory && event.dataTransfer.files.length)
+          if (directory && canWrite && event.dataTransfer.files.length)
             setModal({ kind: 'upload', files: Array.from(event.dataTransfer.files) });
         }}
       >
@@ -262,7 +267,7 @@ export function Drive() {
         )}
         <div className={cn('page-heading', currentFolder && 'max-sm:flex-wrap')}>
           <DriveHeading />
-          {directory && (
+          {directory && canWrite && (
             <div className="flex shrink-0 gap-[11px] max-sm:gap-2">
               <Button variant="outline" aria-label="New folder" onClick={() => setModal({ kind: 'create' })}>
                 <FolderPlus className="size-[17px]" />

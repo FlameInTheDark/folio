@@ -9,35 +9,67 @@ import (
 )
 
 type Querier interface {
+	AddFavoriteFolder(ctx context.Context, arg AddFavoriteFolderParams) error
+	AddStarredNode(ctx context.Context, arg AddStarredNodeParams) error
 	CanReadNode(ctx context.Context, arg CanReadNodeParams) (bool, error)
 	CanWriteNode(ctx context.Context, arg CanWriteNodeParams) (bool, error)
 	CreateFileNode(ctx context.Context, arg CreateFileNodeParams) (Node, error)
 	CreateFolder(ctx context.Context, arg CreateFolderParams) (Node, error)
 	CreateRootNode(ctx context.Context, arg CreateRootNodeParams) (Node, error)
+	CreateShareLink(ctx context.Context, arg CreateShareLinkParams) (ShareLink, error)
+	DecrementStorageUsage(ctx context.Context, arg DecrementStorageUsageParams) error
+	DeleteNodeShare(ctx context.Context, arg DeleteNodeShareParams) (int64, error)
 	DeleteNodesByIDs(ctx context.Context, ids []int64) error
+	DeletePurgeBlobs(ctx context.Context, ids []int64) error
+	DeleteShareLink(ctx context.Context, arg DeleteShareLinkParams) (int64, error)
+	DeleteSubtreeFileVersions(ctx context.Context, path string) error
+	DeleteSubtreeNodes(ctx context.Context, path string) error
+	DeleteUploadSessionsForSubtree(ctx context.Context, path string) error
 	FilterReadableNodeIDs(ctx context.Context, arg FilterReadableNodeIDsParams) ([]int64, error)
 	FindListColumnMismatches(ctx context.Context, batch int32) ([]int64, error)
 	FindShareRoot(ctx context.Context, arg FindShareRootParams) (int64, error)
+	FindShareUserByEmail(ctx context.Context, email string) (FindShareUserByEmailRow, error)
 	GetChildByName(ctx context.Context, arg GetChildByNameParams) (Node, error)
+	GetEffectiveShareRole(ctx context.Context, arg GetEffectiveShareRoleParams) (string, error)
 	GetNode(ctx context.Context, id int64) (Node, error)
 	GetNodeForUpdate(ctx context.Context, id int64) (Node, error)
+	GetNodeIndexStatusesByIDs(ctx context.Context, ids []int64) ([]GetNodeIndexStatusesByIDsRow, error)
 	GetNodesByIDs(ctx context.Context, ids []int64) ([]GetNodesByIDsRow, error)
+	GetOwnedActiveFilesByIDs(ctx context.Context, arg GetOwnedActiveFilesByIDsParams) ([]GetOwnedActiveFilesByIDsRow, error)
+	GetReadableNodesByIDs(ctx context.Context, arg GetReadableNodesByIDsParams) ([]GetReadableNodesByIDsRow, error)
 	GetRootNode(ctx context.Context, ownerID int64) (Node, error)
+	GetShareLinkByTokenHash(ctx context.Context, tokenHash string) (ShareLink, error)
+	GetUserProfileByID(ctx context.Context, id int64) (GetUserProfileByIDRow, error)
+	IsNodeInSubtree(ctx context.Context, arg IsNodeInSubtreeParams) (bool, error)
 	ListAncestors(ctx context.Context, id int64) ([]ListAncestorsRow, error)
 	ListChildFiles(ctx context.Context, arg ListChildFilesParams) ([]ListChildFilesRow, error)
 	ListChildFolders(ctx context.Context, parentID int64) ([]ListChildFoldersRow, error)
 	ListChildren(ctx context.Context, arg ListChildrenParams) ([]ListChildrenRow, error)
 	ListChildrenByModified(ctx context.Context, arg ListChildrenByModifiedParams) ([]ListChildrenByModifiedRow, error)
+	ListChildrenForTool(ctx context.Context, arg ListChildrenForToolParams) ([]ListChildrenForToolRow, error)
 	ListExpiredNodeIDs(ctx context.Context, batch int32) ([]int64, error)
+	ListFavoriteFolders(ctx context.Context, userID int64) ([]ListFavoriteFoldersRow, error)
 	ListFolders(ctx context.Context, ownerID int64) ([]ListFoldersRow, error)
 	ListNodeNames(ctx context.Context, ids []int64) ([]ListNodeNamesRow, error)
+	ListNodeShares(ctx context.Context, nodeID int64) ([]ListNodeSharesRow, error)
+	ListRecentFiles(ctx context.Context, arg ListRecentFilesParams) ([]ListRecentFilesRow, error)
+	ListRecentFilesForTool(ctx context.Context, arg ListRecentFilesForToolParams) ([]ListRecentFilesForToolRow, error)
 	ListRootFiles(ctx context.Context, arg ListRootFilesParams) ([]ListRootFilesRow, error)
 	ListRootFolders(ctx context.Context, ownerID int64) ([]ListRootFoldersRow, error)
+	ListShareLinksForNode(ctx context.Context, nodeID int64) ([]ShareLink, error)
 	ListSharedWithUser(ctx context.Context, userID int64) ([]ListSharedWithUserRow, error)
+	ListStarredNodes(ctx context.Context, userID int64) ([]ListStarredNodesRow, error)
+	ListStarredNodesForTool(ctx context.Context, arg ListStarredNodesForToolParams) ([]ListStarredNodesForToolRow, error)
+	ListSubtreeFileIDs(ctx context.Context, path string) ([]int64, error)
 	ListSubtreeFiles(ctx context.Context, arg ListSubtreeFilesParams) ([]ListSubtreeFilesRow, error)
+	ListSubtreePurgeBlobs(ctx context.Context, path string) ([]ListSubtreePurgeBlobsRow, error)
 	ListTrash(ctx context.Context, arg ListTrashParams) ([]ListTrashRow, error)
+	MarkSubtreeFilesIndexPending(ctx context.Context, path string) error
 	MoveSubtree(ctx context.Context, arg MoveSubtreeParams) error
+	RecordRecentFile(ctx context.Context, arg RecordRecentFileParams) error
 	RefreshHasACL(ctx context.Context, id int64) error
+	RemoveFavoriteFolder(ctx context.Context, arg RemoveFavoriteFolderParams) error
+	RemoveStarredNode(ctx context.Context, arg RemoveStarredNodeParams) error
 	RenameNode(ctx context.Context, arg RenameNodeParams) (Node, error)
 	RestoreSubtree(ctx context.Context, arg RestoreSubtreeParams) error
 	SetCurrentVersion(ctx context.Context, arg SetCurrentVersionParams) error
@@ -45,6 +77,10 @@ type Querier interface {
 	SetParent(ctx context.Context, arg SetParentParams) error
 	SoftDeleteSubtree(ctx context.Context, arg SoftDeleteSubtreeParams) error
 	SumFolderUsage(ctx context.Context, rootPath string) (SumFolderUsageRow, error)
+	TrimRecentFiles(ctx context.Context, arg TrimRecentFilesParams) error
+	UpsertNodeShare(ctx context.Context, arg UpsertNodeShareParams) (UpsertNodeShareRow, error)
+	UpsertSubtreeFileIndexEvents(ctx context.Context, path string) ([]int64, error)
+	UpsertSubtreeFileIngestEvents(ctx context.Context, path string) ([]int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

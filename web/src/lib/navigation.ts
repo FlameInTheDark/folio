@@ -15,6 +15,7 @@ export const pages = {
   register: 'Create account',
   registration: 'Create account',
   verification: 'Verify email',
+  share: 'Shared link',
 };
 
 export type Page = keyof typeof pages;

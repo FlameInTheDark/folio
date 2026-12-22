@@ -10,7 +10,7 @@ import {
 } from '@/lib/auth';
 import { useWorkspace } from '@/lib/workspace';
 import { category, fileCount, humanSize, timeZones, totalBytes, type Item } from '@/lib/files';
-import { copyText, useStored } from '@/lib/storage';
+import { copyText } from '@/lib/storage';
 import { Row, ConfigTitle, SettingsPage, ToggleRow, SelectRow, SaveRow } from '@/components/settings-layout';
 import { Choice } from '@/components/common';
 import { FileIcon, Portrait } from '@/components/graphics';
@@ -246,7 +246,6 @@ function Profile() {
 
 function Preferences() {
   const { prefs, updatePreferences } = useWorkspace();
-  const [, setHistory] = useStored<unknown[]>('ai-history', []);
   return (
     <section>
       <ConfigTitle title="Preferences" subtitle="Customize your workspace." />
@@ -279,15 +278,18 @@ function Preferences() {
       />
       <ToggleRow
         label="Save search and chat history"
-        hint="Turning this off also clears past searches and conversations on this device."
+        hint="Turning this off also clears your past searches and conversations from your account."
         value={prefs.aiHistory}
         change={(aiHistory) => {
           updatePreferences({ aiHistory });
-          if (!aiHistory) {
-            setHistory([]);
-            toast.success('Search and chat history cleared');
-          }
+          if (!aiHistory) toast.success('Search and chat history cleared');
         }}
+      />
+      <ToggleRow
+        label="Index text file contents"
+        hint="Allow file search to look inside plain text documents. File names and metadata are always searchable."
+        value={prefs.indexContent}
+        change={(indexContent) => updatePreferences({ indexContent })}
       />
     </section>
   );

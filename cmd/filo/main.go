@@ -13,13 +13,25 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/cors"
 
 	"github.com/FlameInTheDark/filo/cmd/filo/config"
+	adminservice "github.com/FlameInTheDark/filo/internal/admin"
 	"github.com/FlameInTheDark/filo/internal/api"
 	"github.com/FlameInTheDark/filo/internal/api/auth"
+	adminhandler "github.com/FlameInTheDark/filo/internal/api/handlers/admin"
+	chathandler "github.com/FlameInTheDark/filo/internal/api/handlers/chat"
 	"github.com/FlameInTheDark/filo/internal/api/handlers/files"
 	"github.com/FlameInTheDark/filo/internal/api/handlers/nodes"
+	searchhandler "github.com/FlameInTheDark/filo/internal/api/handlers/search"
 	"github.com/FlameInTheDark/filo/internal/api/handlers/users"
+	chatservice "github.com/FlameInTheDark/filo/internal/chat"
 	"github.com/FlameInTheDark/filo/internal/database"
+	"github.com/FlameInTheDark/filo/internal/filesearch"
+	"github.com/FlameInTheDark/filo/internal/maintenance"
+	"github.com/FlameInTheDark/filo/internal/queue/keydb"
+	"github.com/FlameInTheDark/filo/internal/search/indexer"
+	searchopensearch "github.com/FlameInTheDark/filo/internal/search/opensearch"
 	"github.com/FlameInTheDark/filo/internal/storage/s3"
+	"github.com/FlameInTheDark/filo/internal/vector"
+	"github.com/FlameInTheDark/filo/internal/vector/qdrant"
 )
 
 func main() {
@@ -39,6 +51,12 @@ func main() {
 	}
 	defer db.Close()
 
+	if promoted, err := db.Users.PromoteFirstUserIfNoAdmin(ctx); err != nil {
+		slog.Warn("unable to bootstrap system administrator", slog.String("error", err.Error()))
+	} else if promoted > 0 {
+		slog.Info("promoted first user to system administrator")
+	}
+
 	node, err := snowflake.NewNode(1)
 	if err != nil {
 		slog.Error("id node creation error", slog.String("error", err.Error()))
@@ -57,8 +75,146 @@ func main() {
 		return
 	}
 
+	searchEngine, err := searchopensearch.New(ctx, searchopensearch.Config{
+		URL:      cfg.Search.URL,
+		Index:    cfg.Search.Index,
+		Username: cfg.Search.Username,
+		Password: cfg.Search.Password,
+	})
+	if err != nil {
+		slog.Error("opensearch connection error", slog.String("error", err.Error()))
+		return
+	}
+	defer searchEngine.Close()
+
+	taskQueue, err := keydb.New(ctx, keydb.Config{
+		Address:  cfg.KeyDB.Address,
+		Password: cfg.KeyDB.Password,
+		DB:       cfg.KeyDB.DB,
+		Key:      "filo:search:index",
+	})
+	if err != nil {
+		slog.Error("keydb connection error", slog.String("error", err.Error()))
+		return
+	}
+	defer taskQueue.Close()
+
+	ingestQueue, err := keydb.New(ctx, keydb.Config{
+		Address:  cfg.KeyDB.Address,
+		Password: cfg.KeyDB.Password,
+		DB:       cfg.KeyDB.DB,
+		Key:      "filo:ingest",
+	})
+	if err != nil {
+		slog.Error("ingest queue connection error", slog.String("error", err.Error()))
+		return
+	}
+	defer ingestQueue.Close()
+
+	indexerService := indexer.New(db.Pool, storage, searchEngine, taskQueue)
+	go indexerService.Run(ctx)
+
+	var vectors vector.Storage
+	qdrantConfig := qdrant.Config{
+		Host:                cfg.Qdrant.Host,
+		Port:                cfg.Qdrant.Port,
+		APIKey:              cfg.Qdrant.APIKey,
+		UseTLS:              cfg.Qdrant.UseTLS,
+		Collection:          cfg.Qdrant.Collection,
+		EmbeddingDimensions: cfg.Qdrant.EmbeddingDimensions,
+		UpsertBatch:         cfg.Qdrant.UpsertBatch,
+		SearchTopK:          uint64(cfg.Qdrant.SearchTopK),
+	}
+	for attempt := 0; attempt < 10; attempt++ {
+		vectorStorage, err := qdrant.NewStorage(ctx, qdrantConfig)
+		if err == nil {
+			vectors = vectorStorage
+			break
+		}
+		if attempt == 9 {
+			slog.Warn("qdrant unavailable; AI search and file embedding disabled", slog.String("error", err.Error()))
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+
+	adminService := adminservice.NewService(db.Pool, node, adminservice.Config{
+		PublicURL:           cfg.Server.PublicURL,
+		EncryptionKey:       cfg.EncryptionKey,
+		OllamaHost:          cfg.Ollama.Host,
+		OllamaTimeout:       time.Duration(cfg.Ollama.TimeoutSeconds) * time.Second,
+		OllamaMaxConcurrent: cfg.Ollama.MaxConcurrent,
+		Defaults: adminservice.Defaults{
+			ChatModel:           cfg.Ollama.TextModel,
+			EmbeddingModel:      cfg.Ollama.Embedding,
+			EmbeddingDimensions: cfg.Ollama.EmbeddingDimensions,
+			MinScore:            cfg.AISearch.MinScore,
+			ScoreRatio:          cfg.AISearch.ScoreRatio,
+		},
+		SMTP: adminservice.SMTPConfig{
+			Host: cfg.SMTP.Host, Port: cfg.SMTP.Port, Username: cfg.SMTP.Username,
+			Password: cfg.SMTP.Password, FromAddress: cfg.SMTP.FromAddress, FromName: cfg.SMTP.FromName,
+		},
+	})
+	if err := adminService.Initialize(ctx); err != nil {
+		slog.Error("unable to initialize admin service", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+
+	searchService := filesearch.New(db.Pool, nil, vectors, cfg.AISearch.MinScore, cfg.AISearch.ScoreRatio)
+	chatTimeout := time.Duration(cfg.Chat.RequestTimeoutSeconds) * time.Second
+	if chatTimeout <= 0 {
+		chatTimeout = 5 * time.Minute
+	}
+	aiRuntime, err := adminservice.NewRuntime(ctx, adminService, adminservice.RuntimeDeps{
+		Pool:         db.Pool,
+		Node:         node,
+		Search:       searchService,
+		SearchEngine: searchEngine,
+		Storage:      storage,
+		Vectors:      vectors,
+		IngestQueue:  ingestQueue,
+		SearchQueue:  taskQueue,
+		ChatConfig: chatservice.Config{
+			MaxToolRounds:    cfg.Chat.MaxToolRounds,
+			HistoryTurns:     cfg.Chat.HistoryTurns,
+			HistoryChars:     cfg.Chat.HistoryChars,
+			MaxQuestionChars: cfg.Chat.MaxQuestionChars,
+			RequestTimeout:   chatTimeout,
+			Temperature:      cfg.Chat.Temperature,
+			MaxOutputTokens:  cfg.Chat.MaxOutputTokens,
+			NumCtx:           cfg.Chat.NumCtx,
+			MaxConcurrent:    cfg.Ollama.ChatMaxConcurrent,
+		},
+		ChatPluginTimeout:       cfg.Chat.RequestTimeoutSeconds,
+		EmbeddingTimeout:        time.Duration(cfg.Ollama.TimeoutSeconds) * time.Second,
+		MaxEmbeddingConcurrent:  cfg.Ollama.MaxConcurrent,
+		InitialVectorDimensions: cfg.Qdrant.EmbeddingDimensions,
+	})
+	if err != nil {
+		slog.Error("unable to initialize AI runtime", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	adminService.InjectRuntime(aiRuntime)
+	go aiRuntime.Ingester().Run(ctx)
+
+	chatService := aiRuntime.Chat()
+	recoverCtx, recoverCancel := context.WithTimeout(ctx, 10*time.Second)
+	if err := chatService.RecoverInterrupted(recoverCtx); err != nil {
+		slog.Warn("unable to recover interrupted chat turns", slog.String("error", err.Error()))
+	}
+	recoverCancel()
+
 	kratos := auth.NewKratosClient(cfg.Auth.KratosPublicURI)
-	kratosCallback := auth.NewKratosHook(db.Pool, node, cfg.Auth.KratosWebhookSecret)
+	kratosAdmin := auth.NewKratosAdminClient(cfg.Auth.KratosAdminURI)
+	kratosCallback := auth.NewKratosHook(db.Pool, node, cfg.Auth.KratosWebhookSecret, adminService, kratosAdmin)
+
+	maint := maintenance.New(db.Pool, adminService, storage, taskQueue, ingestQueue)
+	go maint.Run(ctx)
 
 	server := api.NewServer()
 	server.RegisterMiddlewares(
@@ -69,12 +225,19 @@ func main() {
 			AllowCredentials: true,
 		}),
 		auth.RequireSession(kratos),
-		auth.ResolveUser(db.Users),
+		auth.ResolveUser(db.Users, adminService, kratosAdmin),
+		auth.RequireMFA(),
 	)
+	nodesEntity := nodes.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
 	server.RegisterHandlers(
+		adminhandler.NewPublic(adminService),
+		adminhandler.New(adminService, kratosAdmin),
 		users.New(db.Pool),
-		nodes.New(db.Pool, storage, node),
-		files.New(db.Pool, storage, node),
+		nodesEntity,
+		nodes.NewPublicShareLinkHandler(nodesEntity),
+		files.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService),
+		searchhandler.New(db.Pool, searchEngine, searchService),
+		chathandler.New(chatService),
 	)
 	server.RegisterAuthHook(kratosCallback)
 
@@ -86,7 +249,6 @@ func main() {
 		}
 	}()
 
-	// Shutdown process
 	select {
 	case err := <-serverErr:
 		slog.Error("api server error", slog.String("error", err.Error()))
@@ -95,10 +257,10 @@ func main() {
 		slog.Info("shutting down")
 	}
 
-	shutdwonCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	shutdownErr := server.StopWithContext(shutdwonCtx)
+	shutdownErr := server.StopWithContext(shutdownCtx)
 	if shutdownErr != nil {
 		slog.Error("error during server shutdown", slog.String("error", shutdownErr.Error()))
 		return

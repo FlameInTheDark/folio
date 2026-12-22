@@ -1,12 +1,11 @@
-import { useState, type FormEvent } from 'react';
-import { Check, Folder, Link, Lock, UserRound, X } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Check, Clock3, Folder, Globe2, Link, Trash2, UserRound, UsersRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Label } from './ui/label';
 import { Checkbox } from './ui/checkbox';
 import { Input } from './ui/input';
-import { Switch } from './ui/switch';
 import { FormDialog } from './form-dialog';
 import { folderIcons, MiniFolder, Portrait } from './graphics';
 import { FilePreview } from './preview';
@@ -23,7 +22,19 @@ import {
   type FolderIcon,
   type Item,
 } from '@/lib/files';
-import { createFolder, fileApiError } from '@/lib/file-api';
+import {
+  createFolder,
+  createNodeShareLink,
+  deleteNodeShareLink,
+  fileApiError,
+  getNodeShares,
+  listNodeShareLinks,
+  removeNodeShare,
+  shareNode,
+} from '@/lib/file-api';
+import type { ResponseNodeShares } from '@/lib/api/models/response-node-shares';
+import type { ShareLink } from '@/lib/api/models/share-link';
+import { Choice } from './common';
 import { useWorkspace } from '@/lib/workspace';
 import { copyText } from '@/lib/storage';
 import { cn } from '@/utils/cn';
@@ -163,7 +174,7 @@ function EditItem({ item }: { item?: Item }) {
 }
 
 function PinFolders() {
-  const { active, setItems, setModal } = useWorkspace();
+  const { active, setModal, toggle } = useWorkspace();
   const folders = active.filter((i) => i.color);
   const [pinned, setPinned] = useState(folders.filter((i) => i.pinned).map((i) => i.id));
   return (
@@ -173,7 +184,10 @@ function PinFolders() {
       submit="Save changes"
       onSubmit={(event) => {
         event.preventDefault();
-        setItems((prev) => prev.map((i) => (i.color ? { ...i, pinned: pinned.includes(i.id) } : i)));
+        for (const folder of folders) {
+          const shouldPin = pinned.includes(folder.id);
+          if (Boolean(folder.pinned) !== shouldPin) toggle(folder, 'pinned', true);
+        }
         setModal(null);
         toast.success('Pinned folders updated');
       }}
@@ -266,31 +280,147 @@ function MoveItems({ ids }: { ids: string[] }) {
 }
 
 function Share({ item }: { item: Item }) {
-  const { update, setModal, currentUser, members, addLog, admin } = useWorkspace();
+  const { setModal, currentUser, members, addLog } = useWorkspace();
+  const [data, setData] = useState<ResponseNodeShares | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
-  const people = item.members ?? [];
-  const shareUrl = new URL(window.location.href);
-  shareUrl.hash = item.color ? `/folder/${item.id}` : `/files?preview=${item.id}`;
+  const [role, setRole] = useState<'viewer' | 'editor'>('viewer');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [links, setLinks] = useState<ShareLink[]>([]);
+  const [linksLoading, setLinksLoading] = useState(true);
+  const [linksError, setLinksError] = useState<string | null>(null);
+  const [linkMode, setLinkMode] = useState<'permitted' | 'everyone'>('permitted');
+  const [linkTTL, setLinkTTL] = useState('604800');
+  const [creatingLink, setCreatingLink] = useState(false);
+  const [deletingLink, setDeletingLink] = useState<string | null>(null);
+  const [createdLink, setCreatedLink] = useState<ShareLink | null>(null);
   const owner = members.find((p) => p.id === item.owner) ?? currentUser;
+  const shares = data?.shares ?? [];
+  const roleOptions = [
+    { label: 'Viewer', value: 'viewer' },
+    { label: 'Editor', value: 'editor' },
+  ];
 
-  function add(event: FormEvent) {
+  async function load() {
+    setLoadError(null);
+    try {
+      setData(await getNodeShares(item.id));
+    } catch (error) {
+      setLoadError(fileApiError(error, 'Could not load sharing settings.'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setLoading(true);
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.id]);
+
+  async function loadLinks() {
+    setLinksError(null);
+    try {
+      setLinks(await listNodeShareLinks(item.id));
+    } catch (error) {
+      setLinksError(fileApiError(error, 'Could not load share links.'));
+    } finally {
+      setLinksLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setLinksLoading(true);
+    void loadLinks();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.id]);
+
+  async function createLink() {
+    if (creatingLink) return;
+    setCreatingLink(true);
+    try {
+      const link = await createNodeShareLink(item.id, linkMode, Number(linkTTL));
+      setCreatedLink(link);
+      setLinks((current) => [link, ...current]);
+      addLog(`Created a ${linkMode === 'everyone' ? 'public' : 'permitted'} link for ${item.name}`, item.id);
+      toast.success('Share link created');
+    } catch (error) {
+      toast.error(fileApiError(error, 'Could not create the share link.'));
+    } finally {
+      setCreatingLink(false);
+    }
+  }
+
+  async function removeLink(link: ShareLink) {
+    if (!link.id || deletingLink) return;
+    setDeletingLink(link.id);
+    try {
+      await deleteNodeShareLink(item.id, link.id);
+      setLinks((current) => current.filter((entry) => entry.id !== link.id));
+      if (createdLink?.id === link.id) setCreatedLink(null);
+      toast.success('Share link deleted');
+      addLog(`Deleted a share link for ${item.name}`, item.id);
+    } catch (error) {
+      toast.error(fileApiError(error, 'Could not delete the share link.'));
+    } finally {
+      setDeletingLink(null);
+    }
+  }
+
+  async function add(event: FormEvent) {
     event.preventDefault();
     const address = email.trim().toLowerCase();
-    if ([owner.email, ...people].includes(address)) {
-      toast.info('This person already has access.');
-      return;
+    if (!address || busy) return;
+    setBusy('add');
+    try {
+      await shareNode(item.id, address, role);
+      setEmail('');
+      toast.success('Access granted');
+      addLog(`Shared ${item.name} with ${address}`, item.id);
+      await load();
+    } catch (error) {
+      toast.error(fileApiError(error, 'Could not share this item. Please try again.'));
+    } finally {
+      setBusy(null);
     }
-    update([item.id], { members: [...people, address] });
-    addLog(`Added ${address} to ${item.name}`, item.id);
-    setEmail('');
-    toast.success('Viewer added to this demo');
   }
+
+  async function changeRole(share: NonNullable<ResponseNodeShares['shares']>[number], nextRole: string) {
+    if (!share.user_id || !share.email || busy) return;
+    setBusy(share.user_id);
+    try {
+      await shareNode(item.id, share.email, nextRole === 'editor' ? 'editor' : 'viewer');
+      toast.success('Access updated');
+      await load();
+    } catch (error) {
+      toast.error(fileApiError(error, 'Could not update access. Please try again.'));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function remove(share: NonNullable<ResponseNodeShares['shares']>[number]) {
+    if (!share.user_id || busy) return;
+    setBusy(share.user_id);
+    try {
+      await removeNodeShare(item.id, share.user_id);
+      toast.success('Access removed');
+      addLog(`Removed ${share.email || 'a member'} from ${item.name}`, item.id);
+      await load();
+    } catch (error) {
+      toast.error(fileApiError(error, 'Could not remove access. Please try again.'));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <DialogContent className="gap-5 sm:max-w-[470px]" aria-describedby={undefined}>
       <DialogHeader>
         <DialogTitle className="line-clamp-any">Share {item.name}</DialogTitle>
       </DialogHeader>
-      <form onSubmit={add} className="flex gap-2">
+      <form onSubmit={add} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_120px_auto]">
         <Input
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -299,63 +429,207 @@ function Share({ item }: { item: Item }) {
           aria-label="Email address"
           required
         />
-        <Button disabled={!email.trim()}>Add</Button>
+        <Choice
+          label="Access role"
+          value={role}
+          options={roleOptions}
+          onValueChange={(value) => setRole(value === 'editor' ? 'editor' : 'viewer')}
+        />
+        <Button disabled={!email.trim() || busy !== null}>{busy === 'add' ? 'Adding...' : 'Add'}</Button>
       </form>
-      <div className="grid max-h-52 gap-3 overflow-y-auto">
+      <div className="grid max-h-60 gap-3 overflow-y-auto">
         <div className="font-medium">People with access</div>
-        {[owner.email, ...people].map((address) => {
-          const person = members.find((p) => p.email === address);
-          return (
-            <div className="flex items-center gap-3 text-[13px]" key={address}>
-              {person ? (
-                <Portrait person={person} />
-              ) : (
-                <span className="grid size-8 place-items-center rounded-full bg-muted">
-                  <UserRound size={16} />
+        <div className="flex items-center gap-3 text-[13px]">
+          <Portrait person={owner} />
+          <span className="flex-1 truncate">{owner.name || owner.email}</span>
+          <span className="text-muted-foreground">Owner</span>
+        </div>
+        {loading && <div className="text-[13px] text-muted-foreground">Loading people with access...</div>}
+        {loadError && (
+          <div className="flex items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+            <span>{loadError}</span>
+            <button type="button" className="text-btn" onClick={() => void load()}>
+              Retry
+            </button>
+          </div>
+        )}
+        {!loading &&
+          !loadError &&
+          shares.map((share) => {
+            const person = members.find((member) => member.id === share.user_id);
+            return (
+              <div className="flex items-center gap-3 text-[13px]" key={share.user_id || share.email}>
+                {person ? (
+                  <Portrait person={person} />
+                ) : (
+                  <span className="grid size-8 place-items-center rounded-full bg-muted">
+                    <UserRound size={16} />
+                  </span>
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{share.name || person?.name || share.email}</span>
+                  {share.email && share.name && (
+                    <span className="block truncate text-xs text-muted-foreground">{share.email}</span>
+                  )}
                 </span>
-              )}
-              <span className="flex-1 truncate">{person?.name || address}</span>
-              <span className="text-muted-foreground">{address === owner.email ? 'Owner' : 'Viewer'}</span>
-              {address !== owner.email && (
+                <Choice
+                  label={`Access for ${share.email || share.name || 'member'}`}
+                  className="w-[112px]"
+                  value={share.role === 'editor' ? 'editor' : 'viewer'}
+                  options={roleOptions}
+                  onValueChange={(value) => void changeRole(share, value)}
+                  disabled={busy !== null}
+                />
                 <button
+                  type="button"
                   className="icon-btn size-6"
-                  aria-label={`Remove ${address}`}
-                  onClick={() => update([item.id], { members: people.filter((value) => value !== address) })}
+                  aria-label={`Remove ${share.email || share.name || 'member'}`}
+                  disabled={busy !== null}
+                  onClick={() => void remove(share)}
                 >
                   <X size={15} />
                 </button>
-              )}
-            </div>
-          );
-        })}
+              </div>
+            );
+          })}
+        {!loading && !loadError && !shares.length && (
+          <div className="text-[13px] text-muted-foreground">Only you have access right now.</div>
+        )}
       </div>
-      <div className="grid gap-2 border-t pt-5">
+      <div className="grid gap-3 border-t pt-5">
         <Label className="flex items-center gap-2">
-          <Lock size={16} />
-          Allow link access
-          <Switch
-            disabled={!admin.sharing}
-            checked={!!item.link && admin.sharing}
-            onCheckedChange={(link) => update([item.id], { link })}
-            className="ml-auto"
-          />
+          <Link size={16} />
+          Share by URL
         </Label>
         <p className="text-[13px] text-muted-foreground">
-          {!admin.sharing
-            ? 'Link sharing is disabled by your admin.'
-            : 'Demo only. Links work in this browser and no emails are sent.'}
+          Create a link with its own access mode and expiration. Links can be deleted at any time.
         </p>
-      </div>
-      <div className="flex justify-between gap-2">
-        <Button
-          disabled={!item.link || !admin.sharing}
-          variant="outline"
-          onClick={() => copyText(shareUrl.toString(), 'Link copied')}
-        >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="field gap-1.5">
+            <Label>Link access</Label>
+            <Choice
+              label="Link access"
+              value={linkMode}
+              options={[
+                { value: 'permitted', label: 'Permitted members' },
+                { value: 'everyone', label: 'Everyone with link' },
+              ]}
+              onValueChange={(value) => setLinkMode(value === 'everyone' ? 'everyone' : 'permitted')}
+            />
+          </div>
+          <div className="field gap-1.5">
+            <Label>Expiration</Label>
+            <Choice
+              label="Link expiration"
+              value={linkTTL}
+              options={[
+                { value: '3600', label: '1 hour' },
+                { value: '86400', label: '24 hours' },
+                { value: '604800', label: '7 days' },
+                { value: '2592000', label: '30 days' },
+                { value: '0', label: 'Never expires' },
+              ]}
+              onValueChange={setLinkTTL}
+            />
+          </div>
+        </div>
+        <p className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-[13px] leading-5 text-muted-foreground">
+          {linkMode === 'everyone' ? (
+            <>
+              <Globe2 size={16} className="mt-0.5 shrink-0" />
+              Anyone with this link can view and download the shared item without signing in. Access is read-only.
+            </>
+          ) : (
+            <>
+              <UsersRound size={16} className="mt-0.5 shrink-0" />
+              Only people listed above can open this link after signing in.
+            </>
+          )}
+        </p>
+        <Button type="button" variant="outline" disabled={creatingLink} onClick={() => void createLink()}>
           <Link />
-          Copy link
+          {creatingLink ? 'Creating...' : 'Create link'}
         </Button>
-        <Button onClick={() => setModal(null)}>Done</Button>
+        {createdLink?.url && (
+          <div className="field gap-2 rounded-md border border-primary/25 bg-brand-light/60 p-3">
+            <Label htmlFor="created-share-link">New link ? copy it now</Label>
+            <div className="flex items-center gap-2">
+              <Input id="created-share-link" readOnly value={createdLink.url} className="font-mono text-xs" />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Copy share link"
+                onClick={() => copyText(createdLink.url ?? '', 'Share link copied')}
+              >
+                <Check size={16} />
+              </Button>
+            </div>
+            <p className="text-[12px] text-muted-foreground">
+              Only a hash is stored on the server, so copy the URL now.
+            </p>
+          </div>
+        )}
+        <div className="grid gap-2">
+          <div className="text-[13px] font-medium">Created links</div>
+          {linksLoading && <div className="text-[13px] text-muted-foreground">Loading share links...</div>}
+          {linksError && (
+            <div className="flex items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+              <span>{linksError}</span>
+              <button type="button" className="text-btn" onClick={() => void loadLinks()}>
+                Retry
+              </button>
+            </div>
+          )}
+          {!linksLoading &&
+            !linksError &&
+            links.map((link) => {
+              const expired = link.status === 'expired';
+              const expiryLabel = !link.expires_at
+                ? 'Never expires'
+                : expired
+                  ? 'Expired'
+                  : `Expires ${new Date(link.expires_at).toLocaleString()}`;
+              return (
+                <div
+                  key={link.id}
+                  className="flex items-center gap-2.5 rounded-md border px-3 py-2.5 text-[13px]"
+                >
+                  {link.mode === 'everyone' ? (
+                    <Globe2 size={16} className="shrink-0 text-brand-text" />
+                  ) : (
+                    <UsersRound size={16} className="shrink-0 text-brand-text" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">
+                      {link.mode === 'everyone' ? 'Everyone with link' : 'Permitted members'}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Clock3 size={12} />
+                      <span>{expiryLabel}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-btn size-8 text-muted-foreground hover:text-destructive"
+                    aria-label={`Delete ${link.mode === 'everyone' ? 'public' : 'permitted'} share link`}
+                    disabled={deletingLink === link.id}
+                    onClick={() => void removeLink(link)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              );
+            })}
+          {!linksLoading && !linksError && !links.length && (
+            <div className="text-[13px] text-muted-foreground">No share links created yet.</div>
+          )}
+        </div>
+      </div>
+      <div className="flex justify-end">
+        <Button type="button" onClick={() => setModal(null)}>
+          Done
+        </Button>
       </div>
     </DialogContent>
   );

@@ -101,7 +101,7 @@ export function StorageMeter({ detailed = false }: { detailed?: boolean }) {
 }
 
 function Sidebar({ mobile = false }: { mobile?: boolean }) {
-  const { page, currentFolder, go, active, collapsed, setCollapsed, setDrawer, setModal, toggle, admin } =
+  const { page, currentFolder, go, active, collapsed, setCollapsed, setDrawer, setModal, toggle, admin, systemAdmin } =
     useWorkspace();
   const mini = !mobile && collapsed;
   const pinned = active.filter((i) => i.color && i.pinned);
@@ -209,7 +209,7 @@ function Sidebar({ mobile = false }: { mobile?: boolean }) {
           )}
         </div>
         <nav className="rail-group mt-auto pt-7" aria-label="Management">
-          {toolsNav.map(link)}
+          {toolsNav.filter(([dest]) => dest !== 'admin' || systemAdmin).map(link)}
         </nav>
         <div className="rail-rule bottom-rule" />
         {mini ? (
@@ -306,7 +306,7 @@ function Notifications() {
 }
 
 function ProfileMenu() {
-  const { go, currentUser, signOut } = useWorkspace();
+  const { go, currentUser, signOut, systemAdmin } = useWorkspace();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -334,10 +334,12 @@ function ProfileMenu() {
           <Cloud />
           Manage storage
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => go('admin')}>
-          <ShieldCheck />
-          Admin panel
-        </DropdownMenuItem>
+        {systemAdmin && (
+          <DropdownMenuItem onSelect={() => go('admin')}>
+            <ShieldCheck />
+            Admin panel
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={signOut}>
           <LogOut />

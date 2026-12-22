@@ -10,6 +10,7 @@ import (
 
 type Querier interface {
 	CreateUserStorageUsage(ctx context.Context, ownerID int64) (StorageUsage, error)
+	GetUserStorageUsage(ctx context.Context, ownerID int64) (StorageUsage, error)
 	ReleaseReserved(ctx context.Context, arg ReleaseReservedParams) (StorageUsage, error)
 	Reserve(ctx context.Context, arg ReserveParams) (StorageUsage, error)
 	SetUserQuota(ctx context.Context, arg SetUserQuotaParams) (StorageUsage, error)

@@ -5,7 +5,7 @@ import { downloadFile } from './file-api';
 import { ancestors, category, nestedItems, type Item } from './files';
 
 export function useStored<T>(name: string, defaults: T | (() => T)) {
-  const key = `folio.v1.${name}`;
+  const key = `folio.v2.${name}`;
   const [state, setState] = useState<T>(() => {
     try {
       const saved = localStorage.getItem(key);

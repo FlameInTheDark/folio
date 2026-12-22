@@ -1,7 +1,10 @@
 package nodes
 
 import (
+	adminservice "github.com/FlameInTheDark/filo/internal/admin"
+	dbfiles "github.com/FlameInTheDark/filo/internal/database/files"
 	"github.com/FlameInTheDark/filo/internal/database/nodes"
+	"github.com/FlameInTheDark/filo/internal/queue"
 	fs "github.com/FlameInTheDark/filo/internal/storage"
 	"github.com/bwmarrin/snowflake"
 	"github.com/gofiber/fiber/v3"
@@ -9,16 +12,26 @@ import (
 )
 
 type Entity struct {
-	nodes   *nodes.Queries
-	storage fs.Storage
-	id      *snowflake.Node
+	pool        *pgxpool.Pool
+	admin       *adminservice.Service
+	nodes       *nodes.Queries
+	files       *dbfiles.Queries
+	storage     fs.Storage
+	queue       queue.Queue
+	ingestQueue queue.Queue
+	id          *snowflake.Node
 }
 
-func New(pool *pgxpool.Pool, storage fs.Storage, id *snowflake.Node) *Entity {
+func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service) *Entity {
 	return &Entity{
-		nodes:   nodes.New(pool),
-		storage: storage,
-		id:      id,
+		pool:        pool,
+		admin:       adminService,
+		nodes:       nodes.New(pool),
+		files:       dbfiles.New(pool),
+		storage:     storage,
+		queue:       tasks,
+		ingestQueue: ingestTasks,
+		id:          id,
 	}
 }
 
@@ -29,8 +42,29 @@ func (e *Entity) Name() string {
 func (e *Entity) Register(r fiber.Router) {
 	r.Get("/root", e.GetRoot)
 	r.Get("/root/children", e.ListRootChildren)
+	r.Get("/shared", e.ListSharedNodes)
 	r.Post("/folders", e.CreateFolder)
+	r.Post("/folders/by-ids", e.GetFoldersByIDs)
+	r.Post("/files/by-ids", e.GetFilesByIDs)
+	r.Get("/recent-files", e.ListRecentFiles)
+	r.Put("/recent-files/:id<int>", e.RecordRecentFile)
+	r.Get("/favorite-folders", e.ListFavoriteFolders)
+	r.Put("/favorite-folders/:id<int>", e.AddFavoriteFolder)
+	r.Delete("/favorite-folders/:id<int>", e.RemoveFavoriteFolder)
+	r.Get("/starred", e.ListStarredNodes)
+	r.Put("/starred/:id<int>", e.AddStarredNode)
+	r.Delete("/starred/:id<int>", e.RemoveStarredNode)
+	r.Get("/trash", e.ListTrash)
+	r.Post("/trash", e.TrashNodes)
+	r.Post("/trash/restore", e.RestoreNodes)
+	r.Post("/trash/purge", e.PurgeNodes)
+	r.Get("/:id<int>", e.GetNode)
 	r.Get("/:id<int>/children", e.ListChildren)
 	r.Get("/:id<int>/ancestors", e.Ancestors)
+	r.Get("/:id<int>/shares", e.ListNodeShares)
+	r.Put("/:id<int>/shares", e.UpdateNodeShare)
+	r.Delete("/:id<int>/shares/:userId<int>", e.RemoveNodeShare)
+	r.Get("/:id<int>/share-links", e.ListShareLinks)
+	r.Post("/:id<int>/share-links", e.CreateShareLink)
+	r.Delete("/:id<int>/share-links/:linkId<int>", e.DeleteShareLink)
 }
-

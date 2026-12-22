@@ -3,6 +3,7 @@ package files
 import (
 	"errors"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/FlameInTheDark/filo/internal/api"
@@ -48,6 +49,25 @@ func (e *Entity) StartUpload(c fiber.Ctx) error {
 		return api.Error(c, fiber.StatusBadRequest, ErrInvalidSize)
 	}
 
+	settings := adminSettings{}
+	if e.admin != nil {
+		loaded, err := e.admin.GetSettings(c.Context())
+		if err != nil {
+			return api.Error(c, fiber.StatusInternalServerError, ErrBadRequest)
+		}
+		settings.AIEnabled = loaded.AI.Enabled
+		settings.AutoIndex = loaded.AI.IndexNewUploadsByDefault
+		settings.MaxUploadBytes = loaded.Storage.MaxUploadBytes
+		settings.Versioning = loaded.Storage.Versioning
+	} else {
+		settings.AIEnabled = true
+		settings.AutoIndex = true
+		settings.Versioning = true
+	}
+	if settings.MaxUploadBytes > 0 && param.SizeBytes > settings.MaxUploadBytes {
+		return api.Error(c, fiber.StatusRequestEntityTooLarge, ErrTooLarge)
+	}
+
 	mimeType := normalizeMime(param.MimeType, name)
 
 	ok, err := e.nodes.CanWriteNode(c.Context(), nodes.CanWriteNodeParams{
@@ -60,6 +80,14 @@ func (e *Entity) StartUpload(c fiber.Ctx) error {
 
 	if !ok {
 		return api.Error(c, fiber.StatusNotFound, ErrNotFound)
+	}
+
+	indexForSearch := settings.AIEnabled && settings.AutoIndex
+	if param.IndexForSearch != nil {
+		indexForSearch = *param.IndexForSearch
+	}
+	if !settings.AIEnabled {
+		indexForSearch = false
 	}
 
 	parent, err := e.nodes.GetNode(c.Context(), param.ParentID)
@@ -100,13 +128,13 @@ func (e *Entity) StartUpload(c fiber.Ctx) error {
 	err = pgx.BeginFunc(c.Context(), e.pool, func(tx pgx.Tx) error {
 		fdb := e.files.WithTx(tx)
 
-		if err := fdb.EnsureStorageUsage(c.Context(), uid); err != nil {
+		if err := fdb.EnsureStorageUsage(c.Context(), parent.OwnerID); err != nil {
 			return err
 		}
 
 		n, err := fdb.ReserveSpace(c.Context(), files.ReserveSpaceParams{
 			Size:    param.SizeBytes,
-			OwnerID: uid,
+			OwnerID: parent.OwnerID,
 		})
 		if err != nil {
 			return err
@@ -116,16 +144,17 @@ func (e *Entity) StartUpload(c fiber.Ctx) error {
 		}
 
 		_, err = fdb.CreateUploadSession(c.Context(), files.CreateUploadSessionParams{
-			ID:            sessionID,
-			OwnerID:       parent.OwnerID,
-			CreatedBy:     uid,
-			ParentID:      param.ParentID,
-			Name:          name,
-			MimeType:      mimeType,
-			Overwrite:     param.Overwrite,
-			S3Key:         key,
-			ReservedBytes: param.SizeBytes,
-			ExpiresAt:     ts(expires),
+			ID:             sessionID,
+			OwnerID:        parent.OwnerID,
+			CreatedBy:      uid,
+			ParentID:       param.ParentID,
+			Name:           name,
+			MimeType:       mimeType,
+			Overwrite:      param.Overwrite,
+			S3Key:          key,
+			ReservedBytes:  param.SizeBytes,
+			ExpiresAt:      ts(expires),
+			IndexForSearch: indexForSearch,
 		})
 		if err != nil {
 			return err
@@ -213,19 +242,52 @@ func (e *Entity) CompleteUpload(c fiber.Ctx) error {
 		return api.Error(c, fiber.StatusForbidden, ErrSizeMismatch)
 	}
 
+	versioning := true
+	if e.admin != nil {
+		if loaded, settingsErr := e.admin.GetSettings(c.Context()); settingsErr == nil {
+			versioning = loaded.Storage.Versioning
+		}
+	}
 	var node nodes.Node
+	var searchEventID, ingestEventID int64
+	var replacedKeys []string
 	err = pgx.BeginFunc(c.Context(), e.pool, func(tx pgx.Tx) error {
-		n, err := e.commit(c.Context(), e.files.WithTx(tx), e.nodes.WithTx(tx), sess, uid, obj.Size)
+		n, searchID, ingestID, oldKeys, err := e.commit(c.Context(), e.files.WithTx(tx), e.nodes.WithTx(tx), sess, uid, obj.Size, versioning)
 		if err != nil {
 			return err
 		}
 		node = n
+		searchEventID = searchID
+		ingestEventID = ingestID
+		replacedKeys = oldKeys
 		return nil
 	})
 	if err != nil {
 		return api.Error(c, fiber.StatusForbidden, err.Error())
 	}
-	item := toFileItem(node)
+	for _, key := range replacedKeys {
+		if key == "" {
+			continue
+		}
+		if err := e.storage.Delete(c.Context(), key); err != nil {
+			slog.Warn("unable to delete replaced file version object", slog.String("key", key), slog.String("error", err.Error()))
+		}
+	}
+	if e.queue != nil && searchEventID != 0 {
+		if err := e.queue.Enqueue(c.Context(), strconv.FormatInt(searchEventID, 10)); err != nil {
+			slog.Warn("unable to enqueue search index task", slog.Int64("event_id", searchEventID), slog.String("error", err.Error()))
+		}
+	}
+	if e.ingestQueue != nil && ingestEventID != 0 {
+		if err := e.ingestQueue.Enqueue(c.Context(), strconv.FormatInt(ingestEventID, 10)); err != nil {
+			slog.Warn("unable to enqueue ingestion task", slog.Int64("event_id", ingestEventID), slog.String("error", err.Error()))
+		}
+	}
+	indexStatus, err := e.files.GetNodeIndexStatus(c.Context(), node.ID)
+	if err != nil {
+		slog.Warn("unable to load file index status", slog.Int64("node_id", node.ID), slog.String("error", err.Error()))
+	}
+	item := toFileItem(node, indexStatus)
 	return c.JSON(item)
 }
 
@@ -306,4 +368,11 @@ func (e *Entity) Download(c fiber.Ctx) error {
 		URL:       url,
 		ExpiresAt: time.Now().Add(30 * time.Minute),
 	})
+}
+
+type adminSettings struct {
+	AIEnabled      bool
+	AutoIndex      bool
+	MaxUploadBytes int64
+	Versioning     bool
 }

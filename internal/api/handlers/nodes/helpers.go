@@ -81,6 +81,26 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
+func parseNodeIDs(ids []string) ([]int64, error) {
+	if len(ids) > 200 {
+		return nil, errors.New(ErrBadRequest)
+	}
+	result := make([]int64, 0, len(ids))
+	seen := make(map[int64]struct{}, len(ids))
+	for _, raw := range ids {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, errors.New(ErrInvalidNodeID)
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		result = append(result, id)
+	}
+	return result, nil
+}
+
 func textPtr(t pgtype.Text) *string {
 	if !t.Valid {
 		return nil

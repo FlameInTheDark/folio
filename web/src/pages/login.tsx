@@ -30,7 +30,7 @@ const copy: Record<View, [string, string]> = {
 };
 
 export function Login() {
-  const { authStatus, establishSession, refreshSession, signOut, go } = useWorkspace();
+  const { authStatus, establishSession, refreshSession, signOut, go, page, section, query } = useWorkspace();
   const [view, setView] = useState<View>(authStatus === 'aal2' ? 'code' : 'login');
   const [loginFlow, setLoginFlow] = useState<LoginFlow | null>(null);
   const [recoveryFlow, setRecoveryFlow] = useState<RecoveryFlow | null>(null);
@@ -53,9 +53,13 @@ export function Login() {
   function completeSignIn(next: Session) {
     const flowId = pendingSettingsFlow.current;
     pendingSettingsFlow.current = null;
+    const pathDestination =
+      page !== 'login' && page !== 'register' && page !== 'registration' && page !== 'verification'
+        ? { page, section, params: Object.fromEntries(query.entries()) }
+        : undefined;
     establishSession(
       next,
-      flowId ? { page: 'settings', section: 'security', settingsFlowId: flowId } : undefined,
+      flowId ? { page: 'settings', section: 'security', settingsFlowId: flowId } : pathDestination,
     );
   }
 

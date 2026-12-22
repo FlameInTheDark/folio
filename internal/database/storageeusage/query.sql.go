@@ -27,6 +27,24 @@ func (q *Queries) CreateUserStorageUsage(ctx context.Context, ownerID int64) (St
 	return i, err
 }
 
+const getUserStorageUsage = `-- name: GetUserStorageUsage :one
+SELECT owner_id, used_bytes, reserved_bytes, quota_bytes
+FROM storage_usage
+WHERE owner_id = $1
+`
+
+func (q *Queries) GetUserStorageUsage(ctx context.Context, ownerID int64) (StorageUsage, error) {
+	row := q.db.QueryRow(ctx, getUserStorageUsage, ownerID)
+	var i StorageUsage
+	err := row.Scan(
+		&i.OwnerID,
+		&i.UsedBytes,
+		&i.ReservedBytes,
+		&i.QuotaBytes,
+	)
+	return i, err
+}
+
 const releaseReserved = `-- name: ReleaseReserved :one
 UPDATE storage_usage
 SET reserved_bytes = GREATEST(reserved_bytes - $2, 0)

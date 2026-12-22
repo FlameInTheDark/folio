@@ -21,6 +21,11 @@ SET reserved_bytes = GREATEST(reserved_bytes - $2, 0)
 WHERE owner_id = $1
 RETURNING *;
 
+-- name: GetUserStorageUsage :one
+SELECT *
+FROM storage_usage
+WHERE owner_id = $1;
+
 -- name: SetUserQuota :one
 UPDATE storage_usage
 SET quota_bytes = $2

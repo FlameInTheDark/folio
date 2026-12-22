@@ -15,6 +15,7 @@
 
 
 export interface StartUploadRequest {
+    'index_for_search'?: boolean;
     'mime_type'?: string;
     'name'?: string;
     'overwrite'?: boolean;

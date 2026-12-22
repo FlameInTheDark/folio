@@ -16,6 +16,7 @@
 
 export interface UsersUserSettingsAI {
     'include_shared_files'?: boolean;
+    'index_file_content'?: boolean;
     'save_search_history'?: boolean;
 }
 

@@ -43,6 +43,7 @@ export function preferencesToUserSettings(prefs: Preferences): UserSettings {
     ai: {
       include_shared_files: prefs.sharedInSearch,
       save_search_history: prefs.aiHistory,
+      index_file_content: prefs.indexContent,
     },
     notifications: {
       sharing_activity: prefs.shareUpdates,
@@ -68,6 +69,9 @@ export function applyUserSettings(prefs: Preferences, settings?: UserSettings | 
   }
   if (typeof settings.ai?.save_search_history === 'boolean') {
     next.aiHistory = settings.ai.save_search_history;
+  }
+  if (typeof settings.ai?.index_file_content === 'boolean') {
+    next.indexContent = settings.ai.index_file_content;
   }
   if (typeof settings.notifications?.sharing_activity === 'boolean') {
     next.shareUpdates = settings.notifications.sharing_activity;

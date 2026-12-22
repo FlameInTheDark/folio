@@ -4,13 +4,26 @@ import "context"
 
 type Storage interface {
 	Upsert(ctx context.Context, points []Points) error
-	Query(ctx context.Context, ownerId int64, s3Key string, fileType *string, vec []float32) ([]QueryResult, error)
+	Query(ctx context.Context, query Query) ([]QueryResult, error)
 	Delete(ctx context.Context, ownerID, fileID int64) error
+}
+
+type Query struct {
+	OwnerID   int64
+	FileID    *int64
+	FileIDs   []int64
+	FileTypes []string
+	Vector    []float32
+	Limit     uint64
 }
 
 type QueryResult struct {
 	FileID      int64
 	OwnerID     int64
+	VersionID   int64
+	ChunkID     int64
+	Ordinal     int
+	Score       float64
 	Source      string
 	Type        string
 	S3Key       string

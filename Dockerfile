@@ -1,14 +1,15 @@
+# syntax=docker/dockerfile:1
 FROM golang:1.27-alpine AS build
 WORKDIR /src
 
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod sh -c 'for i in 1 2 3 4 5; do go mod download && exit 0; sleep 3; done; exit 1'
 
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/filo ./cmd/filo
+RUN --mount=type=cache,target=/go/pkg/mod CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/filo ./cmd/filo
 
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk add --no-cache ca-certificates tzdata ffmpeg poppler-utils \
  && addgroup -S app && adduser -S -G app app
 
 COPY --from=build /out/filo /usr/local/bin/filo

@@ -11,10 +11,13 @@ import (
 )
 
 type Querier interface {
+	CountUsers(ctx context.Context) (int64, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) error
 	EnsureUser(ctx context.Context, arg EnsureUserParams) (int64, error)
 	GetUserByID(ctx context.Context, id int64) (User, error)
 	GetUserByKratosID(ctx context.Context, kratosID pgtype.UUID) (User, error)
+	LockUserRegistration(ctx context.Context) error
+	PromoteFirstUserIfNoAdmin(ctx context.Context) (int64, error)
 	RemoveAvatar(ctx context.Context, id int64) (User, error)
 	SetAvatar(ctx context.Context, arg SetAvatarParams) (User, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error)

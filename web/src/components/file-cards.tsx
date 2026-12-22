@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { CheckCircle2, CircleMinus, LoaderCircle, Play, Star } from 'lucide-react';
+import { CheckCircle2, CircleAlert, CircleMinus, LoaderCircle, Play, Star } from 'lucide-react';
 import { FileIcon, folderIcons, folderVars } from './graphics';
 import { DocumentArt, hasDocumentArt } from './document-art';
 import { FileContextMenu, FileMenu } from './file-menu';
@@ -67,11 +67,20 @@ export function FolderCard({ item }: { item: Item }) {
 export function IndexBadge({ item }: { item: Item }) {
   const status = indexStatus(item);
   return (
-    <span className={cn('index-badge', status === 'Indexed' && 'ready', status === 'Indexing' && 'working')}>
+    <span
+      className={cn(
+        'index-badge',
+        status === 'Indexed' && 'ready',
+        status === 'Indexing' && 'working',
+        status === 'Failed' && 'failed',
+      )}
+    >
       {status === 'Indexed' ? (
         <CheckCircle2 size={14} />
       ) : status === 'Indexing' ? (
         <LoaderCircle size={14} className="animate-spin" />
+      ) : status === 'Failed' ? (
+        <CircleAlert size={14} />
       ) : (
         status === 'Not indexed' && <CircleMinus size={14} />
       )}

@@ -48,12 +48,17 @@ func (e *Entity) GetUserById(c fiber.Ctx) error {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetUser)
 	}
 
-	return c.JSON(ResponseUserById{
-		ID:        user.ID,
-		Name:      user.Name,
-		Avatar:    user.Avatar,
-		CreatedAt: user.CreatedAt.Time,
-	})
+	return c.JSON(ResponseUserById{ResponseUser: responseUser(user)})
+}
+
+func responseUser(user users.User) ResponseUser {
+	return ResponseUser{
+		ID:          user.ID,
+		Name:        user.Name,
+		Avatar:      user.Avatar,
+		SystemAdmin: user.SystemAdmin,
+		CreatedAt:   user.CreatedAt.Time,
+	}
 }
 
 // GetMe returns current user
@@ -75,12 +80,9 @@ func (e *Entity) GetMe(c fiber.Ctx) error {
 	if err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetUser)
 	}
-	return c.JSON(ResponseUser{
-		ID:        user.ID,
-		Name:      user.Name,
-		Avatar:    user.Avatar,
-		CreatedAt: user.CreatedAt.Time,
-	})
+	resp := responseUser(user)
+	resp.MFARequired = auth.MFARequiredFrom(c)
+	return c.JSON(resp)
 }
 
 // UpdateUserProfile updates current user profile
@@ -115,12 +117,7 @@ func (e *Entity) UpdateUserProfile(c fiber.Ctx) error {
 	if err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToUpdateUser)
 	}
-	return c.JSON(ResponseUser{
-		ID:        u.ID,
-		Name:      u.Name,
-		Avatar:    u.Avatar,
-		CreatedAt: u.CreatedAt.Time,
-	})
+	return c.JSON(responseUser(u))
 }
 
 // RemoveAvatar removes avatar from user profile
@@ -143,12 +140,7 @@ func (e *Entity) RemoveAvatar(c fiber.Ctx) error {
 	if err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToRemoveAvatar)
 	}
-	return c.JSON(ResponseUser{
-		ID:        u.ID,
-		Name:      u.Name,
-		Avatar:    u.Avatar,
-		CreatedAt: u.CreatedAt.Time,
-	})
+	return c.JSON(responseUser(u))
 }
 
 // UploadAvatar uploads user avatar
@@ -213,12 +205,7 @@ func (e *Entity) UploadAvatar(c fiber.Ctx) error {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToSetAvatar)
 	}
 
-	return c.JSON(ResponseUser{
-		ID:        u.ID,
-		Name:      u.Name,
-		Avatar:    u.Avatar,
-		CreatedAt: u.CreatedAt.Time,
-	})
+	return c.JSON(responseUser(u))
 }
 
 // GetSettings returns current user settings
@@ -229,7 +216,9 @@ func (e *Entity) UploadAvatar(c fiber.Ctx) error {
 // @Accept       json
 // @Produce      json
 // @Success      200     {object}   users.ResponseUserSettings        "User settings"
+//
 //	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+//
 // @Failure		500		{object}	api.ApiErrorResponse	"Unable to get user settings"
 // @Router       /users/me/settings [get]
 func (e *Entity) GetSettings(c fiber.Ctx) error {
@@ -270,7 +259,9 @@ func (e *Entity) GetSettings(c fiber.Ctx) error {
 // @Produce      json
 // @Param		request body users.RequestUserSettings true "User settings to set"
 // @Success      200     {object}   users.ResponseUserSettings        "User settings"
+//
 //	@Failure		401		{object}	api.ApiErrorResponse	"Unauthorized"
+//
 // @Failure		400		{object}	api.ApiErrorResponse	"Bad request"
 // @Failure		500		{object}	api.ApiErrorResponse	"Unable to set settings"
 // @Router       /users/me/settings [patch]
@@ -292,12 +283,33 @@ func (e *Entity) SetSettings(c fiber.Ctx) error {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToParseUserSettings)
 	}
 
+	previous := defaultSettings
+	if existing, err := e.settings.GetUserSettings(c.Context(), uid); err == nil {
+		var parsed UserSettings
+		if err := json.Unmarshal(existing.Settings, &parsed); err == nil {
+			previous = parsed
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetUserSettings)
+	}
+
 	ns, err := e.settings.SetUserSettings(c.Context(), settings.SetUserSettingsParams{
 		UserID:   uid,
 		Settings: data,
 	})
 	if err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToUpdateUserSettings)
+	}
+
+	if previous.AI.IndexFileContent != param.Settings.AI.IndexFileContent {
+		if err := e.files.RequeueUserFileIndexEvents(c.Context(), uid); err != nil {
+			slog.Error("unable to requeue file indexing", slog.String("error", err.Error()))
+		}
+	}
+	if previous.AI.SaveSearchHistory && !param.Settings.AI.SaveSearchHistory {
+		if err := e.chat.DeleteUserConversations(c.Context(), uid); err != nil {
+			slog.Error("unable to clear AI history", slog.String("error", err.Error()))
+		}
 	}
 
 	return c.JSON(ResponseUserSettings{

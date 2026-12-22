@@ -6,7 +6,6 @@ import { FormDialog } from './form-dialog';
 import { Switch } from './ui/switch';
 import { Label } from './ui/label';
 import {
-  category,
   fileCount,
   fileItemToItem,
   humanSize,
@@ -67,9 +66,8 @@ export function Upload({ initial = [] }: { initial?: File[] }) {
       if (remote) {
         for (const file of files) {
           const name = uniqueName(file.name, parent, [...items, ...batch]);
-          const uploaded = await uploadFile(file, parent, name, controller.signal);
+          const uploaded = await uploadFile(file, parent, name, controller.signal, index);
           const entry = fileItemToItem(uploaded, parent);
-          if (index && category(entry) !== 'Archive') entry.indexAt = Date.now() + 3500;
           batch.push(entry);
         }
         setItems((prev) => [...batch, ...prev]);
@@ -89,7 +87,6 @@ export function Upload({ initial = [] }: { initial?: File[] }) {
           };
           const isText = file.type.startsWith('text/') || /\.(txt|md|csv|json|log)$/i.test(name);
           if (isText) entry.text = await file.slice(0, 20000).text();
-          entry.indexAt = index && category(entry) !== 'Archive' ? Date.now() + 3500 : 0;
           batch.push(entry);
         }
         await setMany(batch.map((entry, i) => [entry.id, files[i]]));

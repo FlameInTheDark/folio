@@ -28,16 +28,108 @@ import type { Breadcrumb } from '../models';
 // @ts-ignore
 import type { CreateFolderRequest } from '../models';
 // @ts-ignore
+import type { FileItem } from '../models';
+// @ts-ignore
 import type { FolderItem } from '../models';
+// @ts-ignore
+import type { NodeDetails } from '../models';
 // @ts-ignore
 import type { NodeInfo } from '../models';
 // @ts-ignore
+import type { NodeShare } from '../models';
+// @ts-ignore
+import type { RecentFileItem } from '../models';
+// @ts-ignore
+import type { RequestNodeIDs } from '../models';
+// @ts-ignore
+import type { RequestNodeShare } from '../models';
+// @ts-ignore
+import type { RequestShareLink } from '../models';
+// @ts-ignore
 import type { ResponseListing } from '../models';
+// @ts-ignore
+import type { ResponseNodeShares } from '../models';
+// @ts-ignore
+import type { ResponseShareLinks } from '../models';
+// @ts-ignore
+import type { ResponseSharedNodes } from '../models';
+// @ts-ignore
+import type { ResponseTrashListing } from '../models';
+// @ts-ignore
+import type { ShareLink } from '../models';
 /**
  * NodesApi - axios parameter creator
  */
 export const NodesApiAxiosParamCreator = function (configuration?: Configuration) {
     return {
+        /**
+         * Adds a folder to the current user\'s favorites.
+         * @summary Add favorite folder
+         * @param {string} id Folder id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        addFavoriteFolder: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('addFavoriteFolder', 'id', id)
+            const localVarPath = `/nodes/favorite-folders/{id}`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Adds a file or folder to the current user\'s starred items.
+         * @summary Add starred node
+         * @param {string} id Node id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        addStarredNode: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('addStarredNode', 'id', id)
+            const localVarPath = `/nodes/starred/{id}`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
         /**
          * Creates a folder under the given parent node.
          * @summary Create folder
@@ -67,6 +159,187 @@ export const NodesApiAxiosParamCreator = function (configuration?: Configuration
             let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
             localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
             localVarRequestOptions.data = serializeDataIfNeeded(createFolderRequest, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Creates a URL share link for a file or folder. Mode \"everyone\" allows anyone with the link to view/download it without signing in. Mode \"permitted\" requires sign-in and existing access. ttl_seconds = 0 means never expires.
+         * @summary Create a share link
+         * @param {string} id Node id
+         * @param {RequestShareLink} requestShareLink Share link mode and TTL
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        createNodeShareLink: async (id: string, requestShareLink: RequestShareLink, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('createNodeShareLink', 'id', id)
+            // verify required parameter 'requestShareLink' is not null or undefined
+            assertParamExists('createNodeShareLink', 'requestShareLink', requestShareLink)
+            const localVarPath = `/nodes/{id}/share-links`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(requestShareLink, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Permanently deletes a share link so the URL can no longer be used. Only the owner can manage share links.
+         * @summary Delete a share link
+         * @param {string} id Node id
+         * @param {string} linkId Share link id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        deleteNodeShareLink: async (id: string, linkId: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('deleteNodeShareLink', 'id', id)
+            // verify required parameter 'linkId' is not null or undefined
+            assertParamExists('deleteNodeShareLink', 'linkId', linkId)
+            const localVarPath = `/nodes/{id}/share-links/{linkId}`
+                .replace('{id}', encodeURIComponent(String(id)))
+                .replace('{linkId}', encodeURIComponent(String(linkId)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'DELETE', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns readable, non-deleted files matching the provided IDs, preserving request order.
+         * @summary Get files by IDs
+         * @param {RequestNodeIDs} requestNodeIDs File IDs
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getFilesByIDs: async (requestNodeIDs: RequestNodeIDs, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'requestNodeIDs' is not null or undefined
+            assertParamExists('getFilesByIDs', 'requestNodeIDs', requestNodeIDs)
+            const localVarPath = `/nodes/files/by-ids`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(requestNodeIDs, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns readable, non-deleted folders matching the provided IDs, preserving request order.
+         * @summary Get folders by IDs
+         * @param {RequestNodeIDs} requestNodeIDs Folder IDs
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getFoldersByIDs: async (requestNodeIDs: RequestNodeIDs, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'requestNodeIDs' is not null or undefined
+            assertParamExists('getFoldersByIDs', 'requestNodeIDs', requestNodeIDs)
+            const localVarPath = `/nodes/folders/by-ids`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(requestNodeIDs, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns metadata, owner information, and the caller\'s effective role for a readable file or folder. Works for owned and shared nodes and is used when opening links by URL.
+         * @summary Get node details
+         * @param {string} id Node id (snowflake id as string)
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getNode: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('getNode', 'id', id)
+            const localVarPath = `/nodes/{id}`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
 
             return {
                 url: toPathString(localVarUrlObj),
@@ -221,6 +494,518 @@ export const NodesApiAxiosParamCreator = function (configuration?: Configuration
                 options: localVarRequestOptions,
             };
         },
+        /**
+         * Returns favorite folders for the current user. Deleted or inaccessible folders are excluded.
+         * @summary List favorite folders
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listFavoriteFolders: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/nodes/favorite-folders`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns all public/URL share links created for a file or folder. Only the owner can manage share links.
+         * @summary List share links
+         * @param {string} id Node id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listNodeShareLinks: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('listNodeShareLinks', 'id', id)
+            const localVarPath = `/nodes/{id}/share-links`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns the owner and all members with direct access to a file or folder. Only the owner can manage sharing.
+         * @summary List node shares
+         * @param {string} id Node id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listNodeShares: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('listNodeShares', 'id', id)
+            const localVarPath = `/nodes/{id}/shares`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns recently opened files for the current user, ordered by most recently opened first. Deleted or inaccessible files are excluded.
+         * @summary List recent files
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listRecentFiles: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/nodes/recent-files`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns active files and folders shared directly with the current user, including owner information and effective role.
+         * @summary List shared nodes
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listSharedNodes: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/nodes/shared`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns starred files and folders for the current user. Deleted or inaccessible nodes are excluded.
+         * @summary List starred nodes
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listStarredNodes: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/nodes/starred`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns trashed files and folders owned by the current user, newest deleted first.
+         * @summary List trashed items
+         * @param {number} [limit] Page size
+         * @param {string} [cursor] Opaque cursor from next_cursor of the previous response
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listTrash: async (limit?: number, cursor?: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/nodes/trash`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            if (limit !== undefined) {
+                localVarQueryParameter['limit'] = limit;
+            }
+
+            if (cursor !== undefined) {
+                localVarQueryParameter['cursor'] = cursor;
+            }
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Permanently deletes trashed files and folders, their versions, stored objects and search index entries.
+         * @summary Permanently delete nodes
+         * @param {RequestNodeIDs} requestNodeIDs Node IDs
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        purgeNodes: async (requestNodeIDs: RequestNodeIDs, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'requestNodeIDs' is not null or undefined
+            assertParamExists('purgeNodes', 'requestNodeIDs', requestNodeIDs)
+            const localVarPath = `/nodes/trash/purge`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(requestNodeIDs, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Records that the current user opened a file.
+         * @summary Record recent file
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        recordRecentFile: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('recordRecentFile', 'id', id)
+            const localVarPath = `/nodes/recent-files/{id}`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Removes a folder from the current user\'s favorites.
+         * @summary Remove favorite folder
+         * @param {string} id Folder id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        removeFavoriteFolder: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('removeFavoriteFolder', 'id', id)
+            const localVarPath = `/nodes/favorite-folders/{id}`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'DELETE', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Revokes a member\'s direct access to a file or folder. Only the owner can manage sharing.
+         * @summary Remove a node share
+         * @param {string} id Node id
+         * @param {string} userId Member user id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        removeNodeShare: async (id: string, userId: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('removeNodeShare', 'id', id)
+            // verify required parameter 'userId' is not null or undefined
+            assertParamExists('removeNodeShare', 'userId', userId)
+            const localVarPath = `/nodes/{id}/shares/{userId}`
+                .replace('{id}', encodeURIComponent(String(id)))
+                .replace('{userId}', encodeURIComponent(String(userId)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'DELETE', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Removes a file or folder from the current user\'s starred items.
+         * @summary Remove starred node
+         * @param {string} id Node id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        removeStarredNode: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('removeStarredNode', 'id', id)
+            const localVarPath = `/nodes/starred/{id}`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'DELETE', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Restores the specified trashed files and folders, including the contents deleted together with them.
+         * @summary Restore nodes from trash
+         * @param {RequestNodeIDs} requestNodeIDs Node IDs
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        restoreNodes: async (requestNodeIDs: RequestNodeIDs, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'requestNodeIDs' is not null or undefined
+            assertParamExists('restoreNodes', 'requestNodeIDs', requestNodeIDs)
+            const localVarPath = `/nodes/trash/restore`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(requestNodeIDs, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Soft-deletes the specified files and folders, including their contents, so they can be restored later.
+         * @summary Move nodes to trash
+         * @param {RequestNodeIDs} requestNodeIDs Node IDs
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        trashNodes: async (requestNodeIDs: RequestNodeIDs, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'requestNodeIDs' is not null or undefined
+            assertParamExists('trashNodes', 'requestNodeIDs', requestNodeIDs)
+            const localVarPath = `/nodes/trash`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(requestNodeIDs, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Grants a workspace member viewer or editor access to a file or folder. Only the owner can manage sharing.
+         * @summary Share a node with a member
+         * @param {string} id Node id
+         * @param {RequestNodeShare} requestNodeShare Member email and role
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        upsertNodeShare: async (id: string, requestNodeShare: RequestNodeShare, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('upsertNodeShare', 'id', id)
+            // verify required parameter 'requestNodeShare' is not null or undefined
+            assertParamExists('upsertNodeShare', 'requestNodeShare', requestNodeShare)
+            const localVarPath = `/nodes/{id}/shares`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(requestNodeShare, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
     }
 };
 
@@ -230,6 +1015,32 @@ export const NodesApiAxiosParamCreator = function (configuration?: Configuration
 export const NodesApiFp = function(configuration?: Configuration) {
     const localVarAxiosParamCreator = NodesApiAxiosParamCreator(configuration)
     return {
+        /**
+         * Adds a folder to the current user\'s favorites.
+         * @summary Add favorite folder
+         * @param {string} id Folder id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async addFavoriteFolder(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.addFavoriteFolder(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.addFavoriteFolder']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Adds a file or folder to the current user\'s starred items.
+         * @summary Add starred node
+         * @param {string} id Node id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async addStarredNode(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.addStarredNode(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.addStarredNode']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
         /**
          * Creates a folder under the given parent node.
          * @summary Create folder
@@ -241,6 +1052,73 @@ export const NodesApiFp = function(configuration?: Configuration) {
             const localVarAxiosArgs = await localVarAxiosParamCreator.createFolder(createFolderRequest, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['NodesApi.createFolder']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Creates a URL share link for a file or folder. Mode \"everyone\" allows anyone with the link to view/download it without signing in. Mode \"permitted\" requires sign-in and existing access. ttl_seconds = 0 means never expires.
+         * @summary Create a share link
+         * @param {string} id Node id
+         * @param {RequestShareLink} requestShareLink Share link mode and TTL
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async createNodeShareLink(id: string, requestShareLink: RequestShareLink, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ShareLink>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.createNodeShareLink(id, requestShareLink, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.createNodeShareLink']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Permanently deletes a share link so the URL can no longer be used. Only the owner can manage share links.
+         * @summary Delete a share link
+         * @param {string} id Node id
+         * @param {string} linkId Share link id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async deleteNodeShareLink(id: string, linkId: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.deleteNodeShareLink(id, linkId, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.deleteNodeShareLink']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns readable, non-deleted files matching the provided IDs, preserving request order.
+         * @summary Get files by IDs
+         * @param {RequestNodeIDs} requestNodeIDs File IDs
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getFilesByIDs(requestNodeIDs: RequestNodeIDs, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Array<FileItem>>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getFilesByIDs(requestNodeIDs, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.getFilesByIDs']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns readable, non-deleted folders matching the provided IDs, preserving request order.
+         * @summary Get folders by IDs
+         * @param {RequestNodeIDs} requestNodeIDs Folder IDs
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getFoldersByIDs(requestNodeIDs: RequestNodeIDs, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Array<FolderItem>>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getFoldersByIDs(requestNodeIDs, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.getFoldersByIDs']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns metadata, owner information, and the caller\'s effective role for a readable file or folder. Works for owned and shared nodes and is used when opening links by URL.
+         * @summary Get node details
+         * @param {string} id Node id (snowflake id as string)
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getNode(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<NodeDetails>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getNode(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.getNode']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
@@ -297,6 +1175,200 @@ export const NodesApiFp = function(configuration?: Configuration) {
             const localVarOperationServerBasePath = operationServerMap['NodesApi.listChildren']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
+        /**
+         * Returns favorite folders for the current user. Deleted or inaccessible folders are excluded.
+         * @summary List favorite folders
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listFavoriteFolders(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Array<FolderItem>>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listFavoriteFolders(options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.listFavoriteFolders']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns all public/URL share links created for a file or folder. Only the owner can manage share links.
+         * @summary List share links
+         * @param {string} id Node id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listNodeShareLinks(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ResponseShareLinks>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listNodeShareLinks(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.listNodeShareLinks']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns the owner and all members with direct access to a file or folder. Only the owner can manage sharing.
+         * @summary List node shares
+         * @param {string} id Node id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listNodeShares(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ResponseNodeShares>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listNodeShares(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.listNodeShares']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns recently opened files for the current user, ordered by most recently opened first. Deleted or inaccessible files are excluded.
+         * @summary List recent files
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listRecentFiles(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<Array<RecentFileItem>>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listRecentFiles(options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.listRecentFiles']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns active files and folders shared directly with the current user, including owner information and effective role.
+         * @summary List shared nodes
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listSharedNodes(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ResponseSharedNodes>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listSharedNodes(options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.listSharedNodes']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns starred files and folders for the current user. Deleted or inaccessible nodes are excluded.
+         * @summary List starred nodes
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listStarredNodes(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ResponseListing>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listStarredNodes(options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.listStarredNodes']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns trashed files and folders owned by the current user, newest deleted first.
+         * @summary List trashed items
+         * @param {number} [limit] Page size
+         * @param {string} [cursor] Opaque cursor from next_cursor of the previous response
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async listTrash(limit?: number, cursor?: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ResponseTrashListing>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.listTrash(limit, cursor, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.listTrash']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Permanently deletes trashed files and folders, their versions, stored objects and search index entries.
+         * @summary Permanently delete nodes
+         * @param {RequestNodeIDs} requestNodeIDs Node IDs
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async purgeNodes(requestNodeIDs: RequestNodeIDs, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.purgeNodes(requestNodeIDs, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.purgeNodes']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Records that the current user opened a file.
+         * @summary Record recent file
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async recordRecentFile(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.recordRecentFile(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.recordRecentFile']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Removes a folder from the current user\'s favorites.
+         * @summary Remove favorite folder
+         * @param {string} id Folder id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async removeFavoriteFolder(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.removeFavoriteFolder(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.removeFavoriteFolder']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Revokes a member\'s direct access to a file or folder. Only the owner can manage sharing.
+         * @summary Remove a node share
+         * @param {string} id Node id
+         * @param {string} userId Member user id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async removeNodeShare(id: string, userId: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.removeNodeShare(id, userId, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.removeNodeShare']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Removes a file or folder from the current user\'s starred items.
+         * @summary Remove starred node
+         * @param {string} id Node id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async removeStarredNode(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.removeStarredNode(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.removeStarredNode']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Restores the specified trashed files and folders, including the contents deleted together with them.
+         * @summary Restore nodes from trash
+         * @param {RequestNodeIDs} requestNodeIDs Node IDs
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async restoreNodes(requestNodeIDs: RequestNodeIDs, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.restoreNodes(requestNodeIDs, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.restoreNodes']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Soft-deletes the specified files and folders, including their contents, so they can be restored later.
+         * @summary Move nodes to trash
+         * @param {RequestNodeIDs} requestNodeIDs Node IDs
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async trashNodes(requestNodeIDs: RequestNodeIDs, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.trashNodes(requestNodeIDs, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.trashNodes']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Grants a workspace member viewer or editor access to a file or folder. Only the owner can manage sharing.
+         * @summary Share a node with a member
+         * @param {string} id Node id
+         * @param {RequestNodeShare} requestNodeShare Member email and role
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async upsertNodeShare(id: string, requestNodeShare: RequestNodeShare, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<NodeShare>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.upsertNodeShare(id, requestNodeShare, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.upsertNodeShare']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
     }
 };
 
@@ -307,6 +1379,26 @@ export const NodesApiFactory = function (configuration?: Configuration, basePath
     const localVarFp = NodesApiFp(configuration)
     return {
         /**
+         * Adds a folder to the current user\'s favorites.
+         * @summary Add favorite folder
+         * @param {NodesApiAddFavoriteFolderRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        addFavoriteFolder(requestParameters: NodesApiAddFavoriteFolderRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.addFavoriteFolder(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Adds a file or folder to the current user\'s starred items.
+         * @summary Add starred node
+         * @param {NodesApiAddStarredNodeRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        addStarredNode(requestParameters: NodesApiAddStarredNodeRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.addStarredNode(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Creates a folder under the given parent node.
          * @summary Create folder
          * @param {NodesApiCreateFolderRequest} requestParameters Request parameters.
@@ -315,6 +1407,56 @@ export const NodesApiFactory = function (configuration?: Configuration, basePath
          */
         createFolder(requestParameters: NodesApiCreateFolderRequest, options?: RawAxiosRequestConfig): AxiosPromise<FolderItem> {
             return localVarFp.createFolder(requestParameters.createFolderRequest, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Creates a URL share link for a file or folder. Mode \"everyone\" allows anyone with the link to view/download it without signing in. Mode \"permitted\" requires sign-in and existing access. ttl_seconds = 0 means never expires.
+         * @summary Create a share link
+         * @param {NodesApiCreateNodeShareLinkRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        createNodeShareLink(requestParameters: NodesApiCreateNodeShareLinkRequest, options?: RawAxiosRequestConfig): AxiosPromise<ShareLink> {
+            return localVarFp.createNodeShareLink(requestParameters.id, requestParameters.requestShareLink, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Permanently deletes a share link so the URL can no longer be used. Only the owner can manage share links.
+         * @summary Delete a share link
+         * @param {NodesApiDeleteNodeShareLinkRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        deleteNodeShareLink(requestParameters: NodesApiDeleteNodeShareLinkRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.deleteNodeShareLink(requestParameters.id, requestParameters.linkId, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns readable, non-deleted files matching the provided IDs, preserving request order.
+         * @summary Get files by IDs
+         * @param {NodesApiGetFilesByIDsRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getFilesByIDs(requestParameters: NodesApiGetFilesByIDsRequest, options?: RawAxiosRequestConfig): AxiosPromise<Array<FileItem>> {
+            return localVarFp.getFilesByIDs(requestParameters.requestNodeIDs, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns readable, non-deleted folders matching the provided IDs, preserving request order.
+         * @summary Get folders by IDs
+         * @param {NodesApiGetFoldersByIDsRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getFoldersByIDs(requestParameters: NodesApiGetFoldersByIDsRequest, options?: RawAxiosRequestConfig): AxiosPromise<Array<FolderItem>> {
+            return localVarFp.getFoldersByIDs(requestParameters.requestNodeIDs, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns metadata, owner information, and the caller\'s effective role for a readable file or folder. Works for owned and shared nodes and is used when opening links by URL.
+         * @summary Get node details
+         * @param {NodesApiGetNodeRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getNode(requestParameters: NodesApiGetNodeRequest, options?: RawAxiosRequestConfig): AxiosPromise<NodeDetails> {
+            return localVarFp.getNode(requestParameters.id, options).then((request) => request(axios, basePath));
         },
         /**
          * Returns the caller\'s root node. Its id is the parent_id for uploads and new folders in the root.
@@ -355,6 +1497,152 @@ export const NodesApiFactory = function (configuration?: Configuration, basePath
         listChildren(requestParameters: NodesApiListChildrenRequest, options?: RawAxiosRequestConfig): AxiosPromise<ResponseListing> {
             return localVarFp.listChildren(requestParameters.id, requestParameters.limit, requestParameters.cursor, options).then((request) => request(axios, basePath));
         },
+        /**
+         * Returns favorite folders for the current user. Deleted or inaccessible folders are excluded.
+         * @summary List favorite folders
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listFavoriteFolders(options?: RawAxiosRequestConfig): AxiosPromise<Array<FolderItem>> {
+            return localVarFp.listFavoriteFolders(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns all public/URL share links created for a file or folder. Only the owner can manage share links.
+         * @summary List share links
+         * @param {NodesApiListNodeShareLinksRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listNodeShareLinks(requestParameters: NodesApiListNodeShareLinksRequest, options?: RawAxiosRequestConfig): AxiosPromise<ResponseShareLinks> {
+            return localVarFp.listNodeShareLinks(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns the owner and all members with direct access to a file or folder. Only the owner can manage sharing.
+         * @summary List node shares
+         * @param {NodesApiListNodeSharesRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listNodeShares(requestParameters: NodesApiListNodeSharesRequest, options?: RawAxiosRequestConfig): AxiosPromise<ResponseNodeShares> {
+            return localVarFp.listNodeShares(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns recently opened files for the current user, ordered by most recently opened first. Deleted or inaccessible files are excluded.
+         * @summary List recent files
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listRecentFiles(options?: RawAxiosRequestConfig): AxiosPromise<Array<RecentFileItem>> {
+            return localVarFp.listRecentFiles(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns active files and folders shared directly with the current user, including owner information and effective role.
+         * @summary List shared nodes
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listSharedNodes(options?: RawAxiosRequestConfig): AxiosPromise<ResponseSharedNodes> {
+            return localVarFp.listSharedNodes(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns starred files and folders for the current user. Deleted or inaccessible nodes are excluded.
+         * @summary List starred nodes
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listStarredNodes(options?: RawAxiosRequestConfig): AxiosPromise<ResponseListing> {
+            return localVarFp.listStarredNodes(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns trashed files and folders owned by the current user, newest deleted first.
+         * @summary List trashed items
+         * @param {NodesApiListTrashRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        listTrash(requestParameters: NodesApiListTrashRequest = {}, options?: RawAxiosRequestConfig): AxiosPromise<ResponseTrashListing> {
+            return localVarFp.listTrash(requestParameters.limit, requestParameters.cursor, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Permanently deletes trashed files and folders, their versions, stored objects and search index entries.
+         * @summary Permanently delete nodes
+         * @param {NodesApiPurgeNodesRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        purgeNodes(requestParameters: NodesApiPurgeNodesRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.purgeNodes(requestParameters.requestNodeIDs, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Records that the current user opened a file.
+         * @summary Record recent file
+         * @param {NodesApiRecordRecentFileRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        recordRecentFile(requestParameters: NodesApiRecordRecentFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.recordRecentFile(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Removes a folder from the current user\'s favorites.
+         * @summary Remove favorite folder
+         * @param {NodesApiRemoveFavoriteFolderRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        removeFavoriteFolder(requestParameters: NodesApiRemoveFavoriteFolderRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.removeFavoriteFolder(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Revokes a member\'s direct access to a file or folder. Only the owner can manage sharing.
+         * @summary Remove a node share
+         * @param {NodesApiRemoveNodeShareRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        removeNodeShare(requestParameters: NodesApiRemoveNodeShareRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.removeNodeShare(requestParameters.id, requestParameters.userId, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Removes a file or folder from the current user\'s starred items.
+         * @summary Remove starred node
+         * @param {NodesApiRemoveStarredNodeRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        removeStarredNode(requestParameters: NodesApiRemoveStarredNodeRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.removeStarredNode(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Restores the specified trashed files and folders, including the contents deleted together with them.
+         * @summary Restore nodes from trash
+         * @param {NodesApiRestoreNodesRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        restoreNodes(requestParameters: NodesApiRestoreNodesRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.restoreNodes(requestParameters.requestNodeIDs, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Soft-deletes the specified files and folders, including their contents, so they can be restored later.
+         * @summary Move nodes to trash
+         * @param {NodesApiTrashNodesRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        trashNodes(requestParameters: NodesApiTrashNodesRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.trashNodes(requestParameters.requestNodeIDs, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Grants a workspace member viewer or editor access to a file or folder. Only the owner can manage sharing.
+         * @summary Share a node with a member
+         * @param {NodesApiUpsertNodeShareRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        upsertNodeShare(requestParameters: NodesApiUpsertNodeShareRequest, options?: RawAxiosRequestConfig): AxiosPromise<NodeShare> {
+            return localVarFp.upsertNodeShare(requestParameters.id, requestParameters.requestNodeShare, options).then((request) => request(axios, basePath));
+        },
     };
 };
 
@@ -363,6 +1651,24 @@ export const NodesApiFactory = function (configuration?: Configuration, basePath
  */
 export interface NodesApiInterface {
     /**
+     * Adds a folder to the current user\'s favorites.
+     * @summary Add favorite folder
+     * @param {NodesApiAddFavoriteFolderRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    addFavoriteFolder(requestParameters: NodesApiAddFavoriteFolderRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Adds a file or folder to the current user\'s starred items.
+     * @summary Add starred node
+     * @param {NodesApiAddStarredNodeRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    addStarredNode(requestParameters: NodesApiAddStarredNodeRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
      * Creates a folder under the given parent node.
      * @summary Create folder
      * @param {NodesApiCreateFolderRequest} requestParameters Request parameters.
@@ -370,6 +1676,51 @@ export interface NodesApiInterface {
      * @throws {RequiredError}
      */
     createFolder(requestParameters: NodesApiCreateFolderRequest, options?: RawAxiosRequestConfig): AxiosPromise<FolderItem>;
+
+    /**
+     * Creates a URL share link for a file or folder. Mode \"everyone\" allows anyone with the link to view/download it without signing in. Mode \"permitted\" requires sign-in and existing access. ttl_seconds = 0 means never expires.
+     * @summary Create a share link
+     * @param {NodesApiCreateNodeShareLinkRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    createNodeShareLink(requestParameters: NodesApiCreateNodeShareLinkRequest, options?: RawAxiosRequestConfig): AxiosPromise<ShareLink>;
+
+    /**
+     * Permanently deletes a share link so the URL can no longer be used. Only the owner can manage share links.
+     * @summary Delete a share link
+     * @param {NodesApiDeleteNodeShareLinkRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    deleteNodeShareLink(requestParameters: NodesApiDeleteNodeShareLinkRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Returns readable, non-deleted files matching the provided IDs, preserving request order.
+     * @summary Get files by IDs
+     * @param {NodesApiGetFilesByIDsRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    getFilesByIDs(requestParameters: NodesApiGetFilesByIDsRequest, options?: RawAxiosRequestConfig): AxiosPromise<Array<FileItem>>;
+
+    /**
+     * Returns readable, non-deleted folders matching the provided IDs, preserving request order.
+     * @summary Get folders by IDs
+     * @param {NodesApiGetFoldersByIDsRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    getFoldersByIDs(requestParameters: NodesApiGetFoldersByIDsRequest, options?: RawAxiosRequestConfig): AxiosPromise<Array<FolderItem>>;
+
+    /**
+     * Returns metadata, owner information, and the caller\'s effective role for a readable file or folder. Works for owned and shared nodes and is used when opening links by URL.
+     * @summary Get node details
+     * @param {NodesApiGetNodeRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    getNode(requestParameters: NodesApiGetNodeRequest, options?: RawAxiosRequestConfig): AxiosPromise<NodeDetails>;
 
     /**
      * Returns the caller\'s root node. Its id is the parent_id for uploads and new folders in the root.
@@ -406,6 +1757,157 @@ export interface NodesApiInterface {
      */
     listChildren(requestParameters: NodesApiListChildrenRequest, options?: RawAxiosRequestConfig): AxiosPromise<ResponseListing>;
 
+    /**
+     * Returns favorite folders for the current user. Deleted or inaccessible folders are excluded.
+     * @summary List favorite folders
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    listFavoriteFolders(options?: RawAxiosRequestConfig): AxiosPromise<Array<FolderItem>>;
+
+    /**
+     * Returns all public/URL share links created for a file or folder. Only the owner can manage share links.
+     * @summary List share links
+     * @param {NodesApiListNodeShareLinksRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    listNodeShareLinks(requestParameters: NodesApiListNodeShareLinksRequest, options?: RawAxiosRequestConfig): AxiosPromise<ResponseShareLinks>;
+
+    /**
+     * Returns the owner and all members with direct access to a file or folder. Only the owner can manage sharing.
+     * @summary List node shares
+     * @param {NodesApiListNodeSharesRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    listNodeShares(requestParameters: NodesApiListNodeSharesRequest, options?: RawAxiosRequestConfig): AxiosPromise<ResponseNodeShares>;
+
+    /**
+     * Returns recently opened files for the current user, ordered by most recently opened first. Deleted or inaccessible files are excluded.
+     * @summary List recent files
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    listRecentFiles(options?: RawAxiosRequestConfig): AxiosPromise<Array<RecentFileItem>>;
+
+    /**
+     * Returns active files and folders shared directly with the current user, including owner information and effective role.
+     * @summary List shared nodes
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    listSharedNodes(options?: RawAxiosRequestConfig): AxiosPromise<ResponseSharedNodes>;
+
+    /**
+     * Returns starred files and folders for the current user. Deleted or inaccessible nodes are excluded.
+     * @summary List starred nodes
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    listStarredNodes(options?: RawAxiosRequestConfig): AxiosPromise<ResponseListing>;
+
+    /**
+     * Returns trashed files and folders owned by the current user, newest deleted first.
+     * @summary List trashed items
+     * @param {NodesApiListTrashRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    listTrash(requestParameters?: NodesApiListTrashRequest, options?: RawAxiosRequestConfig): AxiosPromise<ResponseTrashListing>;
+
+    /**
+     * Permanently deletes trashed files and folders, their versions, stored objects and search index entries.
+     * @summary Permanently delete nodes
+     * @param {NodesApiPurgeNodesRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    purgeNodes(requestParameters: NodesApiPurgeNodesRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Records that the current user opened a file.
+     * @summary Record recent file
+     * @param {NodesApiRecordRecentFileRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    recordRecentFile(requestParameters: NodesApiRecordRecentFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Removes a folder from the current user\'s favorites.
+     * @summary Remove favorite folder
+     * @param {NodesApiRemoveFavoriteFolderRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    removeFavoriteFolder(requestParameters: NodesApiRemoveFavoriteFolderRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Revokes a member\'s direct access to a file or folder. Only the owner can manage sharing.
+     * @summary Remove a node share
+     * @param {NodesApiRemoveNodeShareRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    removeNodeShare(requestParameters: NodesApiRemoveNodeShareRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Removes a file or folder from the current user\'s starred items.
+     * @summary Remove starred node
+     * @param {NodesApiRemoveStarredNodeRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    removeStarredNode(requestParameters: NodesApiRemoveStarredNodeRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Restores the specified trashed files and folders, including the contents deleted together with them.
+     * @summary Restore nodes from trash
+     * @param {NodesApiRestoreNodesRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    restoreNodes(requestParameters: NodesApiRestoreNodesRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Soft-deletes the specified files and folders, including their contents, so they can be restored later.
+     * @summary Move nodes to trash
+     * @param {NodesApiTrashNodesRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    trashNodes(requestParameters: NodesApiTrashNodesRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Grants a workspace member viewer or editor access to a file or folder. Only the owner can manage sharing.
+     * @summary Share a node with a member
+     * @param {NodesApiUpsertNodeShareRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    upsertNodeShare(requestParameters: NodesApiUpsertNodeShareRequest, options?: RawAxiosRequestConfig): AxiosPromise<NodeShare>;
+
+}
+
+/**
+ * Request parameters for addFavoriteFolder operation in NodesApi.
+ */
+export interface NodesApiAddFavoriteFolderRequest {
+    /**
+     * Folder id
+     */
+    readonly id: string
+}
+
+/**
+ * Request parameters for addStarredNode operation in NodesApi.
+ */
+export interface NodesApiAddStarredNodeRequest {
+    /**
+     * Node id
+     */
+    readonly id: string
 }
 
 /**
@@ -416,6 +1918,66 @@ export interface NodesApiCreateFolderRequest {
      * Folder details
      */
     readonly createFolderRequest: CreateFolderRequest
+}
+
+/**
+ * Request parameters for createNodeShareLink operation in NodesApi.
+ */
+export interface NodesApiCreateNodeShareLinkRequest {
+    /**
+     * Node id
+     */
+    readonly id: string
+
+    /**
+     * Share link mode and TTL
+     */
+    readonly requestShareLink: RequestShareLink
+}
+
+/**
+ * Request parameters for deleteNodeShareLink operation in NodesApi.
+ */
+export interface NodesApiDeleteNodeShareLinkRequest {
+    /**
+     * Node id
+     */
+    readonly id: string
+
+    /**
+     * Share link id
+     */
+    readonly linkId: string
+}
+
+/**
+ * Request parameters for getFilesByIDs operation in NodesApi.
+ */
+export interface NodesApiGetFilesByIDsRequest {
+    /**
+     * File IDs
+     */
+    readonly requestNodeIDs: RequestNodeIDs
+}
+
+/**
+ * Request parameters for getFoldersByIDs operation in NodesApi.
+ */
+export interface NodesApiGetFoldersByIDsRequest {
+    /**
+     * Folder IDs
+     */
+    readonly requestNodeIDs: RequestNodeIDs
+}
+
+/**
+ * Request parameters for getNode operation in NodesApi.
+ */
+export interface NodesApiGetNodeRequest {
+    /**
+     * Node id (snowflake id as string)
+     */
+    readonly id: string
 }
 
 /**
@@ -464,9 +2026,156 @@ export interface NodesApiListChildrenRequest {
 }
 
 /**
+ * Request parameters for listNodeShareLinks operation in NodesApi.
+ */
+export interface NodesApiListNodeShareLinksRequest {
+    /**
+     * Node id
+     */
+    readonly id: string
+}
+
+/**
+ * Request parameters for listNodeShares operation in NodesApi.
+ */
+export interface NodesApiListNodeSharesRequest {
+    /**
+     * Node id
+     */
+    readonly id: string
+}
+
+/**
+ * Request parameters for listTrash operation in NodesApi.
+ */
+export interface NodesApiListTrashRequest {
+    /**
+     * Page size
+     */
+    readonly limit?: number
+
+    /**
+     * Opaque cursor from next_cursor of the previous response
+     */
+    readonly cursor?: string
+}
+
+/**
+ * Request parameters for purgeNodes operation in NodesApi.
+ */
+export interface NodesApiPurgeNodesRequest {
+    /**
+     * Node IDs
+     */
+    readonly requestNodeIDs: RequestNodeIDs
+}
+
+/**
+ * Request parameters for recordRecentFile operation in NodesApi.
+ */
+export interface NodesApiRecordRecentFileRequest {
+    /**
+     * File id
+     */
+    readonly id: string
+}
+
+/**
+ * Request parameters for removeFavoriteFolder operation in NodesApi.
+ */
+export interface NodesApiRemoveFavoriteFolderRequest {
+    /**
+     * Folder id
+     */
+    readonly id: string
+}
+
+/**
+ * Request parameters for removeNodeShare operation in NodesApi.
+ */
+export interface NodesApiRemoveNodeShareRequest {
+    /**
+     * Node id
+     */
+    readonly id: string
+
+    /**
+     * Member user id
+     */
+    readonly userId: string
+}
+
+/**
+ * Request parameters for removeStarredNode operation in NodesApi.
+ */
+export interface NodesApiRemoveStarredNodeRequest {
+    /**
+     * Node id
+     */
+    readonly id: string
+}
+
+/**
+ * Request parameters for restoreNodes operation in NodesApi.
+ */
+export interface NodesApiRestoreNodesRequest {
+    /**
+     * Node IDs
+     */
+    readonly requestNodeIDs: RequestNodeIDs
+}
+
+/**
+ * Request parameters for trashNodes operation in NodesApi.
+ */
+export interface NodesApiTrashNodesRequest {
+    /**
+     * Node IDs
+     */
+    readonly requestNodeIDs: RequestNodeIDs
+}
+
+/**
+ * Request parameters for upsertNodeShare operation in NodesApi.
+ */
+export interface NodesApiUpsertNodeShareRequest {
+    /**
+     * Node id
+     */
+    readonly id: string
+
+    /**
+     * Member email and role
+     */
+    readonly requestNodeShare: RequestNodeShare
+}
+
+/**
  * NodesApi - object-oriented interface
  */
 export class NodesApi extends BaseAPI implements NodesApiInterface {
+    /**
+     * Adds a folder to the current user\'s favorites.
+     * @summary Add favorite folder
+     * @param {NodesApiAddFavoriteFolderRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public addFavoriteFolder(requestParameters: NodesApiAddFavoriteFolderRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).addFavoriteFolder(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Adds a file or folder to the current user\'s starred items.
+     * @summary Add starred node
+     * @param {NodesApiAddStarredNodeRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public addStarredNode(requestParameters: NodesApiAddStarredNodeRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).addStarredNode(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
     /**
      * Creates a folder under the given parent node.
      * @summary Create folder
@@ -476,6 +2185,61 @@ export class NodesApi extends BaseAPI implements NodesApiInterface {
      */
     public createFolder(requestParameters: NodesApiCreateFolderRequest, options?: RawAxiosRequestConfig) {
         return NodesApiFp(this.configuration).createFolder(requestParameters.createFolderRequest, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Creates a URL share link for a file or folder. Mode \"everyone\" allows anyone with the link to view/download it without signing in. Mode \"permitted\" requires sign-in and existing access. ttl_seconds = 0 means never expires.
+     * @summary Create a share link
+     * @param {NodesApiCreateNodeShareLinkRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public createNodeShareLink(requestParameters: NodesApiCreateNodeShareLinkRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).createNodeShareLink(requestParameters.id, requestParameters.requestShareLink, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Permanently deletes a share link so the URL can no longer be used. Only the owner can manage share links.
+     * @summary Delete a share link
+     * @param {NodesApiDeleteNodeShareLinkRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public deleteNodeShareLink(requestParameters: NodesApiDeleteNodeShareLinkRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).deleteNodeShareLink(requestParameters.id, requestParameters.linkId, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns readable, non-deleted files matching the provided IDs, preserving request order.
+     * @summary Get files by IDs
+     * @param {NodesApiGetFilesByIDsRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getFilesByIDs(requestParameters: NodesApiGetFilesByIDsRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).getFilesByIDs(requestParameters.requestNodeIDs, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns readable, non-deleted folders matching the provided IDs, preserving request order.
+     * @summary Get folders by IDs
+     * @param {NodesApiGetFoldersByIDsRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getFoldersByIDs(requestParameters: NodesApiGetFoldersByIDsRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).getFoldersByIDs(requestParameters.requestNodeIDs, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns metadata, owner information, and the caller\'s effective role for a readable file or folder. Works for owned and shared nodes and is used when opening links by URL.
+     * @summary Get node details
+     * @param {NodesApiGetNodeRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getNode(requestParameters: NodesApiGetNodeRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).getNode(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**
@@ -519,6 +2283,167 @@ export class NodesApi extends BaseAPI implements NodesApiInterface {
      */
     public listChildren(requestParameters: NodesApiListChildrenRequest, options?: RawAxiosRequestConfig) {
         return NodesApiFp(this.configuration).listChildren(requestParameters.id, requestParameters.limit, requestParameters.cursor, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns favorite folders for the current user. Deleted or inaccessible folders are excluded.
+     * @summary List favorite folders
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listFavoriteFolders(options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).listFavoriteFolders(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns all public/URL share links created for a file or folder. Only the owner can manage share links.
+     * @summary List share links
+     * @param {NodesApiListNodeShareLinksRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listNodeShareLinks(requestParameters: NodesApiListNodeShareLinksRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).listNodeShareLinks(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns the owner and all members with direct access to a file or folder. Only the owner can manage sharing.
+     * @summary List node shares
+     * @param {NodesApiListNodeSharesRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listNodeShares(requestParameters: NodesApiListNodeSharesRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).listNodeShares(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns recently opened files for the current user, ordered by most recently opened first. Deleted or inaccessible files are excluded.
+     * @summary List recent files
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listRecentFiles(options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).listRecentFiles(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns active files and folders shared directly with the current user, including owner information and effective role.
+     * @summary List shared nodes
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listSharedNodes(options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).listSharedNodes(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns starred files and folders for the current user. Deleted or inaccessible nodes are excluded.
+     * @summary List starred nodes
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listStarredNodes(options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).listStarredNodes(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns trashed files and folders owned by the current user, newest deleted first.
+     * @summary List trashed items
+     * @param {NodesApiListTrashRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public listTrash(requestParameters: NodesApiListTrashRequest = {}, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).listTrash(requestParameters.limit, requestParameters.cursor, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Permanently deletes trashed files and folders, their versions, stored objects and search index entries.
+     * @summary Permanently delete nodes
+     * @param {NodesApiPurgeNodesRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public purgeNodes(requestParameters: NodesApiPurgeNodesRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).purgeNodes(requestParameters.requestNodeIDs, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Records that the current user opened a file.
+     * @summary Record recent file
+     * @param {NodesApiRecordRecentFileRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public recordRecentFile(requestParameters: NodesApiRecordRecentFileRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).recordRecentFile(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Removes a folder from the current user\'s favorites.
+     * @summary Remove favorite folder
+     * @param {NodesApiRemoveFavoriteFolderRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public removeFavoriteFolder(requestParameters: NodesApiRemoveFavoriteFolderRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).removeFavoriteFolder(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Revokes a member\'s direct access to a file or folder. Only the owner can manage sharing.
+     * @summary Remove a node share
+     * @param {NodesApiRemoveNodeShareRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public removeNodeShare(requestParameters: NodesApiRemoveNodeShareRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).removeNodeShare(requestParameters.id, requestParameters.userId, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Removes a file or folder from the current user\'s starred items.
+     * @summary Remove starred node
+     * @param {NodesApiRemoveStarredNodeRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public removeStarredNode(requestParameters: NodesApiRemoveStarredNodeRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).removeStarredNode(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Restores the specified trashed files and folders, including the contents deleted together with them.
+     * @summary Restore nodes from trash
+     * @param {NodesApiRestoreNodesRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public restoreNodes(requestParameters: NodesApiRestoreNodesRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).restoreNodes(requestParameters.requestNodeIDs, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Soft-deletes the specified files and folders, including their contents, so they can be restored later.
+     * @summary Move nodes to trash
+     * @param {NodesApiTrashNodesRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public trashNodes(requestParameters: NodesApiTrashNodesRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).trashNodes(requestParameters.requestNodeIDs, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Grants a workspace member viewer or editor access to a file or folder. Only the owner can manage sharing.
+     * @summary Share a node with a member
+     * @param {NodesApiUpsertNodeShareRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public upsertNodeShare(requestParameters: NodesApiUpsertNodeShareRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).upsertNodeShare(requestParameters.id, requestParameters.requestNodeShare, options).then((request) => request(this.axios, this.basePath));
     }
 }
 

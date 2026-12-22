@@ -15,6 +15,1196 @@ jsonSchemaDialect: https://spec.openapis.org/oas/3.1/dialect/base
 servers:
   - url: https://localhost:3000
 paths:
+  /admin/ai/models:
+    get:
+      tags:
+        - admin
+      summary: List provider models
+      description: Returns installed models and their capabilities for the selected provider.
+      operationId: listAdminAIModels
+      parameters:
+        - name: provider_id
+          in: query
+          description: Provider ID (defaults to the selected provider)
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResponseModels'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/ai/providers:
+    get:
+      tags:
+        - admin
+      summary: List AI providers
+      description: Returns configured AI providers without API keys.
+      operationId: listAdminAIProviders
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResponseProviders'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    post:
+      tags:
+        - admin
+      summary: Create an AI provider
+      description: Adds an AI provider. Ollama is supported in this version; additional provider kinds can be added through the Provider adapter interface.
+      operationId: createAdminAIProvider
+      requestBody:
+        description: Provider configuration
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminRequestProvider'
+        required: true
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProvider'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/ai/providers/{id}:
+    delete:
+      tags:
+        - admin
+      summary: Delete an AI provider
+      description: Deletes an AI provider that is not currently selected in AI settings.
+      operationId: deleteAdminAIProvider
+      parameters:
+        - name: id
+          in: path
+          description: Provider ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    patch:
+      tags:
+        - admin
+      summary: Update an AI provider
+      description: Updates provider name, base URL, API key, or enabled state.
+      operationId: updateAdminAIProvider
+      parameters:
+        - name: id
+          in: path
+          description: Provider ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Provider configuration
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminRequestProvider'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProvider'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/ai/providers/{id}/test:
+    post:
+      tags:
+        - admin
+      summary: Test an AI provider
+      description: Calls the provider model listing endpoint and reports success or the connection error.
+      operationId: testAdminAIProvider
+      parameters:
+        - name: id
+          in: path
+          description: Provider ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProviderTestResponse'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/ai/reindex:
+    post:
+      tags:
+        - admin
+      summary: Reindex all files
+      description: Marks all active files as pending and queues them for embedding ingestion and search indexing.
+      operationId: adminReindex
+      responses:
+        "202":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReindexResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/ai/status:
+    get:
+      tags:
+        - admin
+      summary: Get AI and indexing status
+      description: Reports runtime model availability, provider errors, and file indexing counts.
+      operationId: getAdminAIStatus
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAIStatus'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/audit:
+    get:
+      tags:
+        - admin
+      summary: List admin activity
+      description: Returns administrative audit events, newest first.
+      operationId: listAdminAudit
+      parameters:
+        - name: limit
+          in: query
+          description: Page size
+          schema:
+            type: integer
+            format: int32
+            default: 100
+            maximum: 200
+            minimum: 1
+        - name: offset
+          in: query
+          description: Offset
+          schema:
+            type: integer
+            format: int32
+            default: 0
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResponseAudit'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/invitations:
+    get:
+      tags:
+        - admin
+      summary: List invitations
+      description: Returns pending, accepted, revoked, and expired invitations.
+      operationId: listAdminInvitations
+      parameters:
+        - name: limit
+          in: query
+          description: Page size
+          schema:
+            type: integer
+            format: int32
+            default: 200
+            maximum: 500
+            minimum: 1
+        - name: offset
+          in: query
+          description: Offset
+          schema:
+            type: integer
+            format: int32
+            default: 0
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResponseInvitations'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    post:
+      tags:
+        - admin
+      summary: Create an invitation
+      description: Creates an invitation and returns a copyable invite link. If SMTP is configured, an invitation email is also sent.
+      operationId: createAdminInvitation
+      requestBody:
+        description: Invitation details
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminRequestInvitation'
+        required: true
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminInvitationDelivery'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/invitations/{id}:
+    delete:
+      tags:
+        - admin
+      summary: Revoke an invitation
+      description: Revokes a pending invitation so its link can no longer be used.
+      operationId: revokeAdminInvitation
+      parameters:
+        - name: id
+          in: path
+          description: Invitation ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/invitations/{id}/resend:
+    post:
+      tags:
+        - admin
+      summary: Resend an invitation
+      description: Rotates the invite token, extends expiry, and returns a new copyable link. Sends email when SMTP is configured.
+      operationId: resendAdminInvitation
+      parameters:
+        - name: id
+          in: path
+          description: Invitation ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: New expiry
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminRequestResendInvitation'
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminInvitationDelivery'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/members:
+    get:
+      tags:
+        - admin
+      summary: List workspace members
+      description: Returns all members with role, disabled state, and storage usage.
+      operationId: listAdminMembers
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResponseMembers'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/members/{id}:
+    patch:
+      tags:
+        - admin
+      summary: Update a member
+      description: Promotes/demotes a system administrator or disables/reactivates a member. The last active administrator cannot be removed or disabled.
+      operationId: updateAdminMember
+      parameters:
+        - name: id
+          in: path
+          description: Member ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Member changes
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminRequestUpdateMember'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMember'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/members/{id}/revoke-sessions:
+    post:
+      tags:
+        - admin
+      summary: Revoke member sessions
+      description: Signs a member out of all active Kratos sessions.
+      operationId: revokeAdminMemberSessions
+      parameters:
+        - name: id
+          in: path
+          description: Member ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "502":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /admin/settings:
+    get:
+      tags:
+        - admin
+      summary: Get admin settings
+      description: Returns all instance settings and the optimistic concurrency version.
+      operationId: getAdminSettings
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResponseSettings'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    patch:
+      tags:
+        - admin
+      summary: Update admin settings
+      description: Validates and saves instance settings. Requires the current settings version and returns 409 on conflict.
+      operationId: updateAdminSettings
+      requestBody:
+        description: Updated settings
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminRequestSettings'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResponseSettings'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /auth/invitations/{token}:
+    get:
+      tags:
+        - invitations
+      summary: Validate an invitation token
+      description: Checks whether an invitation token is pending and still valid. Used by the registration page.
+      operationId: validateInvitation
+      parameters:
+        - name: token
+          in: path
+          description: Invitation token
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminInvitationValidation'
+  /chat/conversations:
+    get:
+      tags:
+        - chat
+      summary: List AI conversations
+      description: Returns the current user's conversations ordered by most recently updated, including both Files searches and Chat turns.
+      operationId: listChatConversations
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of conversations
+          schema:
+            type: integer
+            format: int32
+            default: 50
+            maximum: 100
+            minimum: 1
+        - name: mode
+          in: query
+          description: Filter by conversation mode
+          schema:
+            type: string
+            enum:
+              - files
+              - chat
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseConversations'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    delete:
+      tags:
+        - chat
+      summary: Clear AI history
+      description: Deletes all conversations and turns for the current user.
+      operationId: deleteAllChatConversations
+      responses:
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /chat/conversations/{id}:
+    get:
+      tags:
+        - chat
+      summary: Get AI conversation
+      description: Returns a conversation and all its turns, including search results, citations, and tool traces.
+      operationId: getChatConversation
+      parameters:
+        - name: id
+          in: path
+          description: Conversation ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatConversationDetail'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    delete:
+      tags:
+        - chat
+      summary: Delete AI conversation
+      description: Deletes a conversation and all of its turns.
+      operationId: deleteChatConversation
+      parameters:
+        - name: id
+          in: path
+          description: Conversation ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    patch:
+      tags:
+        - chat
+      summary: Rename AI conversation
+      description: Updates the title of a conversation owned by the current user.
+      operationId: renameChatConversation
+      parameters:
+        - name: id
+          in: path
+          description: Conversation ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: New title
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestRename'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatConversation'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /chat/messages:
+    post:
+      tags:
+        - chat
+      summary: Stream a chat response
+      description: 'Starts or continues a chat conversation and streams events as text/event-stream: meta, status, tool_call, tool_result, token, done, error. If conversation_id is omitted, a new conversation is created when history saving is enabled. When history saving is disabled, pass recent turns in history for multi-turn context and nothing is persisted.'
+      operationId: streamChatMessage
+      requestBody:
+        description: Chat message request
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestMessage'
+        required: true
+      responses:
+        "200":
+          description: SSE stream
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "503":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /chat/searches:
+    post:
+      tags:
+        - chat
+      summary: Search files and record history
+      description: Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. If conversation_id is omitted, a new conversation is created when history is enabled.
+      operationId: searchChatFiles
+      requestBody:
+        description: Files search request
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestSearch'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatTurn'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /chat/status:
+    get:
+      tags:
+        - chat
+      summary: Get chat status
+      description: Reports whether the configured chat model is available and which capabilities are enabled.
+      operationId: getChatStatus
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseChatStatus'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/index:
+    post:
+      tags:
+        - files
+      summary: Reindex all files for AI Search
+      description: Queues all active files owned by the current user for embedding ingestion and resets their AI status to pending.
+      operationId: reindexFiles
+      responses:
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
   /files/nodes/{id}/download:
     get:
       tags:
@@ -49,6 +1239,51 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
         "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/nodes/{id}/index:
+    post:
+      tags:
+        - files
+      summary: Reindex file for AI Search
+      description: Queues the file for embedding ingestion into the AI search index and sets its AI status to pending.
+      operationId: indexFile
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
           description: Success
           content:
             application/json:
@@ -219,6 +1454,77 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
+  /instance:
+    get:
+      tags:
+        - instance
+      summary: Get public instance settings
+      description: Returns workspace name, registration mode, and safe default settings. Does not require authentication.
+      operationId: getInstance
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPublicInstance'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}:
+    get:
+      tags:
+        - nodes
+      summary: Get node details
+      description: Returns metadata, owner information, and the caller's effective role for a readable file or folder. Works for owned and shared nodes and is used when opening links by URL.
+      operationId: getNode
+      parameters:
+        - name: id
+          in: path
+          description: Node id (snowflake id as string)
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeDetails'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
   /nodes/{id}/ancestors:
     get:
       tags:
@@ -325,6 +1631,470 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}/share-links:
+    get:
+      tags:
+        - nodes
+      summary: List share links
+      description: Returns all public/URL share links created for a file or folder. Only the owner can manage share links.
+      operationId: listNodeShareLinks
+      parameters:
+        - name: id
+          in: path
+          description: Node id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseShareLinks'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    post:
+      tags:
+        - nodes
+      summary: Create a share link
+      description: Creates a URL share link for a file or folder. Mode "everyone" allows anyone with the link to view/download it without signing in. Mode "permitted" requires sign-in and existing access. ttl_seconds = 0 means never expires.
+      operationId: createNodeShareLink
+      parameters:
+        - name: id
+          in: path
+          description: Node id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Share link mode and TTL
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestShareLink'
+        required: true
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareLink'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}/share-links/{linkId}:
+    delete:
+      tags:
+        - nodes
+      summary: Delete a share link
+      description: Permanently deletes a share link so the URL can no longer be used. Only the owner can manage share links.
+      operationId: deleteNodeShareLink
+      parameters:
+        - name: id
+          in: path
+          description: Node id
+          required: true
+          schema:
+            type: string
+        - name: linkId
+          in: path
+          description: Share link id
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}/shares:
+    get:
+      tags:
+        - nodes
+      summary: List node shares
+      description: Returns the owner and all members with direct access to a file or folder. Only the owner can manage sharing.
+      operationId: listNodeShares
+      parameters:
+        - name: id
+          in: path
+          description: Node id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseNodeShares'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    put:
+      tags:
+        - nodes
+      summary: Share a node with a member
+      description: Grants a workspace member viewer or editor access to a file or folder. Only the owner can manage sharing.
+      operationId: upsertNodeShare
+      parameters:
+        - name: id
+          in: path
+          description: Node id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Member email and role
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestNodeShare'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeShare'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}/shares/{userId}:
+    delete:
+      tags:
+        - nodes
+      summary: Remove a node share
+      description: Revokes a member's direct access to a file or folder. Only the owner can manage sharing.
+      operationId: removeNodeShare
+      parameters:
+        - name: id
+          in: path
+          description: Node id
+          required: true
+          schema:
+            type: string
+        - name: userId
+          in: path
+          description: Member user id
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/favorite-folders:
+    get:
+      tags:
+        - nodes
+      summary: List favorite folders
+      description: Returns favorite folders for the current user. Deleted or inaccessible folders are excluded.
+      operationId: listFavoriteFolders
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FolderItem'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/favorite-folders/{id}:
+    put:
+      tags:
+        - nodes
+      summary: Add favorite folder
+      description: Adds a folder to the current user's favorites.
+      operationId: addFavoriteFolder
+      parameters:
+        - name: id
+          in: path
+          description: Folder id
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    delete:
+      tags:
+        - nodes
+      summary: Remove favorite folder
+      description: Removes a folder from the current user's favorites.
+      operationId: removeFavoriteFolder
+      parameters:
+        - name: id
+          in: path
+          description: Folder id
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/files/by-ids:
+    post:
+      tags:
+        - nodes
+      summary: Get files by IDs
+      description: Returns readable, non-deleted files matching the provided IDs, preserving request order.
+      operationId: getFilesByIDs
+      requestBody:
+        description: File IDs
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestNodeIDs'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FileItem'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
   /nodes/folders:
     post:
       tags:
@@ -371,6 +2141,120 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
         "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/folders/by-ids:
+    post:
+      tags:
+        - nodes
+      summary: Get folders by IDs
+      description: Returns readable, non-deleted folders matching the provided IDs, preserving request order.
+      operationId: getFoldersByIDs
+      requestBody:
+        description: Folder IDs
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestNodeIDs'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FolderItem'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/recent-files:
+    get:
+      tags:
+        - nodes
+      summary: List recent files
+      description: Returns recently opened files for the current user, ordered by most recently opened first. Deleted or inaccessible files are excluded.
+      operationId: listRecentFiles
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RecentFileItem'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/recent-files/{id}:
+    put:
+      tags:
+        - nodes
+      summary: Record recent file
+      description: Records that the current user opened a file.
+      operationId: recordRecentFile
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
           description: Success
           content:
             application/json:
@@ -444,6 +2328,705 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
         "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/shared:
+    get:
+      tags:
+        - nodes
+      summary: List shared nodes
+      description: Returns active files and folders shared directly with the current user, including owner information and effective role.
+      operationId: listSharedNodes
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseSharedNodes'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/starred:
+    get:
+      tags:
+        - nodes
+      summary: List starred nodes
+      description: Returns starred files and folders for the current user. Deleted or inaccessible nodes are excluded.
+      operationId: listStarredNodes
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseListing'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/starred/{id}:
+    put:
+      tags:
+        - nodes
+      summary: Add starred node
+      description: Adds a file or folder to the current user's starred items.
+      operationId: addStarredNode
+      parameters:
+        - name: id
+          in: path
+          description: Node id
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    delete:
+      tags:
+        - nodes
+      summary: Remove starred node
+      description: Removes a file or folder from the current user's starred items.
+      operationId: removeStarredNode
+      parameters:
+        - name: id
+          in: path
+          description: Node id
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/trash:
+    get:
+      tags:
+        - nodes
+      summary: List trashed items
+      description: Returns trashed files and folders owned by the current user, newest deleted first.
+      operationId: listTrash
+      parameters:
+        - name: limit
+          in: query
+          description: Page size
+          schema:
+            type: integer
+            format: int32
+            default: 100
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: Opaque cursor from next_cursor of the previous response
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseTrashListing'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    post:
+      tags:
+        - nodes
+      summary: Move nodes to trash
+      description: Soft-deletes the specified files and folders, including their contents, so they can be restored later.
+      operationId: trashNodes
+      requestBody:
+        description: Node IDs
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestNodeIDs'
+        required: true
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/trash/purge:
+    post:
+      tags:
+        - nodes
+      summary: Permanently delete nodes
+      description: Permanently deletes trashed files and folders, their versions, stored objects and search index entries.
+      operationId: purgeNodes
+      requestBody:
+        description: Node IDs
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestNodeIDs'
+        required: true
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/trash/restore:
+    post:
+      tags:
+        - nodes
+      summary: Restore nodes from trash
+      description: Restores the specified trashed files and folders, including the contents deleted together with them.
+      operationId: restoreNodes
+      requestBody:
+        description: Node IDs
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestNodeIDs'
+        required: true
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /search/ai:
+    get:
+      tags:
+        - search
+      summary: Semantic file search
+      description: Searches the current user's ingested files using natural-language similarity from embeddings stored in Qdrant.
+      operationId: aiSearchFiles
+      parameters:
+        - name: q
+          in: query
+          description: Natural language query or file description
+          required: true
+          schema:
+            type: string
+        - name: folder_id
+          in: query
+          description: Folder id to search inside, including all subfolders
+          schema:
+            type: string
+        - name: file_id
+          in: query
+          description: File id to restrict the search to one file
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Maximum number of files
+          schema:
+            type: integer
+            format: int32
+            default: 10
+            maximum: 50
+            minimum: 1
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseSearchFiles'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "503":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /search/files:
+    get:
+      tags:
+        - search
+      summary: Search files
+      description: Searches the current user's indexed files by name and, when enabled, text content. Supports filters by file type, extension, MIME type, size and upload date, plus sorting and pagination.
+      operationId: searchFiles
+      parameters:
+        - name: q
+          in: query
+          description: Search query
+          schema:
+            type: string
+        - name: folder_id
+          in: query
+          description: Folder id to search inside, including all subfolders
+          schema:
+            type: string
+        - name: file_type
+          in: query
+          description: File type filter (image, pdf, document, ...)
+          schema:
+            type: string
+        - name: extension
+          in: query
+          description: File extension filter
+          schema:
+            type: string
+        - name: mime_type
+          in: query
+          description: MIME type filter
+          schema:
+            type: string
+        - name: min_size
+          in: query
+          description: Minimum size in bytes
+          schema:
+            type: integer
+            format: int32
+        - name: max_size
+          in: query
+          description: Maximum size in bytes
+          schema:
+            type: integer
+            format: int32
+        - name: uploaded_after
+          in: query
+          description: Uploaded after date/time (RFC3339 or YYYY-MM-DD)
+          schema:
+            type: string
+        - name: uploaded_before
+          in: query
+          description: Uploaded before date/time (RFC3339 or YYYY-MM-DD)
+          schema:
+            type: string
+        - name: sort
+          in: query
+          description: Sort field
+          schema:
+            type: string
+            enum:
+              - relevance
+              - name
+              - size
+              - uploaded_at
+              - file_type
+              - extension
+        - name: order
+          in: query
+          description: Sort order
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+        - name: limit
+          in: query
+          description: Page size
+          schema:
+            type: integer
+            format: int32
+            default: 20
+            maximum: 100
+            minimum: 1
+        - name: offset
+          in: query
+          description: Offset
+          schema:
+            type: integer
+            format: int32
+            default: 0
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseSearchFiles'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /share-links/{token}:
+    get:
+      tags:
+        - share-links
+      summary: Resolve a share link
+      description: Resolves a share token and returns the shared root node metadata. Public links work without authentication; permitted links require an authenticated user with existing access.
+      operationId: resolveShareLink
+      parameters:
+        - name: token
+          in: path
+          description: Share token
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicShare'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "410":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /share-links/{token}/nodes/{id}/children:
+    get:
+      tags:
+        - share-links
+      summary: List shared folder contents
+      description: Lists folders and files inside the shared root or a descendant folder. Access is scoped to the share token.
+      operationId: listShareLinkChildren
+      parameters:
+        - name: token
+          in: path
+          description: Share token
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          description: Folder id inside the share
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size
+          schema:
+            type: integer
+            format: int32
+            default: 50
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: Opaque cursor from next_cursor of the previous response
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseListing'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "410":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /share-links/{token}/nodes/{id}/download:
+    get:
+      tags:
+        - share-links
+      summary: Download a shared file
+      description: Returns a short-lived presigned URL for a file inside the shared root. Works for public links and, with sign-in and permission, for permitted links.
+      operationId: downloadShareLinkFile
+      parameters:
+        - name: token
+          in: path
+          description: Share token
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          description: File id inside the share
+          required: true
+          schema:
+            type: string
+        - name: inline
+          in: query
+          description: Open in the browser instead of downloading
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareLinkDownloadResponse'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "410":
           description: Success
           content:
             application/json:
@@ -700,6 +3283,472 @@ paths:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
 components:
   schemas:
+    AdminAISettings:
+      type: object
+      properties:
+        chat_model:
+          type: string
+        embedding_dimensions:
+          type: integer
+          format: int32
+        embedding_model:
+          type: string
+        enabled:
+          type: boolean
+        index_new_uploads_by_default:
+          type: boolean
+        ingest:
+          $ref: '#/components/schemas/AdminIngestSettings'
+        process_media:
+          type: boolean
+        provider_id:
+          type: string
+          format: int64
+        retrieval_min_score:
+          type: number
+          format: double
+        retrieval_score_ratio:
+          type: number
+          format: double
+    AdminAIStatus:
+      type: object
+      properties:
+        chat_available:
+          type: boolean
+        chat_model:
+          type: string
+        chat_reason:
+          type: string
+        chat_tools_enabled:
+          type: boolean
+        chat_vision_enabled:
+          type: boolean
+        counts:
+          $ref: '#/components/schemas/AdminCounts'
+        embedding_available:
+          type: boolean
+        embedding_dimensions:
+          type: integer
+          format: int32
+        embedding_error:
+          type: string
+        embedding_model:
+          type: string
+        enabled:
+          type: boolean
+        last_applied_at:
+          type: string
+          format: date-time
+        process_media:
+          type: boolean
+        provider:
+          $ref: '#/components/schemas/AdminProvider'
+        provider_error:
+          type: string
+        provider_healthy:
+          type: boolean
+    AdminAuditEntry:
+      type: object
+      properties:
+        action:
+          type: string
+        actor_email:
+          type: string
+        actor_id:
+          type: string
+          format: int64
+        actor_name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+        metadata:
+          type: object
+        target_id:
+          type: string
+        target_type:
+          type: string
+    AdminCounts:
+      type: object
+      properties:
+        failed:
+          type: integer
+          format: int64
+        indexed:
+          type: integer
+          format: int64
+        pending:
+          type: integer
+          format: int64
+        processing:
+          type: integer
+          format: int64
+        skipped:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+    AdminIngestSettings:
+      type: object
+      properties:
+        chunk_overlap:
+          type: integer
+          format: int32
+        chunk_size:
+          type: integer
+          format: int32
+        max_media_bytes:
+          type: integer
+          format: int64
+        max_text_bytes:
+          type: integer
+          format: int64
+        pdf_pages:
+          type: integer
+          format: int32
+        video_audio_seconds:
+          type: integer
+          format: int32
+        video_frames:
+          type: integer
+          format: int32
+    AdminInvitation:
+      type: object
+      properties:
+        accepted_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          format: int64
+        creator_name:
+          type: string
+        email:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+        revoked_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+        system_admin:
+          type: boolean
+    AdminInvitationDelivery:
+      type: object
+      properties:
+        accepted_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          format: int64
+        creator_name:
+          type: string
+        email:
+          type: string
+        email_error:
+          type: string
+        email_sent:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+        invite_url:
+          type: string
+        revoked_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+        system_admin:
+          type: boolean
+    AdminInvitationValidation:
+      type: object
+      properties:
+        email:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+        system_admin:
+          type: boolean
+        valid:
+          type: boolean
+    AdminMember:
+      type: object
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        disabled:
+          type: boolean
+        disabled_at:
+          type: string
+          format: date-time
+        email:
+          type: string
+        id:
+          type: string
+          format: int64
+        name:
+          type: string
+        quota_bytes:
+          type: integer
+          format: int64
+        reserved_bytes:
+          type: integer
+          format: int64
+        system_admin:
+          type: boolean
+        used_bytes:
+          type: integer
+          format: int64
+    AdminModel:
+      type: object
+      properties:
+        capabilities:
+          type: array
+          items:
+            type: string
+        chat:
+          type: boolean
+        embedding:
+          type: boolean
+        name:
+          type: string
+        tools:
+          type: boolean
+        vision:
+          type: boolean
+    AdminProvider:
+      type: object
+      properties:
+        api_key_last4:
+          type: string
+        base_url:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        enabled:
+          type: boolean
+        has_api_key:
+          type: boolean
+        id:
+          type: string
+          format: int64
+        kind:
+          type: string
+        name:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    AdminProviderTestResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        ok:
+          type: boolean
+    AdminPublicInstance:
+      type: object
+      properties:
+        ai_enabled:
+          type: boolean
+        default_quota_bytes:
+          type: integer
+          format: int64
+        index_new_uploads_by_default:
+          type: boolean
+        invite_only:
+          type: boolean
+        max_upload_bytes:
+          type: integer
+          format: int64
+        require_mfa:
+          type: boolean
+        trash_retention_days:
+          type: integer
+          format: int32
+        versioning:
+          type: boolean
+        workspace_name:
+          type: string
+    AdminRegistrationSettings:
+      type: object
+      properties:
+        invite_only:
+          type: boolean
+    AdminReindexResponse:
+      type: object
+      properties:
+        queued:
+          type: integer
+          format: int32
+    AdminRequestInvitation:
+      type: object
+      properties:
+        email:
+          type: string
+          example: colleague@example.com
+        expires_in_days:
+          type: integer
+          format: int32
+          example: "7"
+        system_admin:
+          type: boolean
+    AdminRequestProvider:
+      type: object
+      properties:
+        api_key:
+          type: string
+        base_url:
+          type: string
+          example: http://ollama:11434
+        enabled:
+          type: boolean
+        kind:
+          type: string
+          example: ollama
+        name:
+          type: string
+          example: Ollama
+    AdminRequestResendInvitation:
+      type: object
+      properties:
+        expires_in_days:
+          type: integer
+          format: int32
+          example: "7"
+    AdminRequestSettings:
+      type: object
+      properties:
+        settings:
+          $ref: '#/components/schemas/AdminSettings'
+        version:
+          type: integer
+          format: int32
+    AdminRequestUpdateMember:
+      type: object
+      properties:
+        disabled:
+          type: boolean
+        system_admin:
+          type: boolean
+    AdminResponseAudit:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminAuditEntry'
+        total:
+          type: integer
+          format: int64
+    AdminResponseInvitations:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminInvitation'
+    AdminResponseMembers:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminMember'
+    AdminResponseModels:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminModel'
+    AdminResponseProviders:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminProvider'
+    AdminResponseSettings:
+      type: object
+      properties:
+        settings:
+          $ref: '#/components/schemas/AdminSettings'
+        version:
+          type: integer
+          format: int32
+    AdminSecuritySettings:
+      type: object
+      properties:
+        activity_retention_days:
+          type: integer
+          format: int32
+        require_mfa:
+          type: boolean
+        session_lifetime_hours:
+          type: integer
+          format: int32
+    AdminSettings:
+      type: object
+      properties:
+        ai:
+          $ref: '#/components/schemas/AdminAISettings'
+        registration:
+          $ref: '#/components/schemas/AdminRegistrationSettings'
+        security:
+          $ref: '#/components/schemas/AdminSecuritySettings'
+        storage:
+          $ref: '#/components/schemas/AdminStorageSettings'
+        workspace:
+          $ref: '#/components/schemas/AdminWorkspaceSettings'
+    AdminStorageSettings:
+      type: object
+      properties:
+        default_quota_bytes:
+          type: integer
+          format: int64
+        max_upload_bytes:
+          type: integer
+          format: int64
+        trash_retention_days:
+          type: integer
+          format: int32
+        versioning:
+          type: boolean
+    AdminWorkspaceSettings:
+      type: object
+      properties:
+        contact_email:
+          type: string
+          example: admin@example.com
+        name:
+          type: string
+          example: My workspace
     ApiErrorResponse:
       type: object
       properties:
@@ -716,6 +3765,85 @@ components:
           type: string
         name:
           type: string
+    ChatConversation:
+      type: object
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        last_question:
+          type: string
+        mode:
+          type: string
+        title:
+          type: string
+        turn_count:
+          type: integer
+          format: int64
+        updated_at:
+          type: string
+          format: date-time
+    ChatConversationDetail:
+      type: object
+      properties:
+        conversation:
+          $ref: '#/components/schemas/ChatConversation'
+        turns:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatTurn'
+    ChatTurn:
+      type: object
+      properties:
+        answer:
+          type: string
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileSnapshot'
+        conversation_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        created_at:
+          type: string
+          format: date-time
+        error:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        mode:
+          type: string
+        model:
+          type: string
+        ordinal:
+          type: integer
+          format: int32
+        question:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileSnapshot'
+        scope:
+          $ref: '#/components/schemas/Scope'
+        status:
+          type: string
+        tool_calls:
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolTrace'
+        updated_at:
+          type: string
+          format: date-time
+        usage:
+          $ref: '#/components/schemas/Usage'
     CreateFolderRequest:
       type: object
       properties:
@@ -747,6 +3875,9 @@ components:
           type: string
           format: int64
           example: "7284105132478210048"
+        index_status:
+          type: string
+          example: indexed
         mime_type:
           type: string
         modified_at:
@@ -757,6 +3888,36 @@ components:
         size_bytes:
           type: integer
           format: int64
+    FileSnapshot:
+      type: object
+      properties:
+        extension:
+          type: string
+          example: pdf
+        file_type:
+          type: string
+          example: pdf
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        index_status:
+          type: string
+          example: indexed
+        mime_type:
+          type: string
+          example: application/pdf
+        name:
+          type: string
+        score:
+          type: number
+          format: double
+        size_bytes:
+          type: integer
+          format: int64
+        uploaded_at:
+          type: string
+          format: date-time
     FolderItem:
       type: object
       properties:
@@ -775,6 +3936,45 @@ components:
           format: date-time
         name:
           type: string
+    NodeDetails:
+      type: object
+      properties:
+        color:
+          type: string
+        has_acl:
+          type: boolean
+        icon:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        index_status:
+          type: string
+        kind:
+          type: string
+        mime_type:
+          type: string
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        owner_email:
+          type: string
+        owner_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        owner_name:
+          type: string
+        parent_id:
+          type: string
+        role:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
     NodeInfo:
       type: object
       properties:
@@ -786,6 +3986,187 @@ components:
           type: string
         name:
           type: string
+    NodeOwner:
+      type: object
+      properties:
+        email:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        name:
+          type: string
+    NodeShare:
+      type: object
+      properties:
+        email:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        name:
+          type: string
+        node_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        role:
+          type: string
+        user_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+    PublicShare:
+      type: object
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        mode:
+          type: string
+        owner_name:
+          type: string
+        root:
+          $ref: '#/components/schemas/PublicShareNode'
+    PublicShareNode:
+      type: object
+      properties:
+        color:
+          type: string
+        icon:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        kind:
+          type: string
+        mime_type:
+          type: string
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+    RecentFileItem:
+      type: object
+      properties:
+        has_acl:
+          type: boolean
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        index_status:
+          type: string
+          example: indexed
+        mime_type:
+          type: string
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        opened_at:
+          type: string
+          format: date-time
+        size_bytes:
+          type: integer
+          format: int64
+    RequestHistoryTurn:
+      type: object
+      properties:
+        answer:
+          type: string
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileSnapshot'
+        mode:
+          type: string
+        question:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileSnapshot'
+    RequestMessage:
+      type: object
+      properties:
+        conversation_id:
+          type: string
+          example: "7284105190000001024"
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestHistoryTurn'
+        question:
+          type: string
+          example: Summarize this file
+        scope:
+          $ref: '#/components/schemas/RequestScope'
+    RequestNodeIDs:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+          example: "7284105132478210048"
+    RequestNodeShare:
+      type: object
+      properties:
+        email:
+          type: string
+          example: colleague@example.com
+        role:
+          type: string
+          example: viewer
+    RequestRename:
+      type: object
+      properties:
+        title:
+          type: string
+          example: Project plan discussion
+    RequestScope:
+      type: object
+      properties:
+        file_id:
+          type: string
+          example: "7284105190000001024"
+        folder_id:
+          type: string
+          example: "7284105190000001024"
+    RequestSearch:
+      type: object
+      properties:
+        conversation_id:
+          type: string
+          example: "7284105190000001024"
+        question:
+          type: string
+          example: files about the project plan
+        scope:
+          $ref: '#/components/schemas/RequestScope'
+    RequestShareLink:
+      type: object
+      properties:
+        mode:
+          type: string
+          example: permitted
+        ttl_seconds:
+          type: integer
+          format: int64
+          example: "86400"
     RequestUpdateUserProfile:
       type: object
       properties:
@@ -796,6 +4177,27 @@ components:
       properties:
         settings:
           $ref: '#/components/schemas/UserSettings'
+    ResponseChatStatus:
+      type: object
+      properties:
+        available:
+          type: boolean
+        model:
+          type: string
+          example: ollama/gemma4:e4b
+        reason:
+          type: string
+        semantic_search_available:
+          type: boolean
+        tools_enabled:
+          type: boolean
+    ResponseConversations:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatConversation'
     ResponseListing:
       type: object
       properties:
@@ -807,6 +4209,55 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FolderItem'
+        next_cursor:
+          type: string
+    ResponseNodeShares:
+      type: object
+      properties:
+        node_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        owner:
+          $ref: '#/components/schemas/NodeOwner'
+        shares:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeShare'
+    ResponseSearchFiles:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchFileItem'
+        took_ms:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+    ResponseShareLinks:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShareLink'
+    ResponseSharedNodes:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeDetails'
+    ResponseTrashListing:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrashItem'
         next_cursor:
           type: string
     ResponseUser:
@@ -821,8 +4272,12 @@ components:
           type: string
           format: int64
           example: "7284105190000001024"
+        mfa_required:
+          type: boolean
         name:
           type: string
+        system_admin:
+          type: boolean
     ResponseUserById:
       type: object
       allOf:
@@ -835,9 +4290,86 @@ components:
         version:
           type: integer
           format: int32
+    Scope:
+      type: object
+      properties:
+        kind:
+          type: string
+        name:
+          type: string
+        node_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+    SearchFileItem:
+      type: object
+      properties:
+        extension:
+          type: string
+          example: pdf
+        file_type:
+          type: string
+          example: pdf
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        index_status:
+          type: string
+          example: indexed
+        mime_type:
+          type: string
+          example: application/pdf
+        name:
+          type: string
+        score:
+          type: number
+          format: double
+        size_bytes:
+          type: integer
+          format: int64
+        uploaded_at:
+          type: string
+          format: date-time
+    ShareLink:
+      type: object
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        mode:
+          type: string
+        node_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        role:
+          type: string
+        status:
+          type: string
+        url:
+          type: string
+    ShareLinkDownloadResponse:
+      type: object
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+        url:
+          type: string
     StartUploadRequest:
       type: object
       properties:
+        index_for_search:
+          type: boolean
+          example: "true"
         mime_type:
           type: string
           example: application/pdf
@@ -877,6 +4409,57 @@ components:
           example: "7284105300000005120"
         url:
           type: string
+    ToolTrace:
+      type: object
+      properties:
+        arguments:
+          type: object
+          additionalProperties:
+            type: string
+        duration_ms:
+          type: integer
+          format: int64
+        error:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+        summary:
+          type: string
+    TrashItem:
+      type: object
+      properties:
+        color:
+          type: string
+        deleted_at:
+          type: string
+          format: date-time
+        has_acl:
+          type: boolean
+        icon:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        kind:
+          type: string
+        mime_type:
+          type: string
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        purge_after:
+          type: string
+          format: date-time
+        size_bytes:
+          type: integer
+          format: int64
     UploadAvatarRequest:
       type: object
       properties:
@@ -885,6 +4468,18 @@ components:
           format: binary
       required:
         - avatar
+    Usage:
+      type: object
+      properties:
+        completion_tokens:
+          type: integer
+          format: int32
+        prompt_tokens:
+          type: integer
+          format: int32
+        total_duration_ms:
+          type: integer
+          format: int64
     UserSettings:
       type: object
       properties:
@@ -912,6 +4507,8 @@ components:
       properties:
         include_shared_files:
           type: boolean
+        index_file_content:
+          type: boolean
         save_search_history:
           type: boolean
     UserSettingsNotifications:
@@ -923,11 +4520,708 @@ components:
           type: boolean
         storage_alerts:
           type: boolean
+    admin.AdminAISettings:
+      type: object
+      properties:
+        chat_model:
+          type: string
+        embedding_dimensions:
+          type: integer
+          format: int32
+        embedding_model:
+          type: string
+        enabled:
+          type: boolean
+        index_new_uploads_by_default:
+          type: boolean
+        ingest:
+          $ref: '#/components/schemas/AdminIngestSettings'
+        process_media:
+          type: boolean
+        provider_id:
+          type: string
+          format: int64
+        retrieval_min_score:
+          type: number
+          format: double
+        retrieval_score_ratio:
+          type: number
+          format: double
+    admin.AdminAIStatus:
+      type: object
+      properties:
+        chat_available:
+          type: boolean
+        chat_model:
+          type: string
+        chat_reason:
+          type: string
+        chat_tools_enabled:
+          type: boolean
+        chat_vision_enabled:
+          type: boolean
+        counts:
+          $ref: '#/components/schemas/AdminCounts'
+        embedding_available:
+          type: boolean
+        embedding_dimensions:
+          type: integer
+          format: int32
+        embedding_error:
+          type: string
+        embedding_model:
+          type: string
+        enabled:
+          type: boolean
+        last_applied_at:
+          type: string
+          format: date-time
+        process_media:
+          type: boolean
+        provider:
+          $ref: '#/components/schemas/AdminProvider'
+        provider_error:
+          type: string
+        provider_healthy:
+          type: boolean
+    admin.AdminAuditEntry:
+      type: object
+      properties:
+        action:
+          type: string
+        actor_email:
+          type: string
+        actor_id:
+          type: string
+          format: int64
+        actor_name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+        metadata:
+          type: object
+        target_id:
+          type: string
+        target_type:
+          type: string
+    admin.AdminCounts:
+      type: object
+      properties:
+        failed:
+          type: integer
+          format: int64
+        indexed:
+          type: integer
+          format: int64
+        pending:
+          type: integer
+          format: int64
+        processing:
+          type: integer
+          format: int64
+        skipped:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+    admin.AdminIngestSettings:
+      type: object
+      properties:
+        chunk_overlap:
+          type: integer
+          format: int32
+        chunk_size:
+          type: integer
+          format: int32
+        max_media_bytes:
+          type: integer
+          format: int64
+        max_text_bytes:
+          type: integer
+          format: int64
+        pdf_pages:
+          type: integer
+          format: int32
+        video_audio_seconds:
+          type: integer
+          format: int32
+        video_frames:
+          type: integer
+          format: int32
+    admin.AdminInvitation:
+      type: object
+      properties:
+        accepted_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          format: int64
+        creator_name:
+          type: string
+        email:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+        revoked_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+        system_admin:
+          type: boolean
+    admin.AdminInvitationDelivery:
+      type: object
+      properties:
+        accepted_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          format: int64
+        creator_name:
+          type: string
+        email:
+          type: string
+        email_error:
+          type: string
+        email_sent:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+        invite_url:
+          type: string
+        revoked_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+        system_admin:
+          type: boolean
+    admin.AdminInvitationValidation:
+      type: object
+      properties:
+        email:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+        system_admin:
+          type: boolean
+        valid:
+          type: boolean
+    admin.AdminMember:
+      type: object
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        disabled:
+          type: boolean
+        disabled_at:
+          type: string
+          format: date-time
+        email:
+          type: string
+        id:
+          type: string
+          format: int64
+        name:
+          type: string
+        quota_bytes:
+          type: integer
+          format: int64
+        reserved_bytes:
+          type: integer
+          format: int64
+        system_admin:
+          type: boolean
+        used_bytes:
+          type: integer
+          format: int64
+    admin.AdminModel:
+      type: object
+      properties:
+        capabilities:
+          type: array
+          items:
+            type: string
+        chat:
+          type: boolean
+        embedding:
+          type: boolean
+        name:
+          type: string
+        tools:
+          type: boolean
+        vision:
+          type: boolean
+    admin.AdminProvider:
+      type: object
+      properties:
+        api_key_last4:
+          type: string
+        base_url:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        enabled:
+          type: boolean
+        has_api_key:
+          type: boolean
+        id:
+          type: string
+          format: int64
+        kind:
+          type: string
+        name:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    admin.AdminProviderTestResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        ok:
+          type: boolean
+    admin.AdminPublicInstance:
+      type: object
+      properties:
+        ai_enabled:
+          type: boolean
+        default_quota_bytes:
+          type: integer
+          format: int64
+        index_new_uploads_by_default:
+          type: boolean
+        invite_only:
+          type: boolean
+        max_upload_bytes:
+          type: integer
+          format: int64
+        require_mfa:
+          type: boolean
+        trash_retention_days:
+          type: integer
+          format: int32
+        versioning:
+          type: boolean
+        workspace_name:
+          type: string
+    admin.AdminRegistrationSettings:
+      type: object
+      properties:
+        invite_only:
+          type: boolean
+    admin.AdminReindexResponse:
+      type: object
+      properties:
+        queued:
+          type: integer
+          format: int32
+    admin.AdminRequestInvitation:
+      type: object
+      properties:
+        email:
+          type: string
+          example: colleague@example.com
+        expires_in_days:
+          type: integer
+          format: int32
+          example: "7"
+        system_admin:
+          type: boolean
+    admin.AdminRequestProvider:
+      type: object
+      properties:
+        api_key:
+          type: string
+        base_url:
+          type: string
+          example: http://ollama:11434
+        enabled:
+          type: boolean
+        kind:
+          type: string
+          example: ollama
+        name:
+          type: string
+          example: Ollama
+    admin.AdminRequestResendInvitation:
+      type: object
+      properties:
+        expires_in_days:
+          type: integer
+          format: int32
+          example: "7"
+    admin.AdminRequestSettings:
+      type: object
+      properties:
+        settings:
+          $ref: '#/components/schemas/AdminSettings'
+        version:
+          type: integer
+          format: int32
+    admin.AdminRequestUpdateMember:
+      type: object
+      properties:
+        disabled:
+          type: boolean
+        system_admin:
+          type: boolean
+    admin.AdminResponseAudit:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminAuditEntry'
+        total:
+          type: integer
+          format: int64
+    admin.AdminResponseInvitations:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminInvitation'
+    admin.AdminResponseMembers:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminMember'
+    admin.AdminResponseModels:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminModel'
+    admin.AdminResponseProviders:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminProvider'
+    admin.AdminResponseSettings:
+      type: object
+      properties:
+        settings:
+          $ref: '#/components/schemas/AdminSettings'
+        version:
+          type: integer
+          format: int32
+    admin.AdminSecuritySettings:
+      type: object
+      properties:
+        activity_retention_days:
+          type: integer
+          format: int32
+        require_mfa:
+          type: boolean
+        session_lifetime_hours:
+          type: integer
+          format: int32
+    admin.AdminSettings:
+      type: object
+      properties:
+        ai:
+          $ref: '#/components/schemas/AdminAISettings'
+        registration:
+          $ref: '#/components/schemas/AdminRegistrationSettings'
+        security:
+          $ref: '#/components/schemas/AdminSecuritySettings'
+        storage:
+          $ref: '#/components/schemas/AdminStorageSettings'
+        workspace:
+          $ref: '#/components/schemas/AdminWorkspaceSettings'
+    admin.AdminStorageSettings:
+      type: object
+      properties:
+        default_quota_bytes:
+          type: integer
+          format: int64
+        max_upload_bytes:
+          type: integer
+          format: int64
+        trash_retention_days:
+          type: integer
+          format: int32
+        versioning:
+          type: boolean
+    admin.AdminWorkspaceSettings:
+      type: object
+      properties:
+        contact_email:
+          type: string
+          example: admin@example.com
+        name:
+          type: string
+          example: My workspace
     api.ApiErrorResponse:
       type: object
       properties:
         error:
           type: string
+    chat.ChatConversation:
+      type: object
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        last_question:
+          type: string
+        mode:
+          type: string
+        title:
+          type: string
+        turn_count:
+          type: integer
+          format: int64
+        updated_at:
+          type: string
+          format: date-time
+    chat.ChatConversationDetail:
+      type: object
+      properties:
+        conversation:
+          $ref: '#/components/schemas/ChatConversation'
+        turns:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatTurn'
+    chat.ChatTurn:
+      type: object
+      properties:
+        answer:
+          type: string
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileSnapshot'
+        conversation_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        created_at:
+          type: string
+          format: date-time
+        error:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        mode:
+          type: string
+        model:
+          type: string
+        ordinal:
+          type: integer
+          format: int32
+        question:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileSnapshot'
+        scope:
+          $ref: '#/components/schemas/Scope'
+        status:
+          type: string
+        tool_calls:
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolTrace'
+        updated_at:
+          type: string
+          format: date-time
+        usage:
+          $ref: '#/components/schemas/Usage'
+    chat.FileSnapshot:
+      type: object
+      properties:
+        extension:
+          type: string
+          example: pdf
+        file_type:
+          type: string
+          example: pdf
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        index_status:
+          type: string
+          example: indexed
+        mime_type:
+          type: string
+          example: application/pdf
+        name:
+          type: string
+        score:
+          type: number
+          format: double
+        size_bytes:
+          type: integer
+          format: int64
+        uploaded_at:
+          type: string
+          format: date-time
+    chat.RequestHistoryTurn:
+      type: object
+      properties:
+        answer:
+          type: string
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileSnapshot'
+        mode:
+          type: string
+        question:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileSnapshot'
+    chat.RequestMessage:
+      type: object
+      properties:
+        conversation_id:
+          type: string
+          example: "7284105190000001024"
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestHistoryTurn'
+        question:
+          type: string
+          example: Summarize this file
+        scope:
+          $ref: '#/components/schemas/RequestScope'
+    chat.RequestRename:
+      type: object
+      properties:
+        title:
+          type: string
+          example: Project plan discussion
+    chat.RequestScope:
+      type: object
+      properties:
+        file_id:
+          type: string
+          example: "7284105190000001024"
+        folder_id:
+          type: string
+          example: "7284105190000001024"
+    chat.RequestSearch:
+      type: object
+      properties:
+        conversation_id:
+          type: string
+          example: "7284105190000001024"
+        question:
+          type: string
+          example: files about the project plan
+        scope:
+          $ref: '#/components/schemas/RequestScope'
+    chat.ResponseChatStatus:
+      type: object
+      properties:
+        available:
+          type: boolean
+        model:
+          type: string
+          example: ollama/gemma4:e4b
+        reason:
+          type: string
+        semantic_search_available:
+          type: boolean
+        tools_enabled:
+          type: boolean
+    chat.ResponseConversations:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatConversation'
+    chat.Scope:
+      type: object
+      properties:
+        kind:
+          type: string
+        name:
+          type: string
+        node_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+    chat.ToolTrace:
+      type: object
+      properties:
+        arguments:
+          type: object
+          additionalProperties:
+            type: string
+        duration_ms:
+          type: integer
+          format: int64
+        error:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+        summary:
+          type: string
+    chat.Usage:
+      type: object
+      properties:
+        completion_tokens:
+          type: integer
+          format: int32
+        prompt_tokens:
+          type: integer
+          format: int32
+        total_duration_ms:
+          type: integer
+          format: int64
     files.DownloadResponse:
       type: object
       properties:
@@ -945,6 +5239,9 @@ components:
           type: string
           format: int64
           example: "7284105132478210048"
+        index_status:
+          type: string
+          example: indexed
         mime_type:
           type: string
         modified_at:
@@ -958,6 +5255,9 @@ components:
     files.StartUploadRequest:
       type: object
       properties:
+        index_for_search:
+          type: boolean
+          example: "true"
         mime_type:
           type: string
           example: application/pdf
@@ -1031,6 +5331,9 @@ components:
           type: string
           format: int64
           example: "7284105190000001024"
+        index_status:
+          type: string
+          example: indexed
         mime_type:
           type: string
         modified_at:
@@ -1059,6 +5362,45 @@ components:
           format: date-time
         name:
           type: string
+    nodes.NodeDetails:
+      type: object
+      properties:
+        color:
+          type: string
+        has_acl:
+          type: boolean
+        icon:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        index_status:
+          type: string
+        kind:
+          type: string
+        mime_type:
+          type: string
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        owner_email:
+          type: string
+        owner_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        owner_name:
+          type: string
+        parent_id:
+          type: string
+        role:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
     nodes.NodeInfo:
       type: object
       properties:
@@ -1070,6 +5412,129 @@ components:
           type: string
         name:
           type: string
+    nodes.NodeOwner:
+      type: object
+      properties:
+        email:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        name:
+          type: string
+    nodes.NodeShare:
+      type: object
+      properties:
+        email:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        name:
+          type: string
+        node_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        role:
+          type: string
+        user_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+    nodes.PublicShare:
+      type: object
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        mode:
+          type: string
+        owner_name:
+          type: string
+        root:
+          $ref: '#/components/schemas/PublicShareNode'
+    nodes.PublicShareNode:
+      type: object
+      properties:
+        color:
+          type: string
+        icon:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        kind:
+          type: string
+        mime_type:
+          type: string
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+    nodes.RecentFileItem:
+      type: object
+      properties:
+        has_acl:
+          type: boolean
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        index_status:
+          type: string
+          example: indexed
+        mime_type:
+          type: string
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        opened_at:
+          type: string
+          format: date-time
+        size_bytes:
+          type: integer
+          format: int64
+    nodes.RequestNodeIDs:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+          example: "7284105132478210048"
+    nodes.RequestNodeShare:
+      type: object
+      properties:
+        email:
+          type: string
+          example: colleague@example.com
+        role:
+          type: string
+          example: viewer
+    nodes.RequestShareLink:
+      type: object
+      properties:
+        mode:
+          type: string
+          example: permitted
+        ttl_seconds:
+          type: integer
+          format: int64
+          example: "86400"
     nodes.ResponseListing:
       type: object
       properties:
@@ -1083,6 +5548,149 @@ components:
             $ref: '#/components/schemas/FolderItem'
         next_cursor:
           type: string
+    nodes.ResponseNodeShares:
+      type: object
+      properties:
+        node_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        owner:
+          $ref: '#/components/schemas/NodeOwner'
+        shares:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeShare'
+    nodes.ResponseShareLinks:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShareLink'
+    nodes.ResponseSharedNodes:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeDetails'
+    nodes.ResponseTrashListing:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrashItem'
+        next_cursor:
+          type: string
+    nodes.ShareLink:
+      type: object
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        mode:
+          type: string
+        node_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        role:
+          type: string
+        status:
+          type: string
+        url:
+          type: string
+    nodes.ShareLinkDownloadResponse:
+      type: object
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+        url:
+          type: string
+    nodes.TrashItem:
+      type: object
+      properties:
+        color:
+          type: string
+        deleted_at:
+          type: string
+          format: date-time
+        has_acl:
+          type: boolean
+        icon:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        kind:
+          type: string
+        mime_type:
+          type: string
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        purge_after:
+          type: string
+          format: date-time
+        size_bytes:
+          type: integer
+          format: int64
+    search.ResponseSearchFiles:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchFileItem'
+        took_ms:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+    search.SearchFileItem:
+      type: object
+      properties:
+        extension:
+          type: string
+          example: pdf
+        file_type:
+          type: string
+          example: pdf
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        index_status:
+          type: string
+          example: indexed
+        mime_type:
+          type: string
+          example: application/pdf
+        name:
+          type: string
+        score:
+          type: number
+          format: double
+        size_bytes:
+          type: integer
+          format: int64
+        uploaded_at:
+          type: string
+          format: date-time
     users.RequestUpdateUserProfile:
       type: object
       properties:
@@ -1105,8 +5713,12 @@ components:
           type: string
           format: int64
           example: "7284105190000001024"
+        mfa_required:
+          type: boolean
         name:
           type: string
+        system_admin:
+          type: boolean
     users.ResponseUserById:
       type: object
       allOf:
@@ -1153,6 +5765,8 @@ components:
       type: object
       properties:
         include_shared_files:
+          type: boolean
+        index_file_content:
           type: boolean
         save_search_history:
           type: boolean

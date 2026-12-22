@@ -37,6 +37,122 @@ SELECT * FROM nodes
   AND name = @name::text
   AND deleted_at IS NULL;
 
+-- name: ListRecentFiles :many
+SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl,
+  v.index_status::text AS index_status, r.opened_at
+  FROM recent_files r
+  JOIN nodes n ON n.id = r.node_id
+  JOIN file_versions v ON v.id = n.current_version_id
+  WHERE r.user_id = @user_id::bigint
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = @user_id::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+      AND p.principal_type = 'user'
+      AND p.principal_id = @user_id::bigint
+    )
+  )
+  ORDER BY r.opened_at DESC
+  LIMIT @page_size::int;
+
+-- name: RecordRecentFile :exec
+INSERT INTO recent_files (user_id, node_id, opened_at)
+  VALUES (@user_id::bigint, @node_id::bigint, now())
+  ON CONFLICT (user_id, node_id) DO UPDATE
+  SET opened_at = now();
+
+-- name: TrimRecentFiles :exec
+DELETE FROM recent_files
+  WHERE user_id = @user_id::bigint
+  AND node_id NOT IN (
+    SELECT node_id FROM recent_files
+    WHERE user_id = @user_id::bigint
+    ORDER BY opened_at DESC
+    LIMIT @keep::int
+  );
+
+-- name: ListFavoriteFolders :many
+SELECT n.id, n.name, n.has_acl, n.icon, n.color, n.modified_at
+  FROM favorite_folders f
+  JOIN nodes n ON n.id = f.node_id
+  WHERE f.user_id = @user_id::bigint
+  AND n.kind = 'folder'
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = @user_id::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+      AND p.principal_type = 'user'
+      AND p.principal_id = @user_id::bigint
+    )
+  )
+  ORDER BY f.created_at ASC;
+
+-- name: AddFavoriteFolder :exec
+INSERT INTO favorite_folders (user_id, node_id)
+  VALUES (@user_id::bigint, @node_id::bigint)
+  ON CONFLICT (user_id, node_id) DO NOTHING;
+
+-- name: RemoveFavoriteFolder :exec
+DELETE FROM favorite_folders
+  WHERE user_id = @user_id::bigint
+  AND node_id = @node_id::bigint;
+
+-- name: ListStarredNodes :many
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+  FROM starred_nodes s
+  JOIN nodes n ON n.id = s.node_id
+  LEFT JOIN file_versions v ON v.id = n.current_version_id
+  WHERE s.user_id = @user_id::bigint
+  AND n.kind IN ('file', 'folder')
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = @user_id::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+      AND p.principal_type = 'user'
+      AND p.principal_id = @user_id::bigint
+    )
+  )
+  ORDER BY s.created_at DESC;
+
+-- name: AddStarredNode :exec
+INSERT INTO starred_nodes (user_id, node_id)
+  VALUES (@user_id::bigint, @node_id::bigint)
+  ON CONFLICT (user_id, node_id) DO NOTHING;
+
+-- name: RemoveStarredNode :exec
+DELETE FROM starred_nodes
+  WHERE user_id = @user_id::bigint
+  AND node_id = @node_id::bigint;
+
+-- name: GetReadableNodesByIDs :many
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+  FROM nodes n
+  LEFT JOIN file_versions v ON v.id = n.current_version_id
+  WHERE n.id = ANY(@ids::bigint[])
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = @user_id::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+      AND p.principal_type = 'user'
+      AND p.principal_id = @user_id::bigint
+    )
+  );
+
 -- name: GetNodesByIDs :many
 SELECT id, owner_id, parent_id, kind, name, path,
   size_bytes, mime_type, modified_at, has_acl, icon, color
@@ -149,8 +265,18 @@ UPDATE nodes
   WHERE path <@ @path::ltree
   AND deleted_at = @deleted_at::timestamptz;
 
+-- name: MarkSubtreeFilesIndexPending :exec
+UPDATE file_versions v
+  SET index_status = 'pending'
+  FROM nodes n
+  WHERE v.id = n.current_version_id
+  AND n.path <@ @path::ltree
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL;
+
 -- name: ListTrash :many
-SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.deleted_at, n.purge_after
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+  n.deleted_at, n.purge_after
   FROM nodes n
   JOIN nodes p ON p.id = n.parent_id
   WHERE n.owner_id = @owner_id::bigint
@@ -176,6 +302,100 @@ SELECT n.id
 -- name: DeleteNodesByIDs :exec
 DELETE FROM nodes
   WHERE id = ANY(@ids::bigint[]) AND deleted_at IS NOT NULL;
+
+-- name: UpsertSubtreeFileIndexEvents :many
+INSERT INTO outbox (id, event_type, aggregate_id, payload)
+SELECT -n.id, 'file_index', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id)
+  FROM nodes n
+  WHERE n.path <@ @path::ltree
+  AND n.kind = 'file'
+  ON CONFLICT (id) DO UPDATE
+  SET processed_at = NULL,
+  attempts = 0,
+  available_at = now(),
+  last_error = NULL
+  RETURNING id;
+
+-- name: UpsertSubtreeFileIngestEvents :many
+INSERT INTO outbox (id, event_type, aggregate_id, payload)
+SELECT -(n.id * 2), 'file_ingest', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id)
+  FROM nodes n
+  WHERE n.path <@ @path::ltree
+  AND n.kind = 'file'
+  ON CONFLICT (id) DO UPDATE
+  SET processed_at = NULL,
+  attempts = 0,
+  available_at = now(),
+  last_error = NULL
+  RETURNING id;
+
+-- name: GetOwnedActiveFilesByIDs :many
+SELECT n.id, n.owner_id, n.parent_id, n.name, n.path, n.size_bytes, n.mime_type,
+  n.modified_at, n.current_version_id,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+  FROM nodes n
+  LEFT JOIN file_versions v ON v.id = n.current_version_id
+  WHERE n.id = ANY(@ids::bigint[])
+  AND n.owner_id = @owner_id::bigint
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL;
+
+-- name: GetNodeIndexStatusesByIDs :many
+SELECT n.id, COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+  FROM nodes n
+  LEFT JOIN file_versions v ON v.id = n.current_version_id
+  WHERE n.id = ANY(@ids::bigint[]);
+
+-- name: ListSubtreeFileIDs :many
+SELECT id FROM nodes
+  WHERE path <@ @path::ltree
+  AND kind = 'file'
+  AND deleted_at IS NULL;
+
+-- name: ListSubtreePurgeBlobs :many
+SELECT DISTINCT b.id, b.owner_id, b.s3_key, b.size_bytes
+  FROM nodes n
+  JOIN file_versions v ON v.node_id = n.id
+  JOIN blobs b ON b.id = v.blob_id
+  WHERE n.path <@ @path::ltree
+  AND NOT EXISTS (
+  SELECT 1
+  FROM file_versions v2
+  JOIN nodes n2 ON n2.id = v2.node_id
+  WHERE v2.blob_id = b.id
+  AND NOT (n2.path <@ @path::ltree)
+  );
+
+-- name: DeleteSubtreeFileVersions :exec
+DELETE FROM file_versions
+  WHERE node_id IN (
+  SELECT id FROM nodes
+  WHERE path <@ @path::ltree AND kind = 'file'
+  );
+
+-- name: DeletePurgeBlobs :exec
+DELETE FROM blobs
+  WHERE id = ANY(@ids::bigint[]);
+
+-- name: DecrementStorageUsage :exec
+UPDATE storage_usage
+  SET used_bytes = GREATEST(0, used_bytes - @amount::bigint)
+  WHERE owner_id = @owner_id::bigint;
+
+-- name: DeleteUploadSessionsForSubtree :exec
+DELETE FROM upload_sessions
+  WHERE node_id IN (
+  SELECT id FROM nodes
+  WHERE path <@ @path::ltree
+  )
+  OR parent_id IN (
+  SELECT id FROM nodes
+  WHERE path <@ @path::ltree
+  );
+
+-- name: DeleteSubtreeNodes :exec
+DELETE FROM nodes
+  WHERE path <@ @path::ltree AND kind <> 'root';
 
 -- name: CanReadNode :one
 SELECT EXISTS (
@@ -229,13 +449,95 @@ SELECT n.id
   );
 
 -- name: ListSharedWithUser :many
-SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, p.role
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status,
+  n.parent_id, n.owner_id, u.name AS owner_name, u.email AS owner_email,
+  p.role::text AS role
   FROM permissions p
   JOIN nodes n ON n.id = p.node_id
+  JOIN users u ON u.id = n.owner_id
+  LEFT JOIN file_versions v ON v.id = n.current_version_id
   WHERE p.principal_type = 'user'
   AND p.principal_id = @user_id::bigint
   AND n.deleted_at IS NULL
   ORDER BY n.name, n.id;
+
+-- name: GetUserProfileByID :one
+SELECT id, name, email, system_admin, disabled_at
+FROM users
+WHERE id = @id::bigint
+LIMIT 1;
+
+-- name: FindShareUserByEmail :one
+SELECT id, name, email, disabled_at
+FROM users
+WHERE lower(email) = lower(@email::text)
+LIMIT 1;
+
+-- name: ListNodeShares :many
+SELECT p.id, p.principal_id, p.role::text AS role, u.name, u.email
+FROM permissions p
+JOIN users u ON u.id = p.principal_id
+WHERE p.node_id = @node_id::bigint
+  AND p.principal_type = 'user'
+ORDER BY u.name, u.email, u.id;
+
+-- name: UpsertNodeShare :one
+INSERT INTO permissions (id, node_id, principal_type, principal_id, role)
+VALUES (@id::bigint, @node_id::bigint, 'user'::principal_type, @principal_id::bigint, @role::share_role)
+ON CONFLICT (node_id, principal_type, principal_id)
+DO UPDATE SET role = EXCLUDED.role
+RETURNING id, node_id, principal_type, principal_id, role::text AS role;
+
+-- name: DeleteNodeShare :execrows
+DELETE FROM permissions
+WHERE node_id = @node_id::bigint
+  AND principal_type = 'user'
+  AND principal_id = @principal_id::bigint;
+
+-- name: GetEffectiveShareRole :one
+SELECT CASE WHEN bool_or(p.role = 'editor') THEN 'editor' ELSE 'viewer' END::text AS role
+FROM nodes target
+JOIN nodes a ON a.path @> target.path
+JOIN permissions p ON p.node_id = a.id
+WHERE target.id = @node_id::bigint
+  AND p.principal_type = 'user'
+  AND p.principal_id = @user_id::bigint
+HAVING count(*) > 0;
+
+-- name: CreateShareLink :one
+INSERT INTO share_links (id, node_id, token_hash, role, mode, expires_at, created_by)
+VALUES (@id::bigint, @node_id::bigint, @token_hash::text, @role::share_role,
+        @mode::text, sqlc.narg('expires_at')::timestamptz, @created_by::bigint)
+RETURNING *;
+
+-- name: ListShareLinksForNode :many
+SELECT *
+FROM share_links
+WHERE node_id = @node_id::bigint
+ORDER BY created_at DESC, id DESC;
+
+-- name: GetShareLinkByTokenHash :one
+SELECT *
+FROM share_links
+WHERE token_hash = @token_hash::text
+LIMIT 1;
+
+-- name: DeleteShareLink :execrows
+DELETE FROM share_links
+WHERE id = @id::bigint
+  AND node_id = @node_id::bigint;
+
+-- name: IsNodeInSubtree :one
+SELECT EXISTS (
+    SELECT 1
+    FROM nodes child
+    JOIN nodes root ON root.id = @root_id::bigint
+    WHERE child.id = @node_id::bigint
+      AND child.deleted_at IS NULL
+      AND root.deleted_at IS NULL
+      AND child.path <@ root.path
+) AS allowed;
 
 -- name: FindListColumnMismatches :many
 SELECT n.id
@@ -255,13 +557,15 @@ SELECT id, name, has_acl, icon, color, modified_at
   ORDER BY name, id;
 
 -- name: ListChildFiles :many
-SELECT id, name, size_bytes, mime_type, modified_at, has_acl
-  FROM nodes
-  WHERE parent_id = @parent_id::bigint
-  AND kind = 'file'
-  AND deleted_at IS NULL
-  AND (name, id) > (@after_name::text, @after_id::bigint)
-  ORDER BY name, id
+SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl,
+  v.index_status::text AS index_status
+  FROM nodes n
+  JOIN file_versions v ON v.id = n.current_version_id
+  WHERE n.parent_id = @parent_id::bigint
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+  AND (n.name, n.id) > (@after_name::text, @after_id::bigint)
+  ORDER BY n.name, n.id
   LIMIT @page_size::int;
 
 -- name: ListRootFolders :many
@@ -275,9 +579,11 @@ SELECT c.id, c.name, c.has_acl, c.icon, c.color, c.modified_at
   ORDER BY c.name, c.id;
 
 -- name: ListRootFiles :many
-SELECT c.id, c.name, c.size_bytes, c.mime_type, c.modified_at, c.has_acl
+SELECT c.id, c.name, c.size_bytes, c.mime_type, c.modified_at, c.has_acl,
+  v.index_status::text AS index_status
   FROM nodes r
   JOIN nodes c ON c.parent_id = r.id
+  JOIN file_versions v ON v.id = c.current_version_id
   WHERE r.owner_id = @owner_id::bigint
   AND r.kind = 'root'
   AND c.kind = 'file'
@@ -296,3 +602,59 @@ SELECT a.id
   AND p.principal_id = @user_id::bigint
   ORDER BY nlevel(a.path)
   LIMIT 1;
+
+-- name: ListChildrenForTool :many
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at,
+  n.icon, n.color,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+FROM nodes n
+LEFT JOIN file_versions v ON v.id = n.current_version_id
+WHERE n.parent_id = @parent_id::bigint
+  AND n.deleted_at IS NULL
+ORDER BY n.kind, n.name, n.id
+LIMIT @page_size::int;
+
+-- name: ListRecentFilesForTool :many
+SELECT n.id, n.path, n.name, n.size_bytes, n.mime_type, n.modified_at,
+  v.index_status::text AS index_status, r.opened_at
+FROM recent_files r
+JOIN nodes n ON n.id = r.node_id
+JOIN file_versions v ON v.id = n.current_version_id
+WHERE r.user_id = @user_id::bigint
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = @user_id::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+        AND p.principal_type = 'user'
+        AND p.principal_id = @user_id::bigint
+    )
+  )
+ORDER BY r.opened_at DESC
+LIMIT @page_size::int;
+
+-- name: ListStarredNodesForTool :many
+SELECT n.id, n.kind, n.name, n.path, n.size_bytes, n.mime_type, n.modified_at,
+  n.icon, n.color,
+  COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+FROM starred_nodes s
+JOIN nodes n ON n.id = s.node_id
+LEFT JOIN file_versions v ON v.id = n.current_version_id
+WHERE s.user_id = @user_id::bigint
+  AND n.kind IN ('file', 'folder')
+  AND n.deleted_at IS NULL
+  AND (
+    n.owner_id = @user_id::bigint
+    OR EXISTS (
+      SELECT 1 FROM nodes a
+      JOIN permissions p ON p.node_id = a.id
+      WHERE a.path @> n.path
+        AND p.principal_type = 'user'
+        AND p.principal_id = @user_id::bigint
+    )
+  )
+ORDER BY s.created_at DESC
+LIMIT @page_size::int;

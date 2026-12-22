@@ -17,6 +17,7 @@
 export interface FilesFileItem {
     'has_acl'?: boolean;
     'id'?: string;
+    'index_status'?: string;
     'mime_type'?: string;
     'modified_at'?: string;
     'name'?: string;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
@@ -20,22 +20,52 @@ import {
 import { FileContextMenu, FileMenu } from '@/components/file-menu';
 import { Empty } from '@/components/common';
 import { FileIcon } from '@/components/graphics';
+import { Markdown } from '@/components/markdown';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { fileCount, humanSize, indexStatus, makeId, nestedItems, timeAgo, type Item } from '@/lib/files';
-import { retrieve, type ResponseData } from '@/lib/search';
-import { copyText, usePreviewUrl, useStored } from '@/lib/storage';
+import {
+  fileCount,
+  fileItemToItem,
+  folderItemToItem,
+  humanSize,
+  timeAgo,
+  type Item,
+} from '@/lib/files';
+import { getFilesByIDs, getFoldersByIDs } from '@/lib/file-api';
+import {
+  chatApiError,
+  deleteChatConversation,
+  getChatConversation,
+  getChatStatus,
+  listChatConversations,
+  searchChatFiles,
+  streamChatMessage,
+  type ChatConversation,
+  type ChatStatus,
+  type ChatTurn,
+  type RequestHistoryTurn,
+  type RequestScope,
+} from '@/lib/chat';
+import { copyText, usePreviewUrl } from '@/lib/storage';
 import { useWorkspace } from '@/lib/workspace';
 import './ai.css';
 
 type Mode = 'files' | 'chat';
-type Turn = ResponseData & { question: string; mode: Mode; scope?: string };
-type Thread = { id: string; updated: number; turns: Turn[] };
 
 const suggestions: Record<Mode, string[]> = {
-  files: ['Find my Q3 budget spreadsheets', 'Photos from the Italian Alps', 'Show me the brand guidelines'],
-  chat: ['What is our budget for Q3?', 'When does the new website launch?', 'Summarize the latest meeting notes'],
+  files: ['Find documents about the project plan', 'Show me images I uploaded recently', 'Find files related to a budget'],
+  chat: ['What files do I have?', 'Summarize my most recent file', 'What files mention a budget?'],
+};
+
+const toolLabels: Record<string, string> = {
+  search_files: 'Searching files',
+  list_folder: 'Listing folder',
+  get_file_details: 'Reading file details',
+  read_file: 'Reading file',
+  list_recent_files: 'Checking recent files',
+  list_starred: 'Checking starred items',
+  get_storage_usage: 'Checking storage usage',
 };
 
 function Spark({ big = false }: { big?: boolean }) {
@@ -51,10 +81,63 @@ function Spark({ big = false }: { big?: boolean }) {
   );
 }
 
+function fallbackScope(scope?: ChatTurn['scope']): Item | undefined {
+  if (!scope?.node_id) return undefined;
+  const file = scope.kind === 'file';
+  return {
+    id: scope.node_id,
+    name: scope.name || (file ? 'Selected file' : 'Selected folder'),
+    parent: '',
+    size: 0,
+    owner: 'me',
+    modified: 0,
+    color: file ? undefined : 'apricot',
+    icon: file ? undefined : 'folder',
+    remote: true,
+  };
+}
+
+function snapshotToItem(file: NonNullable<ChatTurn['results']>[number], previous?: Item): Item {
+  if (!file.id) {
+    return {
+      id: '',
+      name: file.name ?? 'Unknown file',
+      parent: previous?.parent ?? '',
+      size: file.size_bytes ?? 0,
+      owner: previous?.owner ?? 'me',
+      modified: Date.parse(file.uploaded_at ?? '') || 0,
+      remote: true,
+    };
+  }
+  return fileItemToItem(
+    {
+      id: file.id,
+      name: file.name,
+      size_bytes: file.size_bytes,
+      mime_type: file.mime_type,
+      index_status: file.index_status as never,
+      modified_at: file.uploaded_at,
+    },
+    previous?.parent ?? '',
+    previous,
+  );
+}
+
+function scopeRequest(scope?: Item): RequestScope | undefined {
+  if (!scope) return undefined;
+  return scope.color ? { folder_id: scope.id } : { file_id: scope.id };
+}
+
+function scopeSnapshot(scope?: Item): ChatTurn['scope'] | undefined {
+  if (!scope) return undefined;
+  return { node_id: scope.id, kind: scope.color ? 'folder' : 'file', name: scope.name };
+}
+
 function SearchScope({ scope, change, options }: { scope?: Item; change: (id: string) => void; options: Item[] }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
-  const entries = options.filter((item) => item.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const merged = scope && !options.some((item) => item.id === scope.id) ? [...options, scope] : options;
+  const entries = merged.filter((item) => item.name.toLowerCase().includes(filter.trim().toLowerCase()));
   function select(id: string) {
     change(id);
     setOpen(false);
@@ -119,16 +202,28 @@ function SearchScope({ scope, change, options }: { scope?: Item; change: (id: st
 }
 
 function ConversationHistory({
-  threads,
+  histories,
+  activeId,
+  loading,
+  error,
+  enabled,
   load,
   remove,
 }: {
-  threads: Thread[];
-  load: (thread: Thread) => void;
-  remove: (id: string) => void;
+  histories: Record<Mode, ChatConversation[]>;
+  activeId?: string;
+  loading: boolean;
+  error: string;
+  enabled: boolean;
+  load: (id: string, mode: Mode) => void;
+  remove: (id: string, mode: Mode) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const { prefs } = useWorkspace();
+  const sections: { mode: Mode; title: string; empty: string }[] = [
+    { mode: 'chat', title: 'Chats', empty: 'No chats yet.' },
+    { mode: 'files', title: 'Searches', empty: 'No searches yet.' },
+  ];
+  const total = histories.chat.length + histories.files.length;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -140,28 +235,59 @@ function ConversationHistory({
       <PopoverContent align="end" sideOffset={6} collisionPadding={12} className="w-[min(336px,94vw)] p-2">
         <h3 className="border-b px-2.5 py-2">History</h3>
         <div className="ai-history py-1">
-          {!threads.length && (
-            <p className="p-5 text-center text-muted-foreground">
-              {prefs.aiHistory ? 'No past searches or chats yet.' : 'History is off in Preferences.'}
-            </p>
+          {!enabled && (
+            <p className="p-5 text-center text-muted-foreground">History is off in Preferences.</p>
           )}
-          {threads.map((thread) => (
-            <div key={thread.id} className="flex items-center gap-1 rounded-md px-1 hover:bg-muted">
-              <button
-                className="min-w-0 flex-1 p-2 text-left"
-                onClick={() => {
-                  load(thread);
-                  setOpen(false);
-                }}
-              >
-                <span className="block truncate font-medium">{thread.turns[0].question}</span>
-                <span className="text-xs text-muted-foreground">{timeAgo(thread.updated)}</span>
-              </button>
-              <button className="icon-btn" aria-label="Delete conversation" onClick={() => remove(thread.id)}>
-                <Trash2 size={15} />
-              </button>
-            </div>
-          ))}
+          {enabled && loading && !total && (
+            <p className="p-5 text-center text-muted-foreground">Loading history...</p>
+          )}
+          {enabled && error && !total && (
+            <p className="p-5 text-center text-muted-foreground">{error}</p>
+          )}
+          {enabled && (total > 0 || (!loading && !error)) &&
+            sections.map((section) => (
+              <section key={section.mode} className="ai-history-section">
+                <h4 className="ai-history-heading">{section.title}</h4>
+                {!histories[section.mode].length ? (
+                  <p className="px-2.5 pb-2 text-[13px] text-muted-foreground">{section.empty}</p>
+                ) : (
+                  histories[section.mode].map((conversation) => {
+                    if (!conversation.id) return null;
+                    const updated = Date.parse(conversation.updated_at ?? '') || 0;
+                    return (
+                      <div
+                        key={conversation.id}
+                        className={`flex items-center gap-1 rounded-md px-1 hover:bg-muted${
+                          activeId === conversation.id ? ' bg-muted' : ''
+                        }`}
+                      >
+                        <button
+                          className="min-w-0 flex-1 p-2 text-left"
+                          onClick={() => {
+                            load(conversation.id!, section.mode);
+                            setOpen(false);
+                          }}
+                        >
+                          <span className="block truncate font-medium">
+                            {conversation.title ||
+                              conversation.last_question ||
+                              (section.mode === 'files' ? 'New search' : 'New chat')}
+                          </span>
+                          <span className="text-xs text-muted-foreground">{timeAgo(updated)}</span>
+                        </button>
+                        <button
+                          className="icon-btn"
+                          aria-label={`Delete ${section.mode === 'chat' ? 'chat' : 'search'}`}
+                          onClick={() => remove(conversation.id!, section.mode)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </section>
+            ))}
         </div>
       </PopoverContent>
     </Popover>
@@ -231,21 +357,59 @@ function Sources({ items, chat }: { items: Item[]; chat: boolean }) {
   );
 }
 
-function Exchange({ turn }: { turn: Turn }) {
-  const { active } = useWorkspace();
+function ToolActivity({ turn }: { turn: ChatTurn }) {
+  const tools = turn.tool_calls ?? [];
+  if (!tools.length) return null;
+  return (
+    <div className="ai-tool-activity" aria-live="polite">
+      {tools.map((tool) => {
+        const running = tool.status === 'running';
+        const failed = tool.status === 'error';
+        return (
+          <div key={tool.id ?? tool.name} className={`ai-tool-row${failed ? ' is-error' : ''}`}>
+            <span className={`ai-tool-dot${running ? ' is-running' : failed ? ' is-error' : ''}`} />
+            <span className="ai-tool-name">{toolLabels[tool.name ?? ''] ?? tool.name ?? 'Working'}</span>
+            {tool.summary && <span className="ai-tool-summary">.. {tool.summary}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Exchange({
+  turn,
+  active,
+  busy,
+  onRetry,
+}: {
+  turn: ChatTurn;
+  active: Item[];
+  busy: boolean;
+  onRetry?: () => void;
+}) {
   const chat = turn.mode === 'chat';
-  const lookup = new Map(active.map((i) => [i.id, i]));
-  const sources = (chat ? turn.citations : turn.ids)
-    .map((id) => lookup.get(id))
-    .filter((item): item is Item => !!item);
-  const missing = chat && sources.length !== turn.citations.length;
+  const lookup = new Map(active.map((item) => [item.id, item]));
+  const scope = turn.scope?.node_id
+    ? (lookup.get(turn.scope.node_id) ?? fallbackScope(turn.scope))
+    : undefined;
+  const snapshots = (chat ? turn.citations : turn.results) ?? [];
+  const sources = snapshots
+    .map((file) => {
+      if (!file.id) return undefined;
+      return lookup.get(file.id) ?? snapshotToItem(file);
+    })
+    .filter((item): item is Item => Boolean(item?.id));
+  const streaming = turn.status === 'streaming';
+  const answer = turn.answer ?? '';
+  const showCopy = chat && answer.trim() && !streaming;
   return (
     <div>
       <div className="user-query">
-        {turn.scope && lookup.has(turn.scope) && (
+        {scope && (
           <span className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <FileIcon item={lookup.get(turn.scope)!} size={15} />
-            {lookup.get(turn.scope)?.name}
+            <FileIcon item={scope} size={15} />
+            {scope.name}
           </span>
         )}
         {turn.question}
@@ -262,19 +426,44 @@ function Exchange({ turn }: { turn: Turn }) {
             <span className="font-semibold">
               {chat ? 'Folio AI' : sources.length ? `Found ${fileCount(sources.length)}` : 'No files found'}
             </span>
-            {chat && !missing && (
-              <button className="icon-btn size-6" aria-label="Copy answer" onClick={() => copyText(turn.answer)}>
+            {showCopy && (
+              <button className="icon-btn size-6" aria-label="Copy answer" onClick={() => copyText(answer)}>
                 <Copy size={15} />
               </button>
             )}
           </div>
           {chat && (
-            <p className="line-clamp-any text-[15px] leading-[1.72] whitespace-pre-line text-ink">
-              {missing ? 'These sources are no longer available.' : turn.answer}
-            </p>
+            <>
+              <ToolActivity turn={turn} />
+              {answer ? (
+                <div className="ai-answer">
+                  <Markdown text={answer} />
+                  {streaming && <span className="ai-stream-cursor" aria-hidden="true" />}
+                </div>
+              ) : streaming ? (
+                <p className="ai-thinking">
+                  <span className="ai-thinking-dot" />
+                  <span className="ai-thinking-dot" />
+                  <span className="ai-thinking-dot" />
+                </p>
+              ) : null}
+              {turn.status === 'failed' && (
+                <div className="ai-turn-error" role="alert">
+                  <span>{turn.error || 'Unable to generate a response.'}</span>
+                  {onRetry && (
+                    <button className="text-btn text-[13px] font-medium" onClick={onRetry} disabled={busy}>
+                      Retry
+                    </button>
+                  )}
+                </div>
+              )}
+              {turn.status === 'cancelled' && <p className="ai-cancelled">Generation stopped.</p>}
+            </>
           )}
           {!chat && !sources.length && (
-            <p className="text-muted-foreground">Try a different keyword or expand your search to all files.</p>
+            <p className="text-muted-foreground">
+              Try describing the file differently or widen the search scope to all files.
+            </p>
           )}
           {chat && sources.length > 0 && (
             <div className="mt-5 text-[13px] font-medium text-muted-foreground">Sources</div>
@@ -287,92 +476,503 @@ function Exchange({ turn }: { turn: Turn }) {
 }
 
 export function AIPage() {
-  const { section, query, active, members, prefs, admin, go } = useWorkspace();
+  const { section, query, active, prefs, admin, systemAdmin, go, setItems } = useWorkspace();
+  const fileParam = query.get('file') || '';
+  const qParam = query.get('q') || '';
   const [mode, setMode] = useState<Mode>(section === 'chat' ? 'chat' : 'files');
-  const [scopeId, setScope] = useState(query.get('file') || '');
+  const [scope, setScope] = useState<Item | undefined>(undefined);
   const [text, setText] = useState('');
-  const [history, setHistory] = useStored<Thread[]>('ai-history', []);
-  const [thread, setThread] = useState<Thread>({ id: '', updated: 0, turns: [] });
+  const [busy, setBusy] = useState(false);
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [activeId, setActiveId] = useState<string | undefined>(undefined);
+  const [histories, setHistories] = useState<Record<Mode, ChatConversation[]>>({ files: [], chat: [] });
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [status, setStatus] = useState<ChatStatus | null>(null);
+  const [streamError, setStreamError] = useState('');
+  const [streamStage, setStreamStage] = useState('');
+  const [loadingConversation, setLoadingConversation] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const initialized = useRef(false);
+  const streamController = useRef<AbortController | null>(null);
+  const runIdRef = useRef(0);
+  const routeKeyRef = useRef('');
+
+  const started = turns.length > 0;
   const chat = mode === 'chat';
-  const started = thread.turns.length > 0;
-  const options = active.filter(
-    (i) =>
-      i.color || (indexStatus(i) === 'Indexed' && (prefs.sharedInSearch || i.owner === 'me' || i.id === scopeId)),
+  const chatReady = !status || Boolean(status.available);
+  const options = useMemo(() => active, [active]);
+  const scopeOptions = useMemo(
+    () => (scope && !options.some((item) => item.id === scope.id) ? [...options, scope] : options),
+    [options, scope],
   );
-  const scope = options.find((i) => i.id === scopeId);
-  const files = (scope ? nestedItems([scope.id], options) : options).filter((i) => !i.color);
   const prompts = scope
     ? scope.color
       ? ['Summarize this folder', 'Show the largest file', 'How many files are in this folder?']
       : ['Summarize this file', 'Who owns this file?', 'Where is this file?']
     : suggestions[mode];
 
-  function save(value: Thread) {
-    setThread(value);
-    if (prefs.aiHistory) setHistory((prev) => [value, ...prev.filter((h) => h.id !== value.id)].slice(0, 30));
-  }
-
-  function submit(question: string) {
-    if (!question.trim() || !admin.ai) return;
-    const previous = thread.turns[thread.turns.length - 1];
-    const response = retrieve(question, {
-      files,
-      all: active,
-      people: members,
-      scoped: !!scope,
-      previous: previous?.scope === scope?.id ? previous?.ids : [],
-    });
-    const turn = { question: question.trim(), mode, scope: scope?.id, ...response };
-    save({ id: thread.id || makeId(), updated: Date.now(), turns: [...thread.turns, turn] });
-    if (!started && textarea.current === document.activeElement)
-      requestAnimationFrame(() => textarea.current?.focus());
-    setText('');
-  }
-
-  function changeMode(next: string) {
-    const newMode = next as Mode;
-    setMode(newMode);
-    if (started)
-      save({
-        ...thread,
-        turns: thread.turns.map((t, i) => (i === thread.turns.length - 1 ? { ...t, mode: newMode } : t)),
-      });
-  }
-
-  function reset() {
-    setThread({ id: '', updated: 0, turns: [] });
-    setText('');
-    setScope('');
-    requestAnimationFrame(() => textarea.current?.focus());
-  }
-
-  function load(value: Thread) {
-    const last = value.turns[value.turns.length - 1];
-    setMode(last.mode);
-    setScope(last.scope || '');
-    setThread(value);
-    setText('');
-  }
+  const refreshHistory = useCallback(async () => {
+    if (!prefs.aiHistory) {
+      setHistories({ files: [], chat: [] });
+      setHistoryError('');
+      return;
+    }
+    setHistoryLoading(true);
+    setHistoryError('');
+    try {
+      const [files, chat] = await Promise.all([
+        listChatConversations(50, 'files'),
+        listChatConversations(50, 'chat'),
+      ]);
+      setHistories({ files, chat });
+    } catch (error) {
+      setHistoryError(chatApiError(error, 'Could not load history.'));
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [prefs.aiHistory]);
 
   useEffect(() => {
-    if (initialized.current) return;
-    initialized.current = true;
-    const request = query.get('q');
-    if (request) submit(request);
+    try {
+      localStorage.removeItem('folio.v2.ai-history');
+    } catch {
+      /* ignore storage access errors */
+    }
+    let cancelled = false;
+    getChatStatus()
+      .then((value) => {
+        if (!cancelled) setStatus(value);
+      })
+      .catch(() => {
+        if (!cancelled) setStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    const box = scroll.current;
-    const latest = box?.firstElementChild?.lastElementChild;
-    if (box && latest)
-      box.scrollTo({
-        top: latest.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 20,
-        behavior: 'smooth',
+    void refreshHistory();
+  }, [refreshHistory]);
+
+  useEffect(
+    () => () => {
+      runIdRef.current += 1;
+      streamController.current?.abort();
+      streamController.current = null;
+    },
+    [],
+  );
+
+  const mergeSnapshots = useCallback(
+    (snapshots: ChatTurn['results']) => {
+      if (!snapshots?.length) return;
+      setItems((prev) => {
+        const next = [...prev];
+        for (const snapshot of snapshots) {
+          if (!snapshot.id) continue;
+          const index = next.findIndex((item) => item.id === snapshot.id);
+          if (index >= 0) {
+            next[index] = { ...next[index], ...snapshotToItem(snapshot, next[index]) };
+          } else {
+            next.push(snapshotToItem(snapshot));
+          }
+        }
+        return next;
       });
-  }, [thread]);
+    },
+    [setItems],
+  );
+
+  const mergeTurnSnapshots = useCallback(
+    (turn: ChatTurn) => {
+      mergeSnapshots(turn.results ?? []);
+      mergeSnapshots(turn.citations ?? []);
+    },
+    [mergeSnapshots],
+  );
+
+  function stopStream() {
+    runIdRef.current += 1;
+    streamController.current?.abort();
+    streamController.current = null;
+  }
+
+  function resetThread() {
+    stopStream();
+    setBusy(false);
+    setTurns([]);
+    setActiveId(undefined);
+    setText('');
+    setScope(undefined);
+    setStreamError('');
+    setStreamStage('');
+    setLoadingConversation(false);
+    requestAnimationFrame(() => textarea.current?.focus());
+  }
+
+  async function loadConversation(id: string, expectedMode?: Mode) {
+    stopStream();
+    setBusy(false);
+    setStreamError('');
+    setLoadingConversation(true);
+    try {
+      const detail = await getChatConversation(id);
+      const loadedTurns = detail.turns ?? [];
+      for (const turn of loadedTurns) mergeTurnSnapshots(turn);
+      const last = loadedTurns[loadedTurns.length - 1];
+      const conversationMode: Mode =
+        detail.conversation?.mode === 'files'
+          ? 'files'
+          : detail.conversation?.mode === 'chat'
+            ? 'chat'
+            : last?.mode === 'files'
+              ? 'files'
+              : last?.mode === 'chat'
+                ? 'chat'
+                : expectedMode ?? 'chat';
+      setActiveId(id);
+      setTurns(loadedTurns);
+      setMode(conversationMode);
+      const nextScope = last?.scope?.node_id
+        ? (active.find((item) => item.id === last.scope?.node_id) ?? fallbackScope(last.scope))
+        : undefined;
+      setScope(nextScope);
+      setText('');
+    } catch (error) {
+      toast.error(chatApiError(error, 'Could not load this conversation.'));
+    } finally {
+      setLoadingConversation(false);
+    }
+  }
+
+  async function removeConversation(id: string, conversationMode: Mode) {
+    try {
+      await deleteChatConversation(id);
+      setHistories((prev) => ({
+        ...prev,
+        [conversationMode]: prev[conversationMode].filter((conversation) => conversation.id !== id),
+      }));
+      if (activeId === id) resetThread();
+      toast.success(conversationMode === 'chat' ? 'Chat deleted' : 'Search deleted');
+    } catch (error) {
+      toast.error(chatApiError(error, 'Could not delete this conversation.'));
+      void refreshHistory();
+    }
+  }
+
+  function changeMode(next: string) {
+    const nextMode = next as Mode;
+    if (nextMode === mode || busy) return;
+    stopStream();
+    setMode(nextMode);
+    setTurns([]);
+    setActiveId(undefined);
+    setStreamError('');
+    setStreamStage('');
+    setLoadingConversation(false);
+    setText('');
+  }
+
+  function patchLastTurn(runId: number, update: (turn: ChatTurn) => ChatTurn) {
+    if (runIdRef.current !== runId) return;
+    setTurns((prev) => {
+      if (!prev.length) return prev;
+      const next = [...prev];
+      next[next.length - 1] = update(next[next.length - 1]);
+      return next;
+    });
+  }
+
+  async function submit(
+    question: string,
+    overrides?: { mode?: Mode; scope?: Item; scopeId?: string; newThread?: boolean; force?: boolean },
+  ) {
+    const trimmed = question.trim();
+    if (!trimmed || !admin.ai || (busy && !overrides?.force)) return;
+    const useMode = overrides?.mode ?? mode;
+    const useScope =
+      overrides && 'scope' in overrides
+        ? overrides.scope
+        : overrides?.scopeId
+          ? active.find((item) => item.id === overrides.scopeId)
+          : scope;
+    if (useMode === 'chat' && !chatReady) {
+      toast.error(status?.reason || 'AI chat is unavailable.');
+      return;
+    }
+
+    const runId = ++runIdRef.current;
+    const requestScope = scopeRequest(useScope);
+    const conversationId = overrides?.newThread ? undefined : activeId;
+
+    if (useMode === 'files') {
+      setBusy(true);
+      setStreamError('');
+      try {
+        const turn = await searchChatFiles({
+          conversation_id: conversationId || undefined,
+          question: trimmed,
+          scope: requestScope,
+        });
+        if (runIdRef.current !== runId) return;
+        mergeTurnSnapshots(turn);
+        setTurns((prev) => [...prev, turn]);
+        const savedConversationId =
+          turn.conversation_id && turn.conversation_id !== '0' ? turn.conversation_id : undefined;
+        if (savedConversationId) setActiveId(savedConversationId);
+        setText('');
+        if (prefs.aiHistory) void refreshHistory();
+        if (!started && textarea.current === document.activeElement) {
+          requestAnimationFrame(() => textarea.current?.focus());
+        }
+      } catch (error) {
+        if (runIdRef.current === runId) {
+          toast.error(chatApiError(error, 'Could not search your files. Please try again.'));
+        }
+      } finally {
+        if (runIdRef.current === runId) setBusy(false);
+      }
+      return;
+    }
+
+    if (useMode === 'chat' && status && !status.available) {
+      toast.error(status.reason || 'AI chat is unavailable.');
+      return;
+    }
+
+    const previousTurns = overrides?.newThread
+      ? []
+      : turns
+          .filter((turn) => turn.status === 'completed')
+          .map<RequestHistoryTurn>((turn) => ({
+            mode: turn.mode,
+            question: turn.question,
+            answer: turn.answer,
+            results: turn.results,
+            citations: turn.citations,
+          }));
+    const placeholder: ChatTurn = {
+      id: `local-${Date.now()}`,
+      conversation_id: conversationId,
+      mode: 'chat',
+      question: trimmed,
+      scope: scopeSnapshot(useScope),
+      status: 'streaming',
+      answer: '',
+      results: [],
+      citations: [],
+      tool_calls: [],
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    setTurns((prev) => [...prev, placeholder]);
+    setBusy(true);
+    setText('');
+    setStreamError('');
+    setStreamStage('thinking');
+    const controller = new AbortController();
+    streamController.current = controller;
+    let pendingText = '';
+    let frame = 0;
+    let finished = false;
+
+    const appendPending = () => {
+      if (!pendingText) return;
+      const delta = pendingText;
+      pendingText = '';
+      patchLastTurn(runId, (turn) => ({ ...turn, answer: `${turn.answer ?? ''}${delta}` }));
+    };
+    const flushPending = () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      appendPending();
+    };
+    const queueToken = (delta: string) => {
+      if (!delta) return;
+      pendingText += delta;
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          appendPending();
+        });
+      }
+    };
+
+    try {
+      await streamChatMessage(
+        {
+          conversation_id: conversationId || undefined,
+          question: trimmed,
+          scope: requestScope,
+          history: prefs.aiHistory ? undefined : previousTurns,
+        },
+        {
+          onMeta: (meta) => {
+            if (meta.conversation_id && meta.persisted) {
+              setActiveId(meta.conversation_id);
+              patchLastTurn(runId, (turn) => ({ ...turn, conversation_id: meta.conversation_id }));
+            }
+          },
+          onStatus: (event) => {
+            if (event.stage) setStreamStage(event.stage);
+          },
+          onToken: (event) => {
+            queueToken(event.text ?? '');
+          },
+          onToolCall: (event) => {
+            flushPending();
+            const id = event.id || `tool-${Date.now()}`;
+            const name = event.name || 'tool';
+            patchLastTurn(runId, (turn) => {
+              const tools = [...(turn.tool_calls ?? [])];
+              const index = tools.findIndex((tool) => tool.id === id);
+              const entry = {
+                id,
+                name,
+                status: event.status || 'running',
+                summary: event.summary,
+              };
+              if (index >= 0) tools[index] = { ...tools[index], ...entry };
+              else tools.push(entry);
+              return { ...turn, tool_calls: tools };
+            });
+          },
+          onToolResult: (event) => {
+            const id = event.id || '';
+            const name = event.name || 'tool';
+            patchLastTurn(runId, (turn) => {
+              const tools = [...(turn.tool_calls ?? [])];
+              const index = tools.findIndex((tool) => tool.id === id);
+              const entry = {
+                id,
+                name,
+                status: event.status || 'ok',
+                summary: event.summary,
+              };
+              if (index >= 0) tools[index] = { ...tools[index], ...entry };
+              else tools.push(entry);
+              return { ...turn, tool_calls: tools };
+            });
+          },
+          onError: (event) => {
+            flushPending();
+            finished = true;
+            const message = event.error || 'Unable to generate a response.';
+            setStreamError(message);
+            patchLastTurn(runId, (turn) => ({ ...turn, status: 'failed', error: message }));
+          },
+          onDone: (event) => {
+            flushPending();
+            finished = true;
+            const serverTurn = event.turn;
+            if (!serverTurn) return;
+            mergeTurnSnapshots(serverTurn);
+            patchLastTurn(runId, (turn) => ({
+              ...turn,
+              ...serverTurn,
+              results: serverTurn.results ?? [],
+              citations: serverTurn.citations ?? [],
+              tool_calls: serverTurn.tool_calls ?? [],
+              question: serverTurn.question || turn.question,
+            }));
+            if (serverTurn.conversation_id && serverTurn.conversation_id !== '0') {
+              setActiveId(serverTurn.conversation_id);
+            }
+            setStreamError('');
+          },
+        },
+        controller.signal,
+      );
+      flushPending();
+      if (!finished && runIdRef.current === runId) {
+        patchLastTurn(runId, (turn) =>
+          turn.status === 'streaming'
+            ? { ...turn, status: 'failed', error: 'The response was interrupted.' }
+            : turn,
+        );
+      }
+    } catch (error) {
+      flushPending();
+      if (runIdRef.current === runId) {
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          patchLastTurn(runId, (turn) =>
+            turn.status === 'streaming' ? { ...turn, status: 'cancelled' } : turn,
+          );
+        } else {
+          const message = chatApiError(error, 'Could not get an answer. Please try again.');
+          setStreamError(message);
+          patchLastTurn(runId, (turn) =>
+            turn.status === 'streaming' ? { ...turn, status: 'failed', error: message } : turn,
+          );
+          toast.error(message);
+        }
+      }
+    } finally {
+      flushPending();
+      if (runIdRef.current === runId) {
+        setBusy(false);
+        setStreamStage('');
+        if (streamController.current === controller) streamController.current = null;
+        if (prefs.aiHistory) void refreshHistory();
+      }
+    }
+  }
+
+  useEffect(() => {
+    const routeKey = `${fileParam}|${qParam}|${section}`;
+    if (routeKey === routeKeyRef.current) return;
+    if (!fileParam && !qParam) {
+      routeKeyRef.current = routeKey;
+      setMode(section === 'chat' ? 'chat' : 'files');
+      return;
+    }
+    routeKeyRef.current = routeKey;
+    let cancelled = false;
+    stopStream();
+    setBusy(false);
+    setTurns([]);
+    setActiveId(undefined);
+    setText('');
+    setStreamError('');
+    setStreamStage('');
+    setLoadingConversation(false);
+    const desiredMode: Mode = section === 'files' ? 'files' : 'chat';
+    setMode(desiredMode);
+
+    void (async () => {
+      let resolvedScope = fileParam ? active.find((item) => item.id === fileParam) : undefined;
+      if (fileParam && !resolvedScope) {
+        try {
+          const [files, folders] = await Promise.all([getFilesByIDs([fileParam]), getFoldersByIDs([fileParam])]);
+          if (files[0]) resolvedScope = fileItemToItem(files[0], '');
+          else if (folders[0]) resolvedScope = folderItemToItem(folders[0], '');
+        } catch {
+          resolvedScope = undefined;
+        }
+      }
+      if (cancelled) return;
+      setScope(resolvedScope);
+      if (qParam) void submit(qParam, { mode: desiredMode, scope: resolvedScope, scopeId: fileParam, newThread: true, force: true });
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // The route effect is keyed by URL parameters; submit uses current state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileParam, qParam, section]);
+
+  useEffect(() => {
+    const box = scroll.current;
+    if (!box) return;
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 180;
+    if (nearBottom || turns.length <= 1) {
+      box.scrollTo({ top: box.scrollHeight, behavior: 'auto' });
+    }
+  }, [turns, activeId]);
 
   useEffect(() => {
     const input = textarea.current;
@@ -384,12 +984,30 @@ export function AIPage() {
 
   if (!admin.ai)
     return (
-      <Empty icon={Sparkles} title="AI Search is off" message="You can enable it in the admin panel.">
-        <Button className="mt-2" onClick={() => go('admin', 'ai')}>
-          AI settings
-        </Button>
+      <Empty
+        icon={Sparkles}
+        title="AI Search is off"
+        message={
+          systemAdmin
+            ? 'You can enable it in the admin panel.'
+            : 'Ask your system administrator to enable AI Search.'
+        }
+      >
+        {systemAdmin && (
+          <Button className="mt-2" onClick={() => go('admin', 'ai')}>
+            AI settings
+          </Button>
+        )}
       </Empty>
     );
+
+  function selectScope(id: string) {
+    if (!id) {
+      setScope(undefined);
+      return;
+    }
+    setScope(scopeOptions.find((item) => item.id === id));
+  }
 
   const composer = (
     <Tabs value={mode} onValueChange={changeMode} className="composer">
@@ -398,14 +1016,14 @@ export function AIPage() {
           ref={textarea}
           value={text}
           rows={1}
-          maxLength={1500}
+          maxLength={4000}
           aria-label={chat ? 'Ask a question' : 'Describe a file'}
           placeholder={chat ? 'Ask a question about your files...' : 'Describe a file, topic, or phrase...'}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              submit(text);
+              void submit(text);
             }
           }}
         />
@@ -421,18 +1039,29 @@ export function AIPage() {
             Chat
           </TabsTrigger>
         </TabsList>
-        <SearchScope scope={scope} change={setScope} options={options} />
-        <button
-          className="composer-send"
-          aria-label={chat ? 'Send question' : 'Search files'}
-          onClick={() => submit(text)}
-          disabled={!text.trim()}
-        >
-          <ArrowUp size={21} />
-        </button>
+        <SearchScope scope={scope} change={selectScope} options={options} />
+        {busy && streamController.current ? (
+          <button className="composer-send is-stop" aria-label="Stop generating" onClick={() => streamController.current?.abort()}>
+            <span className="composer-stop-mark" />
+          </button>
+        ) : (
+          <button
+            className="composer-send"
+            aria-label={chat ? 'Send question' : 'Search files'}
+            onClick={() => void submit(text)}
+            disabled={!text.trim() || busy || (chat && !chatReady)}
+          >
+            <ArrowUp size={21} />
+          </button>
+        )}
       </div>
     </Tabs>
   );
+
+  const lastTurn = turns[turns.length - 1];
+  const lastTurnScope = lastTurn?.scope?.node_id
+    ? (active.find((item) => item.id === lastTurn.scope?.node_id) ?? fallbackScope(lastTurn.scope))
+    : undefined;
 
   return (
     <div className="page ai-page">
@@ -440,35 +1069,64 @@ export function AIPage() {
         <h1>AI Search</h1>
         <div className="flex items-center gap-2">
           <ConversationHistory
-            threads={history}
-            load={load}
-            remove={(id) => {
-              setHistory((prev) => prev.filter((h) => h.id !== id));
-              if (thread.id === id) reset();
-              toast.success('Removed from history');
-            }}
+            histories={histories}
+            activeId={activeId}
+            loading={historyLoading}
+            error={historyError}
+            enabled={prefs.aiHistory}
+            load={(id, conversationMode) => void loadConversation(id, conversationMode)}
+            remove={(id, conversationMode) => void removeConversation(id, conversationMode)}
           />
-          <Button variant="outline" onClick={reset}>
+          <Button variant="outline" onClick={resetThread}>
             <Plus className="size-[17px]" />
             {chat ? 'New chat' : 'New search'}
           </Button>
         </div>
       </div>
-      {started ? (
+      {loadingConversation ? (
+        <div className="ai-column ai-start">
+          <p className="text-muted-foreground">Loading conversation...</p>
+        </div>
+      ) : started ? (
         <>
           <div ref={scroll} className="conversation" role="log" aria-label="Search conversation">
             <div className="ai-column">
-              {thread.turns.map((turn, i) => (
-                <Exchange key={`${thread.id}-${i}`} turn={turn} />
+              {turns.map((turn, index) => (
+                <Exchange
+                  key={turn.id ?? `${activeId ?? 'local'}-${index}`}
+                  turn={turn}
+                  active={active}
+                  busy={busy}
+                  onRetry={
+                    index === turns.length - 1 && turn.status === 'failed' && turn.mode === 'chat' && turn.question
+                      ? () => {
+                          setTurns((prev) => prev.filter((_, i) => i !== prev.length - 1));
+                          void submit(turn.question ?? '', { mode: 'chat', scope: lastTurnScope });
+                        }
+                      : undefined
+                  }
+                />
               ))}
             </div>
           </div>
           <div className="ai-column ai-bottom">
             {composer}
             <p className="mt-3 text-center text-xs text-muted-foreground">
-              {chat
-                ? 'Demo answers use file excerpts. Check the sources for details.'
-                : `Searching ${fileCount(files.length)} in the local demo index.`}
+              {busy
+                ? streamController.current
+                  ? streamStage === 'thinking'
+                    ? 'Thinking...'
+                    : 'Generating answer...'
+                  : 'Searching your embedded files...'
+                : streamError
+                  ? streamError
+                  : chat
+                    ? status
+                      ? status.available
+                        ? `AI answers use your indexed files and workspace tools${status.model ? ` (${status.model})` : ''}. Check the sources for details.`
+                        : status.reason || 'Chat is unavailable.'
+                      : 'AI answers use your indexed files and workspace tools. Check the sources for details.'
+                    : 'Semantic search uses embeddings from your indexed files.'}
             </p>
           </div>
         </>
@@ -479,18 +1137,23 @@ export function AIPage() {
           {composer}
           <motion.div
             className="ai-suggestions"
-            key={`${mode}-${scopeId}`}
+            key={`${mode}-${scope?.id ?? ''}`}
             initial={{ opacity: 0, y: 5 }}
             animate={{ opacity: 1, y: 0 }}
           >
             {prompts.map((prompt) => (
-              <button className="ai-suggestion" key={prompt} onClick={() => submit(prompt)}>
+              <button className="ai-suggestion" key={prompt} onClick={() => void submit(prompt)} disabled={busy}>
                 {chat ? <MessageCircle size={16} /> : <Search size={16} />}
                 <span>{prompt}</span>
                 <ArrowUpRight className="ml-auto" size={16} />
               </button>
             ))}
           </motion.div>
+          {chat && !chatReady && (
+            <p className="mt-4 text-center text-xs text-muted-foreground">
+              {status?.reason || 'AI chat is unavailable.'}
+            </p>
+          )}
         </div>
       )}
     </div>

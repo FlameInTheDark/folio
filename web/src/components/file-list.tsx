@@ -76,6 +76,7 @@ export function FileList({
     });
   const chosen = display.filter((item) => selected.includes(item.id));
   const ids = chosen.map((item) => item.id);
+  const canManageSelection = chosen.length > 0 && chosen.every((item) => item.owner === 'me');
   const types = Array.from(new Set(items.map((item) => category(item)))).sort();
   function select(id: string) {
     setSelected(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
@@ -165,23 +166,27 @@ export function FileList({
                 <Download />
                 <span>Download</span>
               </Button>
-              <Button size="sm" variant="ghost" aria-label="Move" onClick={() => setModal({ kind: 'move', ids })}>
-                <FolderInput />
-                <span>Move</span>
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-destructive"
-                aria-label="Move to Trash"
-                onClick={() => {
-                  trash(ids);
-                  setSelected([]);
-                }}
-              >
-                <Trash2 />
-                <span>Move to Trash</span>
-              </Button>
+              {canManageSelection && (
+                <>
+                  <Button size="sm" variant="ghost" aria-label="Move" onClick={() => setModal({ kind: 'move', ids })}>
+                    <FolderInput />
+                    <span>Move</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive"
+                    aria-label="Move to Trash"
+                    onClick={() => {
+                      trash(ids);
+                      setSelected([]);
+                    }}
+                  >
+                    <Trash2 />
+                    <span>Move to Trash</span>
+                  </Button>
+                </>
+              )}
             </>
           )}
         </div>
@@ -225,7 +230,7 @@ export function FileList({
                   members.map((person) => ({ label: person.id === 'me' ? 'Me' : person.name, value: person.id })),
                 )}
                 {filterField('date', timeLabel, Object.keys(dateRanges))}
-                {!bin && admin.ai && filterField('status', 'AI status', ['Indexed', 'Indexing', 'Not indexed'])}
+                {!bin && admin.ai && filterField('status', 'AI status', ['Indexed', 'Indexing', 'Not indexed', 'Failed'])}
                 <Button className="w-full" onClick={() => setFilterOpen(false)}>
                   Show {display.length} result{display.length !== 1 && 's'}
                 </Button>

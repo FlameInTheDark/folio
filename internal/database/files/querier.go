@@ -15,16 +15,38 @@ type Querier interface {
 	CreateBlob(ctx context.Context, arg CreateBlobParams) (Blob, error)
 	CreateFileVersion(ctx context.Context, arg CreateFileVersionParams) (FileVersion, error)
 	CreateUploadSession(ctx context.Context, arg CreateUploadSessionParams) (UploadSession, error)
+	DecrementStorageUsageByOwner(ctx context.Context, arg DecrementStorageUsageByOwnerParams) error
+	DeleteBlobsByIDs(ctx context.Context, ids []int64) error
+	DeleteChunksForFile(ctx context.Context, nodeID int64) error
+	DeleteOldFileVersions(ctx context.Context, arg DeleteOldFileVersionsParams) ([]DeleteOldFileVersionsRow, error)
+	EnsureDefaultIngestProfile(ctx context.Context, arg EnsureDefaultIngestProfileParams) (IngestProfile, error)
+	EnsureRootIngestPolicy(ctx context.Context, arg EnsureRootIngestPolicyParams) error
 	EnsureStorageUsage(ctx context.Context, ownerID int64) error
+	FailOutboxEvent(ctx context.Context, arg FailOutboxEventParams) error
+	GetChunksByIDs(ctx context.Context, ids []int64) ([]GetChunksByIDsRow, error)
+	GetFileChunks(ctx context.Context, arg GetFileChunksParams) ([]GetFileChunksRow, error)
+	GetFileIndexData(ctx context.Context, id int64) (GetFileIndexDataRow, error)
+	GetFileIngestData(ctx context.Context, nodeID int64) (GetFileIngestDataRow, error)
+	GetIngestProfile(ctx context.Context, id int64) (IngestProfile, error)
 	GetNodeBlob(ctx context.Context, id int64) (GetNodeBlobRow, error)
+	GetNodeIndexStatus(ctx context.Context, nodeID int64) (string, error)
+	GetOutboxEvent(ctx context.Context, id int64) (Outbox, error)
 	GetUploadSession(ctx context.Context, id int64) (UploadSession, error)
 	GetUploadSessionForUpdate(ctx context.Context, id int64) (UploadSession, error)
+	InsertChunk(ctx context.Context, arg InsertChunkParams) (Chunk, error)
 	InsertOutbox(ctx context.Context, arg InsertOutboxParams) error
 	ListExpiredUploadSessions(ctx context.Context, batch int32) ([]int64, error)
 	ListPolicyChain(ctx context.Context, nodeID int64) ([]FolderPolicy, error)
+	ListReadyOutboxEvents(ctx context.Context, arg ListReadyOutboxEventsParams) ([]Outbox, error)
+	MarkFileIndexPending(ctx context.Context, nodeID int64) error
+	MarkOutboxProcessed(ctx context.Context, id int64) error
+	MarkUserFilesIndexPending(ctx context.Context, ownerID int64) error
 	NextVersionNo(ctx context.Context, nodeID int64) (int32, error)
 	ReleaseSpace(ctx context.Context, arg ReleaseSpaceParams) error
+	RequeueUserFileIndexEvents(ctx context.Context, ownerID int64) error
 	ReserveSpace(ctx context.Context, arg ReserveSpaceParams) (int64, error)
+	SetFileVersionIndexStatus(ctx context.Context, arg SetFileVersionIndexStatusParams) error
+	UpsertFileIngestEvent(ctx context.Context, nodeID int64) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

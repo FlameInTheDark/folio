@@ -57,12 +57,43 @@ func NewStorage(ctx context.Context, cfg Config) (*Storage, error) {
 		}
 	}
 
+	upsertBatch := cfg.UpsertBatch
+	if upsertBatch <= 0 {
+		upsertBatch = 64
+	}
+	topK := cfg.SearchTopK
+	if topK == 0 {
+		topK = 5
+	}
+
 	return &Storage{
 		client:      client,
-		upsertBatch: cfg.UpsertBatch,
-		searchTopK:  cfg.SearchTopK,
+		upsertBatch: upsertBatch,
+		searchTopK:  topK,
 		collection:  cfg.Collection,
 	}, nil
+}
+
+func (s *Storage) Recreate(ctx context.Context, dimensions int) error {
+	exist, err := s.client.CollectionExists(ctx, s.collection)
+	if err != nil {
+		return errors.Wrap(err, "unable to check qdrant collection")
+	}
+	if exist {
+		if err := s.client.DeleteCollection(ctx, s.collection); err != nil {
+			return errors.Wrap(err, "unable to delete qdrant collection")
+		}
+	}
+	if err := s.client.CreateCollection(ctx, &qdrant.CreateCollection{
+		CollectionName: s.collection,
+		VectorsConfig: qdrant.NewVectorsConfig(&qdrant.VectorParams{
+			Size:     uint64(dimensions),
+			Distance: qdrant.Distance_Cosine,
+		}),
+	}); err != nil {
+		return errors.Wrap(err, "unable to recreate qdrant collection")
+	}
+	return nil
 }
 
 func (s *Storage) Upsert(ctx context.Context, points []vector.Points) error {
@@ -87,20 +118,29 @@ func (s *Storage) Upsert(ctx context.Context, points []vector.Points) error {
 	return nil
 }
 
-func (s *Storage) Query(ctx context.Context, ownerId int64, s3Key string, fileType *string, vec []float32) ([]vector.QueryResult, error) {
+func (s *Storage) Query(ctx context.Context, query vector.Query) ([]vector.QueryResult, error) {
+	limit := query.Limit
+	if limit == 0 {
+		limit = s.searchTopK
+	}
 	req := &qdrant.QueryPoints{
 		CollectionName: s.collection,
-		Query:          qdrant.NewQuery(vec...),
-		Limit:          &s.searchTopK,
+		Query:          qdrant.NewQuery(query.Vector...),
+		Limit:          &limit,
 		WithPayload:    qdrant.NewWithPayload(true),
 	}
 
 	must := []*qdrant.Condition{
-		qdrant.NewMatchInt("owner_id", ownerId),
-		qdrant.NewMatchText("s3_key", s3Key),
+		qdrant.NewMatchInt("owner_id", query.OwnerID),
 	}
-	if fileType != nil {
-		must = append(must, qdrant.NewMatch("type", *fileType))
+	if query.FileID != nil {
+		must = append(must, qdrant.NewMatchInt("file_id", *query.FileID))
+	}
+	if len(query.FileIDs) > 0 {
+		must = append(must, qdrant.NewMatchInts("file_id", query.FileIDs...))
+	}
+	if len(query.FileTypes) > 0 {
+		must = append(must, qdrant.NewMatchKeywords("type", query.FileTypes...))
 	}
 	req.Filter = &qdrant.Filter{Must: must}
 
@@ -108,13 +148,11 @@ func (s *Storage) Query(ctx context.Context, ownerId int64, s3Key string, fileTy
 	if err != nil {
 		return nil, errors.Wrap(err, "unable to query qdrant")
 	}
-
 	if len(pts) == 0 {
 		return []vector.QueryResult{}, nil
 	}
 
-	results := make([]vector.QueryResult, len(pts))
-
+	results := make([]vector.QueryResult, 0, len(pts))
 	for _, p := range pts {
 		pl := p.GetPayload()
 		res := vector.QueryResult{}
@@ -124,8 +162,20 @@ func (s *Storage) Query(ctx context.Context, ownerId int64, s3Key string, fileTy
 		if oid, ok := pl["owner_id"]; ok {
 			res.OwnerID = oid.GetIntegerValue()
 		}
+		if vid, ok := pl["version_id"]; ok {
+			res.VersionID = vid.GetIntegerValue()
+		}
+		if cid, ok := pl["chunk_id"]; ok {
+			res.ChunkID = cid.GetIntegerValue()
+		}
+		if ord, ok := pl["ordinal"]; ok {
+			res.Ordinal = int(ord.GetIntegerValue())
+		}
 		if src, ok := pl["source"]; ok {
 			res.Source = src.GetStringValue()
+		}
+		if typ, ok := pl["type"]; ok {
+			res.Type = typ.GetStringValue()
 		}
 		if s3, ok := pl["s3_key"]; ok {
 			res.S3Key = s3.GetStringValue()
@@ -136,9 +186,11 @@ func (s *Storage) Query(ctx context.Context, ownerId int64, s3Key string, fileTy
 		if d, ok := pl["description"]; ok {
 			res.Description = d.GetStringValue()
 		}
+		if p.Score != 0 {
+			res.Score = float64(p.Score)
+		}
 		results = append(results, res)
 	}
-
 	return results, nil
 }
 
@@ -147,23 +199,12 @@ func (s *Storage) Delete(ctx context.Context, ownerID, fileID int64) error {
 		qdrant.NewMatchInt("owner_id", ownerID),
 		qdrant.NewMatchInt("file_id", fileID),
 	}}
-	n, err := s.client.Count(ctx, &qdrant.CountPoints{
+	if _, err := s.client.Delete(ctx, &qdrant.DeletePoints{
 		CollectionName: s.collection,
-		Filter:         filter,
-		Exact:          qdrant.PtrOf(true),
-	})
-	if err != nil {
-		return errors.Wrap(err, "unable to find qdrant files to delete")
-	}
-	if n > 0 {
-		_, err = s.client.Delete(ctx, &qdrant.DeletePoints{
-			CollectionName: s.collection,
-			Points:         qdrant.NewPointsSelectorFilter(filter),
-			Wait:           qdrant.PtrOf(true),
-		})
-		if err != nil {
-			return errors.Wrap(err, "unable to delete qdrant files")
-		}
+		Points:         qdrant.NewPointsSelectorFilter(filter),
+		Wait:           qdrant.PtrOf(true),
+	}); err != nil {
+		return errors.Wrap(err, "unable to delete qdrant files")
 	}
 	return nil
 }

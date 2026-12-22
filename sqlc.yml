@@ -62,6 +62,42 @@ sql:
 
 - engine: "postgresql"
   schema: "internal/database/migrations"
+  queries: "internal/database/schema/chat/query.sql"
+  gen:
+      go:
+        package: "chat"
+        out: "internal/database/chat"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        emit_empty_slices: true
+        overrides:
+        - db_type: "jsonb"
+          go_type: "encoding/json.RawMessage"
+        - db_type: "pg_catalog.jsonb"
+          go_type: "encoding/json.RawMessage"
+
+- engine: "postgresql"
+  schema: "internal/database/migrations"
+  queries: "internal/database/schema/admin/query.sql"
+  gen:
+      go:
+        package: "admin"
+        out: "internal/database/admin"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        emit_empty_slices: true
+        overrides:
+        - db_type: "jsonb"
+          go_type: "encoding/json.RawMessage"
+        - db_type: "pg_catalog.jsonb"
+          go_type: "encoding/json.RawMessage"
+
+- engine: "postgresql"
+  schema: "internal/database/migrations"
   queries: "internal/database/schema/files/query.sql"
   gen:
       go:

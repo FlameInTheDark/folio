@@ -138,24 +138,25 @@ func (q *Queries) CreateFileVersion(ctx context.Context, arg CreateFileVersionPa
 
 const createUploadSession = `-- name: CreateUploadSession :one
 INSERT INTO upload_sessions (id, owner_id, created_by, parent_id, name, mime_type, overwrite,
-    s3_key, reserved_bytes, expires_at)
+    s3_key, reserved_bytes, expires_at, index_for_search)
     VALUES ($1::bigint, $2::bigint, $3::bigint, $4::bigint, $5::text,
     $6::text, $7::boolean, $8::text, $9::bigint,
-    $10::timestamptz)
-    RETURNING id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id
+    $10::timestamptz, $11::boolean)
+    RETURNING id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id, index_for_search
 `
 
 type CreateUploadSessionParams struct {
-	ID            int64
-	OwnerID       int64
-	CreatedBy     int64
-	ParentID      int64
-	Name          string
-	MimeType      string
-	Overwrite     bool
-	S3Key         string
-	ReservedBytes int64
-	ExpiresAt     pgtype.Timestamptz
+	ID             int64
+	OwnerID        int64
+	CreatedBy      int64
+	ParentID       int64
+	Name           string
+	MimeType       string
+	Overwrite      bool
+	S3Key          string
+	ReservedBytes  int64
+	ExpiresAt      pgtype.Timestamptz
+	IndexForSearch bool
 }
 
 func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessionParams) (UploadSession, error) {
@@ -170,6 +171,7 @@ func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessi
 		arg.S3Key,
 		arg.ReservedBytes,
 		arg.ExpiresAt,
+		arg.IndexForSearch,
 	)
 	var i UploadSession
 	err := row.Scan(
@@ -187,8 +189,143 @@ func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessi
 		&i.MimeType,
 		&i.Overwrite,
 		&i.NodeID,
+		&i.IndexForSearch,
 	)
 	return i, err
+}
+
+const decrementStorageUsageByOwner = `-- name: DecrementStorageUsageByOwner :exec
+UPDATE storage_usage
+SET used_bytes = GREATEST(0, used_bytes - $1::bigint)
+WHERE owner_id = $2::bigint
+`
+
+type DecrementStorageUsageByOwnerParams struct {
+	Amount  int64
+	OwnerID int64
+}
+
+func (q *Queries) DecrementStorageUsageByOwner(ctx context.Context, arg DecrementStorageUsageByOwnerParams) error {
+	_, err := q.db.Exec(ctx, decrementStorageUsageByOwner, arg.Amount, arg.OwnerID)
+	return err
+}
+
+const deleteBlobsByIDs = `-- name: DeleteBlobsByIDs :exec
+DELETE FROM blobs
+WHERE id = ANY($1::bigint[])
+`
+
+func (q *Queries) DeleteBlobsByIDs(ctx context.Context, ids []int64) error {
+	_, err := q.db.Exec(ctx, deleteBlobsByIDs, ids)
+	return err
+}
+
+const deleteChunksForFile = `-- name: DeleteChunksForFile :exec
+DELETE FROM chunks
+WHERE version_id IN (
+    SELECT id FROM file_versions WHERE node_id = $1::bigint
+)
+`
+
+func (q *Queries) DeleteChunksForFile(ctx context.Context, nodeID int64) error {
+	_, err := q.db.Exec(ctx, deleteChunksForFile, nodeID)
+	return err
+}
+
+const deleteOldFileVersions = `-- name: DeleteOldFileVersions :many
+WITH old AS (
+    DELETE FROM file_versions
+    WHERE node_id = $1::bigint
+      AND id <> $2::bigint
+    RETURNING blob_id
+)
+SELECT b.id, b.owner_id, b.s3_key, b.size_bytes
+FROM old
+JOIN blobs b ON b.id = old.blob_id
+WHERE NOT EXISTS (
+    SELECT 1 FROM file_versions v2 WHERE v2.blob_id = b.id
+)
+`
+
+type DeleteOldFileVersionsParams struct {
+	NodeID        int64
+	KeepVersionID int64
+}
+
+type DeleteOldFileVersionsRow struct {
+	ID        int64
+	OwnerID   int64
+	S3Key     string
+	SizeBytes int64
+}
+
+func (q *Queries) DeleteOldFileVersions(ctx context.Context, arg DeleteOldFileVersionsParams) ([]DeleteOldFileVersionsRow, error) {
+	rows, err := q.db.Query(ctx, deleteOldFileVersions, arg.NodeID, arg.KeepVersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteOldFileVersionsRow{}
+	for rows.Next() {
+		var i DeleteOldFileVersionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.S3Key,
+			&i.SizeBytes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ensureDefaultIngestProfile = `-- name: EnsureDefaultIngestProfile :one
+INSERT INTO ingest_profiles (id, owner_id, name, config, revision)
+VALUES ($1::bigint, $1::bigint, 'default', $2::jsonb, 1)
+ON CONFLICT (owner_id, name) DO UPDATE
+SET name = EXCLUDED.name
+RETURNING id, owner_id, name, config, revision
+`
+
+type EnsureDefaultIngestProfileParams struct {
+	OwnerID int64
+	Config  []byte
+}
+
+func (q *Queries) EnsureDefaultIngestProfile(ctx context.Context, arg EnsureDefaultIngestProfileParams) (IngestProfile, error) {
+	row := q.db.QueryRow(ctx, ensureDefaultIngestProfile, arg.OwnerID, arg.Config)
+	var i IngestProfile
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.Config,
+		&i.Revision,
+	)
+	return i, err
+}
+
+const ensureRootIngestPolicy = `-- name: EnsureRootIngestPolicy :exec
+INSERT INTO folder_policies (node_id, mode, ingest_profile_id)
+VALUES ($1::bigint, 'auto', $2::bigint)
+ON CONFLICT (node_id) DO UPDATE
+SET mode = 'auto',
+    ingest_profile_id = EXCLUDED.ingest_profile_id
+`
+
+type EnsureRootIngestPolicyParams struct {
+	NodeID    int64
+	ProfileID int64
+}
+
+func (q *Queries) EnsureRootIngestPolicy(ctx context.Context, arg EnsureRootIngestPolicyParams) error {
+	_, err := q.db.Exec(ctx, ensureRootIngestPolicy, arg.NodeID, arg.ProfileID)
+	return err
 }
 
 const ensureStorageUsage = `-- name: EnsureStorageUsage :exec
@@ -200,6 +337,217 @@ INSERT INTO storage_usage (owner_id, used_bytes, reserved_bytes)
 func (q *Queries) EnsureStorageUsage(ctx context.Context, ownerID int64) error {
 	_, err := q.db.Exec(ctx, ensureStorageUsage, ownerID)
 	return err
+}
+
+const failOutboxEvent = `-- name: FailOutboxEvent :exec
+UPDATE outbox
+    SET attempts = attempts + 1,
+    last_error = $1::text,
+    available_at = now() + (LEAST(300, (attempts + 1) * 10) * interval '1 second')
+    WHERE id = $2::bigint AND processed_at IS NULL
+`
+
+type FailOutboxEventParams struct {
+	LastError string
+	ID        int64
+}
+
+func (q *Queries) FailOutboxEvent(ctx context.Context, arg FailOutboxEventParams) error {
+	_, err := q.db.Exec(ctx, failOutboxEvent, arg.LastError, arg.ID)
+	return err
+}
+
+const getChunksByIDs = `-- name: GetChunksByIDs :many
+SELECT c.id, c.version_id, c.ordinal, c.page, c.content
+FROM chunks c
+WHERE c.id = ANY($1::bigint[])
+`
+
+type GetChunksByIDsRow struct {
+	ID        int64
+	VersionID int64
+	Ordinal   int32
+	Page      *int32
+	Content   string
+}
+
+func (q *Queries) GetChunksByIDs(ctx context.Context, ids []int64) ([]GetChunksByIDsRow, error) {
+	rows, err := q.db.Query(ctx, getChunksByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetChunksByIDsRow{}
+	for rows.Next() {
+		var i GetChunksByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VersionID,
+			&i.Ordinal,
+			&i.Page,
+			&i.Content,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getFileChunks = `-- name: GetFileChunks :many
+SELECT c.id, c.ordinal, c.page, c.content
+FROM chunks c
+JOIN file_versions v ON v.id = c.version_id
+JOIN nodes n ON n.current_version_id = v.id
+WHERE n.id = $1::bigint
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+ORDER BY c.ordinal
+LIMIT $2::int
+`
+
+type GetFileChunksParams struct {
+	NodeID    int64
+	MaxChunks int32
+}
+
+type GetFileChunksRow struct {
+	ID      int64
+	Ordinal int32
+	Page    *int32
+	Content string
+}
+
+func (q *Queries) GetFileChunks(ctx context.Context, arg GetFileChunksParams) ([]GetFileChunksRow, error) {
+	rows, err := q.db.Query(ctx, getFileChunks, arg.NodeID, arg.MaxChunks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetFileChunksRow{}
+	for rows.Next() {
+		var i GetFileChunksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Ordinal,
+			&i.Page,
+			&i.Content,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getFileIndexData = `-- name: GetFileIndexData :one
+SELECT n.id, n.owner_id, n.path, n.name, n.size_bytes, n.mime_type, n.modified_at, b.s3_key,
+    COALESCE((s.settings -> 'ai' ->> 'index_file_content')::boolean, false)::boolean AS index_content_enabled
+    FROM nodes n
+    JOIN file_versions v ON v.id = n.current_version_id
+    JOIN blobs b ON b.id = v.blob_id
+    LEFT JOIN user_settings s ON s.user_id = n.owner_id
+    WHERE n.id = $1::bigint AND n.kind = 'file' AND n.deleted_at IS NULL
+`
+
+type GetFileIndexDataRow struct {
+	ID                  int64
+	OwnerID             int64
+	Path                string
+	Name                string
+	SizeBytes           *int64
+	MimeType            *string
+	ModifiedAt          pgtype.Timestamptz
+	S3Key               string
+	IndexContentEnabled bool
+}
+
+func (q *Queries) GetFileIndexData(ctx context.Context, id int64) (GetFileIndexDataRow, error) {
+	row := q.db.QueryRow(ctx, getFileIndexData, id)
+	var i GetFileIndexDataRow
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Path,
+		&i.Name,
+		&i.SizeBytes,
+		&i.MimeType,
+		&i.ModifiedAt,
+		&i.S3Key,
+		&i.IndexContentEnabled,
+	)
+	return i, err
+}
+
+const getFileIngestData = `-- name: GetFileIngestData :one
+SELECT n.id, n.owner_id, n.name, n.path, n.mime_type, n.size_bytes, n.modified_at,
+    b.s3_key, b.size_bytes AS blob_size, v.id AS version_id, v.ingest_profile_id,
+    v.index_status
+    FROM nodes n
+    JOIN file_versions v ON v.id = n.current_version_id
+    JOIN blobs b ON b.id = v.blob_id
+    WHERE n.id = $1::bigint
+    AND n.kind = 'file'
+    AND n.deleted_at IS NULL
+`
+
+type GetFileIngestDataRow struct {
+	ID              int64
+	OwnerID         int64
+	Name            string
+	Path            string
+	MimeType        *string
+	SizeBytes       *int64
+	ModifiedAt      pgtype.Timestamptz
+	S3Key           string
+	BlobSize        int64
+	VersionID       int64
+	IngestProfileID *int64
+	IndexStatus     IndexStatus
+}
+
+func (q *Queries) GetFileIngestData(ctx context.Context, nodeID int64) (GetFileIngestDataRow, error) {
+	row := q.db.QueryRow(ctx, getFileIngestData, nodeID)
+	var i GetFileIngestDataRow
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.Path,
+		&i.MimeType,
+		&i.SizeBytes,
+		&i.ModifiedAt,
+		&i.S3Key,
+		&i.BlobSize,
+		&i.VersionID,
+		&i.IngestProfileID,
+		&i.IndexStatus,
+	)
+	return i, err
+}
+
+const getIngestProfile = `-- name: GetIngestProfile :one
+SELECT id, owner_id, name, config, revision FROM ingest_profiles
+WHERE id = $1::bigint
+`
+
+func (q *Queries) GetIngestProfile(ctx context.Context, id int64) (IngestProfile, error) {
+	row := q.db.QueryRow(ctx, getIngestProfile, id)
+	var i IngestProfile
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.Config,
+		&i.Revision,
+	)
+	return i, err
 }
 
 const getNodeBlob = `-- name: GetNodeBlob :one
@@ -231,8 +579,42 @@ func (q *Queries) GetNodeBlob(ctx context.Context, id int64) (GetNodeBlobRow, er
 	return i, err
 }
 
+const getNodeIndexStatus = `-- name: GetNodeIndexStatus :one
+SELECT COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
+FROM nodes n
+LEFT JOIN file_versions v ON v.id = n.current_version_id
+WHERE n.id = $1::bigint
+`
+
+func (q *Queries) GetNodeIndexStatus(ctx context.Context, nodeID int64) (string, error) {
+	row := q.db.QueryRow(ctx, getNodeIndexStatus, nodeID)
+	var index_status string
+	err := row.Scan(&index_status)
+	return index_status, err
+}
+
+const getOutboxEvent = `-- name: GetOutboxEvent :one
+SELECT id, event_type, aggregate_id, payload, attempts, available_at, processed_at, last_error FROM outbox WHERE id = $1::bigint
+`
+
+func (q *Queries) GetOutboxEvent(ctx context.Context, id int64) (Outbox, error) {
+	row := q.db.QueryRow(ctx, getOutboxEvent, id)
+	var i Outbox
+	err := row.Scan(
+		&i.ID,
+		&i.EventType,
+		&i.AggregateID,
+		&i.Payload,
+		&i.Attempts,
+		&i.AvailableAt,
+		&i.ProcessedAt,
+		&i.LastError,
+	)
+	return i, err
+}
+
 const getUploadSession = `-- name: GetUploadSession :one
-SELECT id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id FROM upload_sessions WHERE id = $1::bigint
+SELECT id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id, index_for_search FROM upload_sessions WHERE id = $1::bigint
 `
 
 func (q *Queries) GetUploadSession(ctx context.Context, id int64) (UploadSession, error) {
@@ -253,12 +635,13 @@ func (q *Queries) GetUploadSession(ctx context.Context, id int64) (UploadSession
 		&i.MimeType,
 		&i.Overwrite,
 		&i.NodeID,
+		&i.IndexForSearch,
 	)
 	return i, err
 }
 
 const getUploadSessionForUpdate = `-- name: GetUploadSessionForUpdate :one
-SELECT id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id FROM upload_sessions WHERE id = $1::bigint FOR UPDATE
+SELECT id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id, index_for_search FROM upload_sessions WHERE id = $1::bigint FOR UPDATE
 `
 
 func (q *Queries) GetUploadSessionForUpdate(ctx context.Context, id int64) (UploadSession, error) {
@@ -279,6 +662,53 @@ func (q *Queries) GetUploadSessionForUpdate(ctx context.Context, id int64) (Uplo
 		&i.MimeType,
 		&i.Overwrite,
 		&i.NodeID,
+		&i.IndexForSearch,
+	)
+	return i, err
+}
+
+const insertChunk = `-- name: InsertChunk :one
+INSERT INTO chunks (id, version_id, ordinal, page, start_offset, end_offset, hash, embedding_model, content)
+VALUES ($1::bigint, $2::bigint, $3::int, $4::int,
+    $5::int, $6::int, $7::text, $8::text, $9::text)
+RETURNING id, version_id, ordinal, page, start_offset, end_offset, hash, embedding_model, content
+`
+
+type InsertChunkParams struct {
+	ID             int64
+	VersionID      int64
+	Ordinal        int32
+	Page           *int32
+	StartOffset    int32
+	EndOffset      int32
+	Hash           string
+	EmbeddingModel string
+	Content        string
+}
+
+func (q *Queries) InsertChunk(ctx context.Context, arg InsertChunkParams) (Chunk, error) {
+	row := q.db.QueryRow(ctx, insertChunk,
+		arg.ID,
+		arg.VersionID,
+		arg.Ordinal,
+		arg.Page,
+		arg.StartOffset,
+		arg.EndOffset,
+		arg.Hash,
+		arg.EmbeddingModel,
+		arg.Content,
+	)
+	var i Chunk
+	err := row.Scan(
+		&i.ID,
+		&i.VersionID,
+		&i.Ordinal,
+		&i.Page,
+		&i.StartOffset,
+		&i.EndOffset,
+		&i.Hash,
+		&i.EmbeddingModel,
+		&i.Content,
 	)
 	return i, err
 }
@@ -369,6 +799,91 @@ func (q *Queries) ListPolicyChain(ctx context.Context, nodeID int64) ([]FolderPo
 	return items, nil
 }
 
+const listReadyOutboxEvents = `-- name: ListReadyOutboxEvents :many
+SELECT id, event_type, aggregate_id, payload, attempts, available_at, processed_at, last_error FROM outbox
+    WHERE processed_at IS NULL
+    AND available_at <= now()
+    AND event_type = $1::text
+    AND attempts < $2::int
+    ORDER BY available_at, id
+    LIMIT $3::int
+`
+
+type ListReadyOutboxEventsParams struct {
+	EventType   string
+	MaxAttempts int32
+	BatchSize   int32
+}
+
+func (q *Queries) ListReadyOutboxEvents(ctx context.Context, arg ListReadyOutboxEventsParams) ([]Outbox, error) {
+	rows, err := q.db.Query(ctx, listReadyOutboxEvents, arg.EventType, arg.MaxAttempts, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Outbox{}
+	for rows.Next() {
+		var i Outbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventType,
+			&i.AggregateID,
+			&i.Payload,
+			&i.Attempts,
+			&i.AvailableAt,
+			&i.ProcessedAt,
+			&i.LastError,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markFileIndexPending = `-- name: MarkFileIndexPending :exec
+UPDATE file_versions
+SET index_status = 'pending'
+WHERE id = (
+    SELECT current_version_id FROM nodes
+    WHERE id = $1::bigint AND kind = 'file' AND deleted_at IS NULL
+)
+`
+
+func (q *Queries) MarkFileIndexPending(ctx context.Context, nodeID int64) error {
+	_, err := q.db.Exec(ctx, markFileIndexPending, nodeID)
+	return err
+}
+
+const markOutboxProcessed = `-- name: MarkOutboxProcessed :exec
+UPDATE outbox
+    SET processed_at = now(), last_error = NULL
+    WHERE id = $1::bigint AND processed_at IS NULL
+`
+
+func (q *Queries) MarkOutboxProcessed(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, markOutboxProcessed, id)
+	return err
+}
+
+const markUserFilesIndexPending = `-- name: MarkUserFilesIndexPending :exec
+UPDATE file_versions v
+SET index_status = 'pending'
+FROM nodes n
+WHERE v.id = n.current_version_id
+AND n.owner_id = $1::bigint
+AND n.kind = 'file'
+AND n.deleted_at IS NULL
+`
+
+func (q *Queries) MarkUserFilesIndexPending(ctx context.Context, ownerID int64) error {
+	_, err := q.db.Exec(ctx, markUserFilesIndexPending, ownerID)
+	return err
+}
+
 const nextVersionNo = `-- name: NextVersionNo :one
 SELECT (COALESCE(MAX(version_no), 0) + 1)::int
     FROM file_versions
@@ -398,6 +913,25 @@ func (q *Queries) ReleaseSpace(ctx context.Context, arg ReleaseSpaceParams) erro
 	return err
 }
 
+const requeueUserFileIndexEvents = `-- name: RequeueUserFileIndexEvents :exec
+INSERT INTO outbox (id, event_type, aggregate_id, payload)
+SELECT -n.id, 'file_index', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id)
+    FROM nodes n
+    WHERE n.owner_id = $1::bigint
+    AND n.kind = 'file'
+    AND n.deleted_at IS NULL
+    ON CONFLICT (id) DO UPDATE
+    SET processed_at = NULL,
+    attempts = 0,
+    available_at = now(),
+    last_error = NULL
+`
+
+func (q *Queries) RequeueUserFileIndexEvents(ctx context.Context, ownerID int64) error {
+	_, err := q.db.Exec(ctx, requeueUserFileIndexEvents, ownerID)
+	return err
+}
+
 const reserveSpace = `-- name: ReserveSpace :execrows
 UPDATE storage_usage
     SET reserved_bytes = reserved_bytes + $1::bigint
@@ -416,4 +950,42 @@ func (q *Queries) ReserveSpace(ctx context.Context, arg ReserveSpaceParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setFileVersionIndexStatus = `-- name: SetFileVersionIndexStatus :exec
+UPDATE file_versions
+SET index_status = $1::index_status
+WHERE id = $2::bigint
+`
+
+type SetFileVersionIndexStatusParams struct {
+	Status IndexStatus
+	ID     int64
+}
+
+func (q *Queries) SetFileVersionIndexStatus(ctx context.Context, arg SetFileVersionIndexStatusParams) error {
+	_, err := q.db.Exec(ctx, setFileVersionIndexStatus, arg.Status, arg.ID)
+	return err
+}
+
+const upsertFileIngestEvent = `-- name: UpsertFileIngestEvent :one
+INSERT INTO outbox (id, event_type, aggregate_id, payload)
+SELECT -(n.id * 2), 'file_ingest', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id)
+FROM nodes n
+WHERE n.id = $1::bigint
+AND n.kind = 'file'
+AND n.deleted_at IS NULL
+ON CONFLICT (id) DO UPDATE
+SET processed_at = NULL,
+attempts = 0,
+available_at = now(),
+last_error = NULL
+RETURNING id
+`
+
+func (q *Queries) UpsertFileIngestEvent(ctx context.Context, nodeID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, upsertFileIngestEvent, nodeID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }

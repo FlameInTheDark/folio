@@ -9,10 +9,12 @@ import (
 )
 
 type User struct {
-	ID        int64
-	KratosID  pgtype.UUID
-	Name      string
-	Email     string
-	CreatedAt pgtype.Timestamptz
-	Avatar    *string
+	ID          int64
+	KratosID    pgtype.UUID
+	Name        string
+	Email       string
+	CreatedAt   pgtype.Timestamptz
+	Avatar      *string
+	SystemAdmin bool
+	DisabledAt  pgtype.Timestamptz
 }

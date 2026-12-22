@@ -333,16 +333,21 @@ async function handleRegistrationFailure(err: unknown): Promise<RegistrationSubm
 
 export async function submitRegistration(
   flow: RegistrationFlow,
-  details: { name: string; email: string; password: string },
+  details: { name: string; email: string; password: string; inviteCode?: string },
 ): Promise<RegistrationSubmitResult> {
   const name = details.name.trim();
+  const inviteCode = details.inviteCode?.trim();
   try {
     const result = await ory.updateRegistrationFlow({
       flow: flow.id,
       updateRegistrationFlowBody: {
         method: 'password',
         password: details.password,
-        traits: { email: details.email.trim(), ...(name ? { name } : {}) },
+        traits: {
+          email: details.email.trim(),
+          ...(name ? { name } : {}),
+          ...(inviteCode ? { invite_code: inviteCode } : {}),
+        },
         csrf_token: csrfToken(flow),
       },
     });

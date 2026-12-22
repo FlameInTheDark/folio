@@ -110,6 +110,70 @@ export const FilesApiAxiosParamCreator = function (configuration?: Configuration
             };
         },
         /**
+         * Queues the file for embedding ingestion into the AI search index and sets its AI status to pending.
+         * @summary Reindex file for AI Search
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        indexFile: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('indexFile', 'id', id)
+            const localVarPath = `/files/nodes/{id}/index`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Queues all active files owned by the current user for embedding ingestion and resets their AI status to pending.
+         * @summary Reindex all files for AI Search
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        reindexFiles: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/files/index`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Checks access, folder rules and quota, reserves space, and returns a presigned PUT URL. Send the file bytes to that URL with the returned method and headers, then call the complete endpoint.
          * @summary Start an upload
          * @param {StartUploadRequest} startUploadRequest Upload request
@@ -181,6 +245,31 @@ export const FilesApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Queues the file for embedding ingestion into the AI search index and sets its AI status to pending.
+         * @summary Reindex file for AI Search
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async indexFile(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.indexFile(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['FilesApi.indexFile']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Queues all active files owned by the current user for embedding ingestion and resets their AI status to pending.
+         * @summary Reindex all files for AI Search
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async reindexFiles(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<void>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.reindexFiles(options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['FilesApi.reindexFiles']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Checks access, folder rules and quota, reserves space, and returns a presigned PUT URL. Send the file bytes to that URL with the returned method and headers, then call the complete endpoint.
          * @summary Start an upload
          * @param {StartUploadRequest} startUploadRequest Upload request
@@ -223,6 +312,25 @@ export const FilesApiFactory = function (configuration?: Configuration, basePath
             return localVarFp.downloadFile(requestParameters.id, requestParameters.inline, options).then((request) => request(axios, basePath));
         },
         /**
+         * Queues the file for embedding ingestion into the AI search index and sets its AI status to pending.
+         * @summary Reindex file for AI Search
+         * @param {FilesApiIndexFileRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        indexFile(requestParameters: FilesApiIndexFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.indexFile(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Queues all active files owned by the current user for embedding ingestion and resets their AI status to pending.
+         * @summary Reindex all files for AI Search
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        reindexFiles(options?: RawAxiosRequestConfig): AxiosPromise<void> {
+            return localVarFp.reindexFiles(options).then((request) => request(axios, basePath));
+        },
+        /**
          * Checks access, folder rules and quota, reserves space, and returns a presigned PUT URL. Send the file bytes to that URL with the returned method and headers, then call the complete endpoint.
          * @summary Start an upload
          * @param {FilesApiStartUploadRequest} requestParameters Request parameters.
@@ -256,6 +364,23 @@ export interface FilesApiInterface {
      * @throws {RequiredError}
      */
     downloadFile(requestParameters: FilesApiDownloadFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<DownloadResponse>;
+
+    /**
+     * Queues the file for embedding ingestion into the AI search index and sets its AI status to pending.
+     * @summary Reindex file for AI Search
+     * @param {FilesApiIndexFileRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    indexFile(requestParameters: FilesApiIndexFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Queues all active files owned by the current user for embedding ingestion and resets their AI status to pending.
+     * @summary Reindex all files for AI Search
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    reindexFiles(options?: RawAxiosRequestConfig): AxiosPromise<void>;
 
     /**
      * Checks access, folder rules and quota, reserves space, and returns a presigned PUT URL. Send the file bytes to that URL with the returned method and headers, then call the complete endpoint.
@@ -294,6 +419,16 @@ export interface FilesApiDownloadFileRequest {
 }
 
 /**
+ * Request parameters for indexFile operation in FilesApi.
+ */
+export interface FilesApiIndexFileRequest {
+    /**
+     * File id
+     */
+    readonly id: string
+}
+
+/**
  * Request parameters for startUpload operation in FilesApi.
  */
 export interface FilesApiStartUploadRequest {
@@ -327,6 +462,27 @@ export class FilesApi extends BaseAPI implements FilesApiInterface {
      */
     public downloadFile(requestParameters: FilesApiDownloadFileRequest, options?: RawAxiosRequestConfig) {
         return FilesApiFp(this.configuration).downloadFile(requestParameters.id, requestParameters.inline, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Queues the file for embedding ingestion into the AI search index and sets its AI status to pending.
+     * @summary Reindex file for AI Search
+     * @param {FilesApiIndexFileRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public indexFile(requestParameters: FilesApiIndexFileRequest, options?: RawAxiosRequestConfig) {
+        return FilesApiFp(this.configuration).indexFile(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Queues all active files owned by the current user for embedding ingestion and resets their AI status to pending.
+     * @summary Reindex all files for AI Search
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public reindexFiles(options?: RawAxiosRequestConfig) {
+        return FilesApiFp(this.configuration).reindexFiles(options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

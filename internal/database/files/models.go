@@ -153,6 +153,18 @@ type Blob struct {
 	OwnerID   int64
 }
 
+type Chunk struct {
+	ID             int64
+	VersionID      int64
+	Ordinal        int32
+	Page           *int32
+	StartOffset    int32
+	EndOffset      int32
+	Hash           string
+	EmbeddingModel string
+	Content        string
+}
+
 type FileVersion struct {
 	ID              int64
 	NodeID          int64
@@ -173,19 +185,39 @@ type FolderPolicy struct {
 	AllowedMimes    []string
 }
 
+type IngestProfile struct {
+	ID       int64
+	OwnerID  int64
+	Name     string
+	Config   []byte
+	Revision int32
+}
+
+type Outbox struct {
+	ID          int64
+	EventType   string
+	AggregateID int64
+	Payload     []byte
+	Attempts    int32
+	AvailableAt pgtype.Timestamptz
+	ProcessedAt pgtype.Timestamptz
+	LastError   *string
+}
+
 type UploadSession struct {
-	ID            int64
-	OwnerID       int64
-	ParentID      int64
-	Name          string
-	S3UploadID    *string
-	S3Key         string
-	ReservedBytes int64
-	Status        UploadStatus
-	ExpiresAt     pgtype.Timestamptz
-	CreatedAt     pgtype.Timestamptz
-	CreatedBy     int64
-	MimeType      string
-	Overwrite     bool
-	NodeID        *int64
+	ID             int64
+	OwnerID        int64
+	ParentID       int64
+	Name           string
+	S3UploadID     *string
+	S3Key          string
+	ReservedBytes  int64
+	Status         UploadStatus
+	ExpiresAt      pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+	CreatedBy      int64
+	MimeType       string
+	Overwrite      bool
+	NodeID         *int64
+	IndexForSearch bool
 }
