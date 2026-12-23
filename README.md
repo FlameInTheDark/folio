@@ -3,7 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="assets/folio-promo.mp4"><strong>▶ Watch the promo video (26s)</strong></a>
+  <a href="docs/quick-start.md"><strong>Quick Start Guide</strong></a> &nbsp;·&nbsp;
+  <a href="docs/promo.md"><strong>Promo Material</strong></a>
 </p>
 
 <p align="center">
