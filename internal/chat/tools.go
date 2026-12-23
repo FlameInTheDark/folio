@@ -1137,6 +1137,9 @@ func (s *Service) toolListFolder(ctx *ai.ToolContext, input listFolderInput) (ma
 		"breadcrumbs": pathInfo.Crumbs,
 		"is_folder":   true,
 	}
+	if link := breadcrumbLink(target.ID, pathInfo.Path); link != "" {
+		folder["path_link"] = link
+	}
 	return map[string]any{
 		"folder":    folder,
 		"items":     items,
@@ -1175,6 +1178,9 @@ func (s *Service) toolGetFileDetails(ctx *ai.ToolContext, input getFileDetailsIn
 		"path":        pathInfo.Path,
 		"breadcrumbs": pathInfo.Crumbs,
 		"parents":     parents,
+	}
+	if link := breadcrumbLink(node.ID, pathInfo.Path); link != "" {
+		out["path_link"] = link
 	}
 	if node.MimeType != nil {
 		out["mime_type"] = *node.MimeType

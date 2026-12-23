@@ -2,7 +2,7 @@
 
 MIGRATIONS_DIR := internal/database/migrations
 
-.PHONY: help install-tools migrate-new sqlc sqlc-diff sqlc-vet swagger api-client
+.PHONY: help install-tools migrate-new sqlc sqlc-diff sqlc-vet swagger api-client restart-backend restart-frontend
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_-]+:.*##/ { printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -36,3 +36,9 @@ api-client: ## Generate TypeScript Axios API client from Swagger spec
 		--global-property=apiDocs=false,modelDocs=false,apiTests=false,modelTests=false \
 		--ignore-file-override=./openapi-generator.ignore \
 		--additional-properties=supportsES6=true,withInterfaces=true,useSingleRequestParameter=true,withSeparateModelsAndApi=true,apiPackage=apis,modelPackage=models
+
+restart-backend: ## Rebuild and restart the backend container
+	docker compose up -d --build backend
+
+restart-frontend: ## Rebuild and restart the frontend container (proxy service)
+	docker compose up -d --build proxy

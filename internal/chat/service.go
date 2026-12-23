@@ -298,6 +298,7 @@ func (s *Service) GetConversation(ctx context.Context, uid, conversationID int64
 		if i == 0 && turn.Mode != "" {
 			mode = turn.Mode
 		}
+		turn.Answer = s.normalizeAnswerLinks(ctx, uid, nil, turn.Citations, turn.Scope, turn.Answer)
 		turns = append(turns, turn)
 	}
 	return ConversationDetail{
@@ -777,6 +778,9 @@ func (r *PreparedChat) Execute(ctx context.Context, emit func(Event) error) erro
 	answer, usage, runErr := svc.runModel(runCtx, r, state, emit)
 	citations := state.citationsList()
 	traces := state.tracesList()
+	if runErr == nil {
+		answer = svc.normalizeAnswerLinks(runCtx, r.uid, state, citations, r.scope, answer)
+	}
 	if runErr != nil {
 		status := "failed"
 		errorMessage := "Unable to generate a response."
@@ -997,6 +1001,9 @@ func (s *Service) scopeContextBlock(ctx context.Context, r *PreparedChat, state 
 		var b strings.Builder
 		fmt.Fprintf(&b, "Selected file: %s (id %d)\n", snapshot.Name, snapshot.ID)
 		fmt.Fprintf(&b, "Readable path: %s\n", pathInfo.Path)
+		if link := breadcrumbLink(node.ID, pathInfo.Path); link != "" {
+			fmt.Fprintf(&b, "Path link: %s\n", link)
+		}
 		fmt.Fprintf(&b, "MIME type: %s; type: %s; size: %d bytes; index status: %s\n",
 			snapshot.MimeType, snapshot.FileType, snapshot.SizeBytes, snapshot.IndexStatus)
 		if isImageMime(snapshot.MimeType) {
@@ -1065,6 +1072,9 @@ func (s *Service) scopeContextBlock(ctx context.Context, r *PreparedChat, state 
 	var b strings.Builder
 	fmt.Fprintf(&b, "Selected folder: %s (id %d)\n", node.Name, node.ID)
 	fmt.Fprintf(&b, "Readable path: %s\n", pathInfo.Path)
+	if link := breadcrumbLink(node.ID, pathInfo.Path); link != "" {
+		fmt.Fprintf(&b, "Path link: %s\n", link)
+	}
 	rows, err := s.nodes.ListChildrenForTool(ctx, nodes.ListChildrenForToolParams{
 		ParentID: node.ID,
 		PageSize: 50,
@@ -1216,6 +1226,9 @@ func (s *Service) historyFileRef(ctx context.Context, state *requestState, file 
 	}
 	info := s.pathInfoForNode(ctx, state.userID, file.ID)
 	if info.Path != "" && info.Path != "file" {
+		if link := breadcrumbLink(file.ID, info.Path); link != "" {
+			return fmt.Sprintf("%s (id %d) - path: %s - breadcrumb link: %s", file.Name, file.ID, info.Path, link)
+		}
 		return fmt.Sprintf("%s (id %d) - path: %s", file.Name, file.ID, info.Path)
 	}
 	return fmt.Sprintf("%s (id %d)", file.Name, file.ID)
@@ -1240,7 +1253,7 @@ func (s *Service) referencedFilesNote(ctx context.Context, state *requestState, 
 	if len(refs) == 0 {
 		return ""
 	}
-	return "Files referenced in this turn: " + strings.Join(refs, "; ") + ". Use these exact numeric IDs for tools and these exact readable paths when referring to their locations."
+	return "Files referenced in this turn: " + strings.Join(refs, "; ") + ". Use these exact numeric IDs for tools and these exact readable paths when referring to their locations. When showing a location, copy the breadcrumb link exactly; never write the path as plain text."
 }
 
 func turnFromRow(row chatdb.AiTurn) Turn {

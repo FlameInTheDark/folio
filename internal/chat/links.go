@@ -2,6 +2,7 @@ package chatservice
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
@@ -10,6 +11,14 @@ import (
 type nodePathInfo struct {
 	Path   string
 	Crumbs []map[string]any
+}
+
+func breadcrumbLink(nodeID int64, path string) string {
+	path = strings.TrimSpace(path)
+	if nodeID == 0 || path == "" || path == "file" {
+		return ""
+	}
+	return fmt.Sprintf("[%s](folio://breadcrumb/%d)", path, nodeID)
 }
 
 func (s *Service) pathInfoForNode(ctx context.Context, userID, nodeID int64) nodePathInfo {
@@ -68,6 +77,9 @@ func (s *Service) attachNodeLinks(ctx context.Context, state *requestState, entr
 	info := s.pathInfoForNode(ctx, state.userID, nodeID)
 	entry["path"] = info.Path
 	entry["breadcrumbs"] = info.Crumbs
+	if link := breadcrumbLink(nodeID, info.Path); link != "" {
+		entry["path_link"] = link
+	}
 	if kind == string(nodes.NodeKindFolder) || kind == string(nodes.NodeKindRoot) {
 		entry["is_folder"] = true
 		entry["is_image"] = false
