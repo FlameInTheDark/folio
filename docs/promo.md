@@ -5,9 +5,13 @@
 A calm, private home for your documents, photos, and ideas — with AI search and a calendar that syncs everywhere.
 
 <p align="center">
-  <video src="../assets/folio-promo.mp4" poster="../assets/folio-promo.png" controls width="100%">
-    <a href="../assets/folio-promo.mp4">Watch the Folio promo video</a>
-  </video>
+  <a href="../assets/folio-promo.mp4">
+    <img src="../assets/folio-promo.gif" alt="Folio promo video preview — click to watch the full video" width="100%" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="../assets/folio-promo.mp4"><strong>▶ Watch the full promo video (MP4)</strong></a>
 </p>
 
 ---
