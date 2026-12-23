@@ -7,6 +7,7 @@ import (
 
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
+	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
@@ -58,6 +59,13 @@ func (e *Entity) IndexFile(c fiber.Ctx) error {
 	}
 	if !allowed {
 		return api.Error(c, fiber.StatusForbidden, ErrAccessDenied)
+	}
+	policy, err := e.policyFor(c.Context(), e.files, id)
+	if err != nil {
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetPolicy)
+	}
+	if policy.Mode == files.IngestModeOff {
+		return api.Error(c, fiber.StatusConflict, "AI indexing is disabled for this folder")
 	}
 
 	var eventID int64

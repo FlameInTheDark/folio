@@ -154,6 +154,7 @@ type Node struct {
 	ModifiedAt       pgtype.Timestamptz
 	HasAcl           bool
 	PurgeAfter       pgtype.Timestamptz
+	IndexedAt        pgtype.Timestamptz
 }
 
 type ShareLink struct {

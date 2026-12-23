@@ -47,7 +47,9 @@ type StorageSettings struct {
 type AISettings struct {
 	Enabled                  bool                 `json:"enabled"`
 	IndexNewUploadsByDefault bool                 `json:"index_new_uploads_by_default"`
+	ReingestOnUpdate         bool                 `json:"reingest_on_update"`
 	ProcessMedia             bool                 `json:"process_media"`
+	DescriptionsDisabled     bool                 `json:"descriptions_disabled"`
 	ProviderID               int64                `json:"provider_id,string"`
 	ChatModel                string               `json:"chat_model"`
 	EmbeddingModel           string               `json:"embedding_model"`
@@ -107,6 +109,7 @@ func DefaultSettings(d Defaults) Settings {
 		AI: AISettings{
 			Enabled:                  true,
 			IndexNewUploadsByDefault: true,
+			ReingestOnUpdate:         false,
 			ProcessMedia:             true,
 			ChatModel:                chatModel,
 			EmbeddingModel:           embeddingModel,
@@ -275,7 +278,9 @@ type PublicInstance struct {
 	WorkspaceName            string `json:"workspace_name"`
 	InviteOnly               bool   `json:"invite_only"`
 	AIEnabled                bool   `json:"ai_enabled"`
+	AIDescriptionsEnabled    bool   `json:"ai_descriptions_enabled"`
 	IndexNewUploadsByDefault bool   `json:"index_new_uploads_by_default"`
+	AIReingestOnUpdate       bool   `json:"ai_reingest_on_update"`
 	MaxUploadBytes           int64  `json:"max_upload_bytes"`
 	DefaultQuotaBytes        int64  `json:"default_quota_bytes"`
 	TrashRetentionDays       int    `json:"trash_retention_days"`
@@ -288,7 +293,9 @@ func (s Settings) Public() PublicInstance {
 		WorkspaceName:            s.Workspace.Name,
 		InviteOnly:               s.Registration.InviteOnly,
 		AIEnabled:                s.AI.Enabled,
+		AIDescriptionsEnabled:    !s.AI.DescriptionsDisabled,
 		IndexNewUploadsByDefault: s.AI.IndexNewUploadsByDefault,
+		AIReingestOnUpdate:       s.AI.ReingestOnUpdate,
 		MaxUploadBytes:           s.Storage.MaxUploadBytes,
 		DefaultQuotaBytes:        s.Storage.DefaultQuotaBytes,
 		TrashRetentionDays:       s.Storage.TrashRetentionDays,

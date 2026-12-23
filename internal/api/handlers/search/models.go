@@ -11,6 +11,7 @@ type SearchFileItem struct {
 	SizeBytes   int64     `json:"size_bytes"`
 	IndexStatus string    `json:"index_status" enums:"pending,processing,indexed,skipped,failed" example:"indexed"`
 	UploadedAt  time.Time `json:"uploaded_at" swaggertype:"string" format:"date-time"`
+	Description string    `json:"description,omitempty"`
 	Score       float64   `json:"score,omitempty"`
 }
 

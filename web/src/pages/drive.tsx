@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   CloudUpload,
+  FilePlus,
   FolderOpen,
   FolderPlus,
   Info,
@@ -14,6 +15,11 @@ import {
 } from 'lucide-react';
 import { FileCard, FolderCard } from '@/components/file-cards';
 import { ActionContextMenu, FileMenu } from '@/components/file-menu';
+import {
+  CreateFileButton,
+  officeFileOptions,
+  textFileOption,
+} from '@/components/create-file-actions';
 import { Empty } from '@/components/common';
 import { Button } from '@/components/ui/button';
 import { ancestors, type Item } from '@/lib/files';
@@ -209,6 +215,26 @@ export function Drive() {
                 onSelect: () => setModal({ kind: 'create' }),
               },
               {
+                label: 'New file',
+                icon: FilePlus,
+                children: [
+                  {
+                    label: textFileOption.menuLabel,
+                    icon: textFileOption.icon,
+                    onSelect: () => setModal({ kind: 'create-file', format: 'text' }),
+                  },
+                  {
+                    label: 'Office document',
+                    icon: FilePlus,
+                    children: officeFileOptions.map((option) => ({
+                      label: option.menuLabel,
+                      icon: option.icon,
+                      onSelect: () => setModal({ kind: 'create-file', format: option.format }),
+                    })),
+                  },
+                ],
+              },
+              {
                 label: 'Upload files',
                 icon: Upload,
                 onSelect: () => setModal({ kind: 'upload' }),
@@ -273,6 +299,7 @@ export function Drive() {
                 <FolderPlus className="size-[17px]" />
                 <span className="max-[358px]:hidden">New folder</span>
               </Button>
+              <CreateFileButton />
               {page !== 'folders' && (
                 <Button className="px-[19px]" onClick={() => setModal({ kind: 'upload' })}>
                   <Upload className="size-[17px]" />

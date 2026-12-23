@@ -27,14 +27,17 @@ import (
 
 type Server struct {
 	fiber *fiber.App
-	api fiber.Router
+	api   fiber.Router
 }
 
 func NewServer() *Server {
-	app := fiber.New()
+	app := fiber.New(fiber.Config{
+		StreamRequestBody: true,
+		BodyLimit:         10 << 30,
+	})
 	return &Server{
 		fiber: app,
-		api: app.Group("/api/v1"),
+		api:   app.Group("/api/v1"),
 	}
 }
 

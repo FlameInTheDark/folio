@@ -17,6 +17,7 @@ type ChatModelInfo struct {
 	Available     bool
 	ToolsEnabled  bool
 	VisionEnabled bool
+	AudioEnabled  bool
 	Reason        string
 }
 
@@ -37,5 +38,6 @@ type Provider interface {
 	Test(ctx context.Context) error
 	InspectChatModel(ctx context.Context, model string) (ChatModelInfo, error)
 	NewEmbedding(ctx context.Context, model string, dimensions, maxConcurrent int, timeout time.Duration) (Embedding, error)
+	NewDescriber(ctx context.Context, model string, maxConcurrent int, timeout time.Duration) (Describer, error)
 	ChatModelRef(model string) string
 }

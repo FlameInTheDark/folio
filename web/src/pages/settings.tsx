@@ -245,7 +245,7 @@ function Profile() {
 }
 
 function Preferences() {
-  const { prefs, updatePreferences } = useWorkspace();
+  const { prefs, updatePreferences, admin } = useWorkspace();
   return (
     <section>
       <ConfigTitle title="Preferences" subtitle="Customize your workspace." />
@@ -291,6 +291,27 @@ function Preferences() {
         value={prefs.indexContent}
         change={(indexContent) => updatePreferences({ indexContent })}
       />
+      {admin.ai && admin.aiDescriptions && (
+        <ToggleRow
+          label="Generate AI descriptions on upload"
+          hint="Automatically ask the AI model to describe new files for search and AI answers. You can still generate descriptions manually from a file's menu."
+          value={prefs.generateDescriptions}
+          change={(generateDescriptions) => updatePreferences({ generateDescriptions })}
+        />
+      )}
+      {admin.ai && (
+        <ToggleRow
+          label="Reingest files after updates"
+          hint={
+            admin.reingestOnUpdate
+              ? 'Automatically reingest a file after it is edited or overwritten. When off, use Reindex for AI Search from the file menu after updating it.'
+              : 'Automatic reingestion on update is disabled by the workspace administrator. Updated files must be reindexed manually.'
+          }
+          value={prefs.reingestOnUpdate}
+          change={(reingestOnUpdate) => updatePreferences({ reingestOnUpdate })}
+          disabled={!admin.reingestOnUpdate}
+        />
+      )}
     </section>
   );
 }

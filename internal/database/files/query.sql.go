@@ -11,6 +11,61 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adjustStorageUsage = `-- name: AdjustStorageUsage :execrows
+UPDATE storage_usage
+SET used_bytes = used_bytes + $1::bigint
+WHERE owner_id = $2::bigint
+  AND used_bytes + $1::bigint >= 0
+  AND (quota_bytes IS NULL OR used_bytes + $1::bigint <= quota_bytes)
+`
+
+type AdjustStorageUsageParams struct {
+	Delta   int64
+	OwnerID int64
+}
+
+func (q *Queries) AdjustStorageUsage(ctx context.Context, arg AdjustStorageUsageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adjustStorageUsage, arg.Delta, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const carryNodeIndexedAt = `-- name: CarryNodeIndexedAt :exec
+UPDATE nodes n
+SET indexed_at = v.created_at
+FROM file_versions v
+WHERE n.id = $1::bigint
+  AND v.id = n.current_version_id
+  AND v.index_status = 'indexed'
+  AND n.indexed_at IS NULL
+`
+
+func (q *Queries) CarryNodeIndexedAt(ctx context.Context, nodeID int64) error {
+	_, err := q.db.Exec(ctx, carryNodeIndexedAt, nodeID)
+	return err
+}
+
+const clearAIDescriptionForRegenerate = `-- name: ClearAIDescriptionForRegenerate :exec
+INSERT INTO file_descriptions (node_id, ai_description, ai_status, ai_error, ai_version_id, ai_edited, ai_dismissed, updated_at)
+VALUES ($1::bigint, '', 'pending', '',
+        (SELECT current_version_id FROM nodes WHERE id = $1::bigint), false, false, now())
+ON CONFLICT (node_id) DO UPDATE
+SET ai_description = '',
+    ai_status = 'pending',
+    ai_error = '',
+    ai_version_id = EXCLUDED.ai_version_id,
+    ai_edited = false,
+    ai_dismissed = false,
+    updated_at = now()
+`
+
+func (q *Queries) ClearAIDescriptionForRegenerate(ctx context.Context, nodeID int64) error {
+	_, err := q.db.Exec(ctx, clearAIDescriptionForRegenerate, nodeID)
+	return err
+}
+
 const closeUploadSession = `-- name: CloseUploadSession :exec
 UPDATE upload_sessions
     SET status = $1::upload_status
@@ -96,20 +151,21 @@ func (q *Queries) CreateBlob(ctx context.Context, arg CreateBlobParams) (Blob, e
 }
 
 const createFileVersion = `-- name: CreateFileVersion :one
-INSERT INTO file_versions (id, node_id, blob_id, ingest_profile_id, version_no, index_status, created_by)
+INSERT INTO file_versions (id, node_id, blob_id, ingest_profile_id, version_no, index_status, created_by, generate_description)
     VALUES ($1::bigint, $2::bigint, $3::bigint, $4::bigint,
-    $5::int, $6::index_status, $7::bigint)
-    RETURNING id, node_id, blob_id, ingest_profile_id, version_no, index_status, created_by, created_at
+    $5::int, $6::index_status, $7::bigint, $8::boolean)
+    RETURNING id, node_id, blob_id, ingest_profile_id, version_no, index_status, created_by, created_at, generate_description
 `
 
 type CreateFileVersionParams struct {
-	ID              int64
-	NodeID          int64
-	BlobID          int64
-	IngestProfileID *int64
-	VersionNo       int32
-	IndexStatus     IndexStatus
-	CreatedBy       int64
+	ID                  int64
+	NodeID              int64
+	BlobID              int64
+	IngestProfileID     *int64
+	VersionNo           int32
+	IndexStatus         IndexStatus
+	CreatedBy           int64
+	GenerateDescription *bool
 }
 
 func (q *Queries) CreateFileVersion(ctx context.Context, arg CreateFileVersionParams) (FileVersion, error) {
@@ -121,6 +177,7 @@ func (q *Queries) CreateFileVersion(ctx context.Context, arg CreateFileVersionPa
 		arg.VersionNo,
 		arg.IndexStatus,
 		arg.CreatedBy,
+		arg.GenerateDescription,
 	)
 	var i FileVersion
 	err := row.Scan(
@@ -132,31 +189,33 @@ func (q *Queries) CreateFileVersion(ctx context.Context, arg CreateFileVersionPa
 		&i.IndexStatus,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.GenerateDescription,
 	)
 	return i, err
 }
 
 const createUploadSession = `-- name: CreateUploadSession :one
 INSERT INTO upload_sessions (id, owner_id, created_by, parent_id, name, mime_type, overwrite,
-    s3_key, reserved_bytes, expires_at, index_for_search)
+    s3_key, reserved_bytes, expires_at, index_for_search, generate_description)
     VALUES ($1::bigint, $2::bigint, $3::bigint, $4::bigint, $5::text,
     $6::text, $7::boolean, $8::text, $9::bigint,
-    $10::timestamptz, $11::boolean)
-    RETURNING id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id, index_for_search
+    $10::timestamptz, $11::boolean, $12::boolean)
+    RETURNING id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id, index_for_search, generate_description
 `
 
 type CreateUploadSessionParams struct {
-	ID             int64
-	OwnerID        int64
-	CreatedBy      int64
-	ParentID       int64
-	Name           string
-	MimeType       string
-	Overwrite      bool
-	S3Key          string
-	ReservedBytes  int64
-	ExpiresAt      pgtype.Timestamptz
-	IndexForSearch bool
+	ID                  int64
+	OwnerID             int64
+	CreatedBy           int64
+	ParentID            int64
+	Name                string
+	MimeType            string
+	Overwrite           bool
+	S3Key               string
+	ReservedBytes       int64
+	ExpiresAt           pgtype.Timestamptz
+	IndexForSearch      bool
+	GenerateDescription *bool
 }
 
 func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessionParams) (UploadSession, error) {
@@ -172,6 +231,7 @@ func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessi
 		arg.ReservedBytes,
 		arg.ExpiresAt,
 		arg.IndexForSearch,
+		arg.GenerateDescription,
 	)
 	var i UploadSession
 	err := row.Scan(
@@ -190,6 +250,7 @@ func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessi
 		&i.Overwrite,
 		&i.NodeID,
 		&i.IndexForSearch,
+		&i.GenerateDescription,
 	)
 	return i, err
 }
@@ -207,6 +268,23 @@ type DecrementStorageUsageByOwnerParams struct {
 
 func (q *Queries) DecrementStorageUsageByOwner(ctx context.Context, arg DecrementStorageUsageByOwnerParams) error {
 	_, err := q.db.Exec(ctx, decrementStorageUsageByOwner, arg.Amount, arg.OwnerID)
+	return err
+}
+
+const deleteAIDescription = `-- name: DeleteAIDescription :exec
+INSERT INTO file_descriptions (node_id, ai_description, ai_status, ai_error, ai_edited, ai_dismissed, updated_at)
+VALUES ($1::bigint, '', 'none', '', false, true, now())
+ON CONFLICT (node_id) DO UPDATE
+SET ai_description = '',
+    ai_status = 'none',
+    ai_error = '',
+    ai_edited = false,
+    ai_dismissed = true,
+    updated_at = now()
+`
+
+func (q *Queries) DeleteAIDescription(ctx context.Context, nodeID int64) error {
+	_, err := q.db.Exec(ctx, deleteAIDescription, nodeID)
 	return err
 }
 
@@ -284,6 +362,31 @@ func (q *Queries) DeleteOldFileVersions(ctx context.Context, arg DeleteOldFileVe
 	return items, nil
 }
 
+const editAIDescription = `-- name: EditAIDescription :exec
+INSERT INTO file_descriptions (node_id, ai_description, ai_status, ai_error, ai_version_id, ai_generated_at, ai_edited, ai_dismissed, updated_at)
+VALUES ($1::bigint, $2::text, 'ready', '', $3::bigint, now(), true, false, now())
+ON CONFLICT (node_id) DO UPDATE
+SET ai_description = EXCLUDED.ai_description,
+    ai_status = 'ready',
+    ai_error = '',
+    ai_version_id = EXCLUDED.ai_version_id,
+    ai_generated_at = now(),
+    ai_edited = true,
+    ai_dismissed = false,
+    updated_at = now()
+`
+
+type EditAIDescriptionParams struct {
+	NodeID    int64
+	Text      string
+	VersionID int64
+}
+
+func (q *Queries) EditAIDescription(ctx context.Context, arg EditAIDescriptionParams) error {
+	_, err := q.db.Exec(ctx, editAIDescription, arg.NodeID, arg.Text, arg.VersionID)
+	return err
+}
+
 const ensureDefaultIngestProfile = `-- name: EnsureDefaultIngestProfile :one
 INSERT INTO ingest_profiles (id, owner_id, name, config, revision)
 VALUES ($1::bigint, $1::bigint, 'default', $2::jsonb, 1)
@@ -354,6 +457,17 @@ type FailOutboxEventParams struct {
 
 func (q *Queries) FailOutboxEvent(ctx context.Context, arg FailOutboxEventParams) error {
 	_, err := q.db.Exec(ctx, failOutboxEvent, arg.LastError, arg.ID)
+	return err
+}
+
+const forceVersionDescription = `-- name: ForceVersionDescription :exec
+UPDATE file_versions
+SET generate_description = TRUE, index_status = 'pending'
+WHERE id = (SELECT current_version_id FROM nodes WHERE id = $1::bigint AND kind = 'file' AND deleted_at IS NULL)
+`
+
+func (q *Queries) ForceVersionDescription(ctx context.Context, nodeID int64) error {
+	_, err := q.db.Exec(ctx, forceVersionDescription, nodeID)
 	return err
 }
 
@@ -446,13 +560,44 @@ func (q *Queries) GetFileChunks(ctx context.Context, arg GetFileChunksParams) ([
 	return items, nil
 }
 
+const getFileDescription = `-- name: GetFileDescription :one
+SELECT node_id, user_description, user_description_updated_by, user_description_updated_at, ai_description, ai_status, ai_error, ai_model, ai_version_id, ai_generated_at, ai_edited, ai_dismissed, updated_at FROM file_descriptions WHERE node_id = $1::bigint
+`
+
+func (q *Queries) GetFileDescription(ctx context.Context, nodeID int64) (FileDescription, error) {
+	row := q.db.QueryRow(ctx, getFileDescription, nodeID)
+	var i FileDescription
+	err := row.Scan(
+		&i.NodeID,
+		&i.UserDescription,
+		&i.UserDescriptionUpdatedBy,
+		&i.UserDescriptionUpdatedAt,
+		&i.AiDescription,
+		&i.AiStatus,
+		&i.AiError,
+		&i.AiModel,
+		&i.AiVersionID,
+		&i.AiGeneratedAt,
+		&i.AiEdited,
+		&i.AiDismissed,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getFileIndexData = `-- name: GetFileIndexData :one
 SELECT n.id, n.owner_id, n.path, n.name, n.size_bytes, n.mime_type, n.modified_at, b.s3_key,
-    COALESCE((s.settings -> 'ai' ->> 'index_file_content')::boolean, false)::boolean AS index_content_enabled
+    COALESCE((s.settings -> 'ai' ->> 'index_file_content')::boolean, false)::boolean AS index_content_enabled,
+    COALESCE(fd.user_description, '') AS user_description,
+    CASE WHEN fd.ai_version_id = n.current_version_id AND NOT COALESCE(fd.ai_dismissed, false)
+         THEN COALESCE(fd.ai_description, '') ELSE '' END AS ai_description,
+    COALESCE((SELECT NOT COALESCE((ins.settings -> 'ai' ->> 'descriptions_disabled')::boolean, false)
+              FROM instance_settings ins WHERE ins.id = 1), true)::boolean AS descriptions_enabled
     FROM nodes n
     JOIN file_versions v ON v.id = n.current_version_id
     JOIN blobs b ON b.id = v.blob_id
     LEFT JOIN user_settings s ON s.user_id = n.owner_id
+    LEFT JOIN file_descriptions fd ON fd.node_id = n.id
     WHERE n.id = $1::bigint AND n.kind = 'file' AND n.deleted_at IS NULL
 `
 
@@ -466,6 +611,9 @@ type GetFileIndexDataRow struct {
 	ModifiedAt          pgtype.Timestamptz
 	S3Key               string
 	IndexContentEnabled bool
+	UserDescription     string
+	AiDescription       string
+	DescriptionsEnabled bool
 }
 
 func (q *Queries) GetFileIndexData(ctx context.Context, id int64) (GetFileIndexDataRow, error) {
@@ -481,6 +629,9 @@ func (q *Queries) GetFileIndexData(ctx context.Context, id int64) (GetFileIndexD
 		&i.ModifiedAt,
 		&i.S3Key,
 		&i.IndexContentEnabled,
+		&i.UserDescription,
+		&i.AiDescription,
+		&i.DescriptionsEnabled,
 	)
 	return i, err
 }
@@ -488,28 +639,34 @@ func (q *Queries) GetFileIndexData(ctx context.Context, id int64) (GetFileIndexD
 const getFileIngestData = `-- name: GetFileIngestData :one
 SELECT n.id, n.owner_id, n.name, n.path, n.mime_type, n.size_bytes, n.modified_at,
     b.s3_key, b.size_bytes AS blob_size, v.id AS version_id, v.ingest_profile_id,
-    v.index_status
+    v.index_status, v.generate_description,
+    COALESCE((us.settings -> 'ai' ->> 'generate_descriptions')::boolean, false)::boolean AS user_generate_descriptions,
+    COALESCE((SELECT (ins.settings -> 'ai' ->> 'descriptions_disabled')::boolean FROM instance_settings ins WHERE ins.id = 1), false)::boolean AS descriptions_disabled
     FROM nodes n
     JOIN file_versions v ON v.id = n.current_version_id
     JOIN blobs b ON b.id = v.blob_id
+    LEFT JOIN user_settings us ON us.user_id = n.owner_id
     WHERE n.id = $1::bigint
     AND n.kind = 'file'
     AND n.deleted_at IS NULL
 `
 
 type GetFileIngestDataRow struct {
-	ID              int64
-	OwnerID         int64
-	Name            string
-	Path            string
-	MimeType        *string
-	SizeBytes       *int64
-	ModifiedAt      pgtype.Timestamptz
-	S3Key           string
-	BlobSize        int64
-	VersionID       int64
-	IngestProfileID *int64
-	IndexStatus     IndexStatus
+	ID                       int64
+	OwnerID                  int64
+	Name                     string
+	Path                     string
+	MimeType                 *string
+	SizeBytes                *int64
+	ModifiedAt               pgtype.Timestamptz
+	S3Key                    string
+	BlobSize                 int64
+	VersionID                int64
+	IngestProfileID          *int64
+	IndexStatus              IndexStatus
+	GenerateDescription      *bool
+	UserGenerateDescriptions bool
+	DescriptionsDisabled     bool
 }
 
 func (q *Queries) GetFileIngestData(ctx context.Context, nodeID int64) (GetFileIngestDataRow, error) {
@@ -528,6 +685,29 @@ func (q *Queries) GetFileIngestData(ctx context.Context, nodeID int64) (GetFileI
 		&i.VersionID,
 		&i.IngestProfileID,
 		&i.IndexStatus,
+		&i.GenerateDescription,
+		&i.UserGenerateDescriptions,
+		&i.DescriptionsDisabled,
+	)
+	return i, err
+}
+
+const getFolderPolicyRow = `-- name: GetFolderPolicyRow :one
+SELECT node_id, mode, ingest_profile_id, retention_days, max_file_size, allowed_mimes, generate_descriptions, reingest_on_update FROM folder_policies WHERE node_id = $1::bigint
+`
+
+func (q *Queries) GetFolderPolicyRow(ctx context.Context, nodeID int64) (FolderPolicy, error) {
+	row := q.db.QueryRow(ctx, getFolderPolicyRow, nodeID)
+	var i FolderPolicy
+	err := row.Scan(
+		&i.NodeID,
+		&i.Mode,
+		&i.IngestProfileID,
+		&i.RetentionDays,
+		&i.MaxFileSize,
+		&i.AllowedMimes,
+		&i.GenerateDescriptions,
+		&i.ReingestOnUpdate,
 	)
 	return i, err
 }
@@ -579,6 +759,26 @@ func (q *Queries) GetNodeBlob(ctx context.Context, id int64) (GetNodeBlobRow, er
 	return i, err
 }
 
+const getNodeIndexInfo = `-- name: GetNodeIndexInfo :one
+SELECT COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status,
+    n.indexed_at
+FROM nodes n
+LEFT JOIN file_versions v ON v.id = n.current_version_id
+WHERE n.id = $1::bigint
+`
+
+type GetNodeIndexInfoRow struct {
+	IndexStatus string
+	IndexedAt   pgtype.Timestamptz
+}
+
+func (q *Queries) GetNodeIndexInfo(ctx context.Context, nodeID int64) (GetNodeIndexInfoRow, error) {
+	row := q.db.QueryRow(ctx, getNodeIndexInfo, nodeID)
+	var i GetNodeIndexInfoRow
+	err := row.Scan(&i.IndexStatus, &i.IndexedAt)
+	return i, err
+}
+
 const getNodeIndexStatus = `-- name: GetNodeIndexStatus :one
 SELECT COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
 FROM nodes n
@@ -614,7 +814,7 @@ func (q *Queries) GetOutboxEvent(ctx context.Context, id int64) (Outbox, error) 
 }
 
 const getUploadSession = `-- name: GetUploadSession :one
-SELECT id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id, index_for_search FROM upload_sessions WHERE id = $1::bigint
+SELECT id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id, index_for_search, generate_description FROM upload_sessions WHERE id = $1::bigint
 `
 
 func (q *Queries) GetUploadSession(ctx context.Context, id int64) (UploadSession, error) {
@@ -636,12 +836,13 @@ func (q *Queries) GetUploadSession(ctx context.Context, id int64) (UploadSession
 		&i.Overwrite,
 		&i.NodeID,
 		&i.IndexForSearch,
+		&i.GenerateDescription,
 	)
 	return i, err
 }
 
 const getUploadSessionForUpdate = `-- name: GetUploadSessionForUpdate :one
-SELECT id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id, index_for_search FROM upload_sessions WHERE id = $1::bigint FOR UPDATE
+SELECT id, owner_id, parent_id, name, s3_upload_id, s3_key, reserved_bytes, status, expires_at, created_at, created_by, mime_type, overwrite, node_id, index_for_search, generate_description FROM upload_sessions WHERE id = $1::bigint FOR UPDATE
 `
 
 func (q *Queries) GetUploadSessionForUpdate(ctx context.Context, id int64) (UploadSession, error) {
@@ -663,8 +864,25 @@ func (q *Queries) GetUploadSessionForUpdate(ctx context.Context, id int64) (Uplo
 		&i.Overwrite,
 		&i.NodeID,
 		&i.IndexForSearch,
+		&i.GenerateDescription,
 	)
 	return i, err
+}
+
+const getUserReingestOnUpdate = `-- name: GetUserReingestOnUpdate :one
+SELECT COALESCE(
+    (SELECT (settings -> 'ai' ->> 'reingest_on_update')::boolean
+     FROM user_settings
+     WHERE user_id = $1::bigint),
+    false
+)::boolean AS enabled
+`
+
+func (q *Queries) GetUserReingestOnUpdate(ctx context.Context, userID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, getUserReingestOnUpdate, userID)
+	var enabled bool
+	err := row.Scan(&enabled)
+	return enabled, err
 }
 
 const insertChunk = `-- name: InsertChunk :one
@@ -764,7 +982,7 @@ func (q *Queries) ListExpiredUploadSessions(ctx context.Context, batch int32) ([
 }
 
 const listPolicyChain = `-- name: ListPolicyChain :many
-SELECT p.node_id, p.mode, p.ingest_profile_id, p.retention_days, p.max_file_size, p.allowed_mimes
+SELECT p.node_id, p.mode, p.ingest_profile_id, p.retention_days, p.max_file_size, p.allowed_mimes, p.generate_descriptions, p.reingest_on_update
     FROM nodes target
     JOIN nodes anc ON anc.path @> target.path
     JOIN folder_policies p ON p.node_id = anc.id
@@ -788,6 +1006,8 @@ func (q *Queries) ListPolicyChain(ctx context.Context, nodeID int64) ([]FolderPo
 			&i.RetentionDays,
 			&i.MaxFileSize,
 			&i.AllowedMimes,
+			&i.GenerateDescriptions,
+			&i.ReingestOnUpdate,
 		); err != nil {
 			return nil, err
 		}
@@ -858,6 +1078,42 @@ func (q *Queries) MarkFileIndexPending(ctx context.Context, nodeID int64) error 
 	return err
 }
 
+const markFileVersionIndexed = `-- name: MarkFileVersionIndexed :exec
+WITH updated AS (
+    UPDATE file_versions
+    SET index_status = 'indexed'
+    WHERE id = $1::bigint
+    RETURNING node_id
+)
+UPDATE nodes
+SET indexed_at = now()
+WHERE id IN (SELECT node_id FROM updated)
+  AND current_version_id = $1::bigint
+`
+
+func (q *Queries) MarkFileVersionIndexed(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, markFileVersionIndexed, id)
+	return err
+}
+
+const markFileVersionSkipped = `-- name: MarkFileVersionSkipped :exec
+WITH updated AS (
+    UPDATE file_versions
+    SET index_status = 'skipped'
+    WHERE id = $1::bigint
+    RETURNING node_id
+)
+UPDATE nodes
+SET indexed_at = NULL
+WHERE id IN (SELECT node_id FROM updated)
+  AND current_version_id = $1::bigint
+`
+
+func (q *Queries) MarkFileVersionSkipped(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, markFileVersionSkipped, id)
+	return err
+}
+
 const markOutboxProcessed = `-- name: MarkOutboxProcessed :exec
 UPDATE outbox
     SET processed_at = now(), last_error = NULL
@@ -895,6 +1151,20 @@ func (q *Queries) NextVersionNo(ctx context.Context, nodeID int64) (int32, error
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const nodeHasActiveLock = `-- name: NodeHasActiveLock :one
+SELECT EXISTS(
+    SELECT 1 FROM wopi_locks
+    WHERE node_id = $1::bigint AND expires_at > now()
+) AS locked
+`
+
+func (q *Queries) NodeHasActiveLock(ctx context.Context, nodeID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, nodeHasActiveLock, nodeID)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
 }
 
 const releaseSpace = `-- name: ReleaseSpace :exec
@@ -952,6 +1222,88 @@ func (q *Queries) ReserveSpace(ctx context.Context, arg ReserveSpaceParams) (int
 	return result.RowsAffected(), nil
 }
 
+const resetSubtreeDescriptionOverrides = `-- name: ResetSubtreeDescriptionOverrides :exec
+UPDATE file_versions v
+SET generate_description = NULL
+FROM nodes n
+WHERE v.id = n.current_version_id
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+  AND n.path <@ $1::ltree
+`
+
+func (q *Queries) ResetSubtreeDescriptionOverrides(ctx context.Context, rootPath string) error {
+	_, err := q.db.Exec(ctx, resetSubtreeDescriptionOverrides, rootPath)
+	return err
+}
+
+const setAIDescription = `-- name: SetAIDescription :exec
+INSERT INTO file_descriptions (node_id, ai_description, ai_status, ai_error, ai_model, ai_version_id,
+    ai_generated_at, ai_edited, ai_dismissed, updated_at)
+VALUES ($1::bigint, $2::text, $3::text, $4::text, $5::text, $6::bigint,
+    now(), false, false, now())
+ON CONFLICT (node_id) DO UPDATE
+SET ai_description = EXCLUDED.ai_description,
+    ai_status = EXCLUDED.ai_status,
+    ai_error = EXCLUDED.ai_error,
+    ai_model = EXCLUDED.ai_model,
+    ai_version_id = EXCLUDED.ai_version_id,
+    ai_generated_at = now(),
+    ai_edited = false,
+    ai_dismissed = false,
+    updated_at = now()
+`
+
+type SetAIDescriptionParams struct {
+	NodeID    int64
+	Text      string
+	Status    string
+	Error     string
+	Model     string
+	VersionID int64
+}
+
+func (q *Queries) SetAIDescription(ctx context.Context, arg SetAIDescriptionParams) error {
+	_, err := q.db.Exec(ctx, setAIDescription,
+		arg.NodeID,
+		arg.Text,
+		arg.Status,
+		arg.Error,
+		arg.Model,
+		arg.VersionID,
+	)
+	return err
+}
+
+const setAIDescriptionStatus = `-- name: SetAIDescriptionStatus :exec
+INSERT INTO file_descriptions (node_id, ai_status, ai_error, ai_model, ai_version_id, updated_at)
+VALUES ($1::bigint, $2::text, $3::text, $4::text,
+        (SELECT current_version_id FROM nodes WHERE id = $1::bigint), now())
+ON CONFLICT (node_id) DO UPDATE
+SET ai_status = EXCLUDED.ai_status,
+    ai_error = EXCLUDED.ai_error,
+    ai_model = EXCLUDED.ai_model,
+    ai_version_id = EXCLUDED.ai_version_id,
+    updated_at = now()
+`
+
+type SetAIDescriptionStatusParams struct {
+	NodeID int64
+	Status string
+	Error  string
+	Model  string
+}
+
+func (q *Queries) SetAIDescriptionStatus(ctx context.Context, arg SetAIDescriptionStatusParams) error {
+	_, err := q.db.Exec(ctx, setAIDescriptionStatus,
+		arg.NodeID,
+		arg.Status,
+		arg.Error,
+		arg.Model,
+	)
+	return err
+}
+
 const setFileVersionIndexStatus = `-- name: SetFileVersionIndexStatus :exec
 UPDATE file_versions
 SET index_status = $1::index_status
@@ -968,9 +1320,49 @@ func (q *Queries) SetFileVersionIndexStatus(ctx context.Context, arg SetFileVers
 	return err
 }
 
+const subtreeHasActiveLock = `-- name: SubtreeHasActiveLock :one
+SELECT EXISTS(
+    SELECT 1
+    FROM wopi_locks w
+    JOIN nodes locked_node ON locked_node.id = w.node_id
+    JOIN nodes target ON target.id = $1::bigint
+    WHERE w.expires_at > now()
+      AND locked_node.path <@ target.path
+) AS locked
+`
+
+func (q *Queries) SubtreeHasActiveLock(ctx context.Context, nodeID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, subtreeHasActiveLock, nodeID)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
+const upsertFileIndexEvent = `-- name: UpsertFileIndexEvent :one
+INSERT INTO outbox (id, event_type, aggregate_id, payload)
+SELECT -(n.id * 3), 'file_index', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id, 'version_id', n.current_version_id)
+FROM nodes n
+WHERE n.id = $1::bigint
+AND n.kind = 'file'
+AND n.deleted_at IS NULL
+ON CONFLICT (id) DO UPDATE
+SET processed_at = NULL,
+attempts = 0,
+available_at = now(),
+last_error = NULL
+RETURNING id
+`
+
+func (q *Queries) UpsertFileIndexEvent(ctx context.Context, nodeID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, upsertFileIndexEvent, nodeID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const upsertFileIngestEvent = `-- name: UpsertFileIngestEvent :one
 INSERT INTO outbox (id, event_type, aggregate_id, payload)
-SELECT -(n.id * 2), 'file_ingest', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id)
+SELECT -(n.id * 2), 'file_ingest', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id, 'version_id', n.current_version_id)
 FROM nodes n
 WHERE n.id = $1::bigint
 AND n.kind = 'file'
@@ -988,4 +1380,52 @@ func (q *Queries) UpsertFileIngestEvent(ctx context.Context, nodeID int64) (int6
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const upsertFolderPolicy = `-- name: UpsertFolderPolicy :exec
+INSERT INTO folder_policies (node_id, mode, generate_descriptions, reingest_on_update)
+VALUES ($1::bigint, $2::ingest_mode, $3::boolean,
+    $4::boolean)
+ON CONFLICT (node_id) DO UPDATE
+SET mode = EXCLUDED.mode,
+    generate_descriptions = EXCLUDED.generate_descriptions,
+    reingest_on_update = EXCLUDED.reingest_on_update
+`
+
+type UpsertFolderPolicyParams struct {
+	NodeID               int64
+	Mode                 IngestMode
+	GenerateDescriptions *bool
+	ReingestOnUpdate     *bool
+}
+
+func (q *Queries) UpsertFolderPolicy(ctx context.Context, arg UpsertFolderPolicyParams) error {
+	_, err := q.db.Exec(ctx, upsertFolderPolicy,
+		arg.NodeID,
+		arg.Mode,
+		arg.GenerateDescriptions,
+		arg.ReingestOnUpdate,
+	)
+	return err
+}
+
+const upsertUserDescription = `-- name: UpsertUserDescription :exec
+INSERT INTO file_descriptions (node_id, user_description, user_description_updated_by, user_description_updated_at, updated_at)
+VALUES ($1::bigint, $2::text, $3::bigint, now(), now())
+ON CONFLICT (node_id) DO UPDATE
+SET user_description = EXCLUDED.user_description,
+    user_description_updated_by = EXCLUDED.user_description_updated_by,
+    user_description_updated_at = now(),
+    updated_at = now()
+`
+
+type UpsertUserDescriptionParams struct {
+	NodeID int64
+	Text   string
+	UserID int64
+}
+
+func (q *Queries) UpsertUserDescription(ctx context.Context, arg UpsertUserDescriptionParams) error {
+	_, err := q.db.Exec(ctx, upsertUserDescription, arg.NodeID, arg.Text, arg.UserID)
+	return err
 }

@@ -26,7 +26,9 @@ func convertSettings(s adminservice.Settings) AdminSettings {
 		},
 		AI: AdminAISettings{
 			Enabled: s.AI.Enabled, IndexNewUploadsByDefault: s.AI.IndexNewUploadsByDefault,
-			ProcessMedia: s.AI.ProcessMedia, ProviderID: s.AI.ProviderID, ChatModel: s.AI.ChatModel,
+			ReingestOnUpdate: s.AI.ReingestOnUpdate,
+			ProcessMedia:     s.AI.ProcessMedia, DescriptionsEnabled: !s.AI.DescriptionsDisabled,
+			ProviderID: s.AI.ProviderID, ChatModel: s.AI.ChatModel,
 			EmbeddingModel: s.AI.EmbeddingModel, EmbeddingDimensions: s.AI.EmbeddingDimensions,
 			Ingest: AdminIngestSettings{
 				ChunkSize: s.AI.Ingest.ChunkSize, ChunkOverlap: s.AI.Ingest.ChunkOverlap,
@@ -53,7 +55,9 @@ func convertSettingsToService(s AdminSettings) adminservice.Settings {
 		},
 		AI: adminservice.AISettings{
 			Enabled: s.AI.Enabled, IndexNewUploadsByDefault: s.AI.IndexNewUploadsByDefault,
-			ProcessMedia: s.AI.ProcessMedia, ProviderID: s.AI.ProviderID, ChatModel: s.AI.ChatModel,
+			ReingestOnUpdate: s.AI.ReingestOnUpdate,
+			ProcessMedia:     s.AI.ProcessMedia, DescriptionsDisabled: !s.AI.DescriptionsEnabled,
+			ProviderID: s.AI.ProviderID, ChatModel: s.AI.ChatModel,
 			EmbeddingModel: s.AI.EmbeddingModel, EmbeddingDimensions: s.AI.EmbeddingDimensions,
 			Ingest: ingest.ProfileConfig{
 				ChunkSize: s.AI.Ingest.ChunkSize, ChunkOverlap: s.AI.Ingest.ChunkOverlap,
@@ -152,7 +156,9 @@ func (e *PublicEntity) Instance(c fiber.Ctx) error {
 	pub := settings.Public()
 	return c.JSON(AdminPublicInstance{
 		WorkspaceName: pub.WorkspaceName, InviteOnly: pub.InviteOnly, AIEnabled: pub.AIEnabled,
-		IndexNewUploadsByDefault: pub.IndexNewUploadsByDefault, MaxUploadBytes: pub.MaxUploadBytes,
+		AIDescriptionsEnabled:    pub.AIDescriptionsEnabled,
+		IndexNewUploadsByDefault: pub.IndexNewUploadsByDefault, AIReingestOnUpdate: pub.AIReingestOnUpdate,
+		MaxUploadBytes:    pub.MaxUploadBytes,
 		DefaultQuotaBytes: pub.DefaultQuotaBytes, TrashRetentionDays: pub.TrashRetentionDays,
 		Versioning: pub.Versioning, RequireMFA: pub.RequireMFA,
 	})
@@ -498,7 +504,8 @@ func (e *Entity) AIStatus(c fiber.Ctx) error {
 		EmbeddingDimensions: status.EmbeddingDimensions, EmbeddingError: status.EmbeddingError,
 		ChatAvailable: status.ChatAvailable, ChatModel: status.ChatModel,
 		ChatToolsEnabled: status.ChatToolsEnabled, ChatVisionEnabled: status.ChatVisionEnabled,
-		ChatReason: status.ChatReason, ProcessMedia: status.ProcessMedia,
+		ChatAudioEnabled: status.ChatAudioEnabled,
+		ChatReason:       status.ChatReason, ProcessMedia: status.ProcessMedia,
 		Counts: AdminCounts{
 			Total: status.Counts.Total, Pending: status.Counts.Pending, Processing: status.Counts.Processing,
 			Indexed: status.Counts.Indexed, Failed: status.Counts.Failed, Skipped: status.Counts.Skipped,

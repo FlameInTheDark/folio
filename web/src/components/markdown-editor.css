@@ -1,0 +1,42 @@
+.folio-markdown-editor .cm-editor {
+  background-color: var(--background) !important;
+  color: var(--foreground) !important;
+}
+
+.folio-markdown-editor .cm-editor.cm-focused {
+  outline: none !important;
+}
+
+.folio-markdown-editor .cm-scroller {
+  background-color: var(--background) !important;
+  font-family: inherit !important;
+}
+
+.folio-markdown-editor .cm-content {
+  color: var(--foreground) !important;
+  caret-color: var(--foreground);
+  padding: 12px;
+}
+
+.folio-markdown-editor .cm-gutters {
+  background-color: var(--background) !important;
+  color: var(--muted-foreground) !important;
+  border: none;
+}
+
+.folio-markdown-editor .cm-activeLine {
+  background-color: color-mix(in srgb, var(--foreground) 5%, transparent) !important;
+}
+
+.folio-markdown-editor .cm-placeholder {
+  color: var(--muted-foreground) !important;
+}
+
+.folio-markdown-editor .cm-selectionBackground,
+.folio-markdown-editor .cm-content ::selection {
+  background-color: color-mix(in srgb, var(--primary) 28%, transparent) !important;
+}
+
+.folio-markdown-editor .cm-editor {
+  min-height: 140px;
+}

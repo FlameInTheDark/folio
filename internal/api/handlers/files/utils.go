@@ -22,6 +22,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+var errorFileLocked = errors.New(ErrFileLocked)
+
 func cleanName(n string) (string, error) {
 	n = strings.TrimSpace(n)
 	if n == "" || len(n) > 255 || n == "." || n == ".." || !utf8.ValidString(n) {
@@ -156,11 +158,21 @@ func (e *Entity) attachVersion(ctx context.Context, f *files.Queries, n *nodes.Q
 		return nodes.Node{}, nil, err
 
 	case existing.Kind == nodes.NodeKindFile && sess.Overwrite:
+		locked, lockErr := f.NodeHasActiveLock(ctx, existing.ID)
+		if lockErr != nil {
+			return nodes.Node{}, nil, lockErr
+		}
+		if locked {
+			return nodes.Node{}, nil, errorFileLocked
+		}
 		if _, err := n.GetNodeForUpdate(ctx, existing.ID); err != nil {
 			return nodes.Node{}, nil, err
 		}
 		next, err := f.NextVersionNo(ctx, existing.ID)
 		if err != nil {
+			return nodes.Node{}, nil, err
+		}
+		if err := f.CarryNodeIndexedAt(ctx, existing.ID); err != nil {
 			return nodes.Node{}, nil, err
 		}
 		v.NodeID, v.VersionNo = existing.ID, next
@@ -224,6 +236,13 @@ func (e *Entity) commit(ctx context.Context, f *files.Queries, n *nodes.Queries,
 	if err != nil {
 		return nodes.Node{}, 0, 0, nil, err
 	}
+	isUpdate := false
+	if existing, existingErr := n.GetChildByName(ctx, nodes.GetChildByNameParams{
+		ParentID: sess.ParentID,
+		Name:     sess.Name,
+	}); existingErr == nil && existing.Kind == nodes.NodeKindFile && sess.Overwrite {
+		isUpdate = true
+	}
 
 	blobID, versionID := e.id.Generate().Int64(), e.id.Generate().Int64()
 	_, err = f.CreateBlob(ctx, files.CreateBlobParams{
@@ -238,7 +257,13 @@ func (e *Entity) commit(ctx context.Context, f *files.Queries, n *nodes.Queries,
 	}
 
 	status, profile := files.IndexStatusSkipped, pol.ProfileID
-	if sess.IndexForSearch && (pol.Mode == files.IngestModeAuto || pol.Mode == files.IngestModeManual) {
+	shouldIndex := false
+	if isUpdate {
+		shouldIndex = e.autoReingestOnUpdateWithPolicy(ctx, f, sess.OwnerID, pol)
+	} else {
+		shouldIndex = sess.IndexForSearch && (pol.Mode == files.IngestModeAuto || pol.Mode == files.IngestModeManual)
+	}
+	if shouldIndex {
 		status = files.IndexStatusPending
 		if profile == 0 {
 			defaultProfile, err := f.EnsureDefaultIngestProfile(ctx, files.EnsureDefaultIngestProfileParams{
@@ -257,11 +282,12 @@ func (e *Entity) commit(ctx context.Context, f *files.Queries, n *nodes.Queries,
 	}
 
 	node, replacedKeys, err := e.attachVersion(ctx, f, n, sess, size, files.CreateFileVersionParams{
-		ID:              versionID,
-		BlobID:          blobID,
-		IngestProfileID: profileID,
-		IndexStatus:     status,
-		CreatedBy:       userID,
+		ID:                  versionID,
+		BlobID:              blobID,
+		IngestProfileID:     profileID,
+		IndexStatus:         status,
+		CreatedBy:           userID,
+		GenerateDescription: sess.GenerateDescription,
 	}, versioning)
 	if err != nil {
 		return nodes.Node{}, 0, 0, nil, err

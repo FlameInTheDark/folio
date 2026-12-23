@@ -44,6 +44,8 @@ export function preferencesToUserSettings(prefs: Preferences): UserSettings {
       include_shared_files: prefs.sharedInSearch,
       save_search_history: prefs.aiHistory,
       index_file_content: prefs.indexContent,
+      generate_descriptions: prefs.generateDescriptions,
+      reingest_on_update: prefs.reingestOnUpdate,
     },
     notifications: {
       sharing_activity: prefs.shareUpdates,
@@ -72,6 +74,12 @@ export function applyUserSettings(prefs: Preferences, settings?: UserSettings | 
   }
   if (typeof settings.ai?.index_file_content === 'boolean') {
     next.indexContent = settings.ai.index_file_content;
+  }
+  if (typeof settings.ai?.generate_descriptions === 'boolean') {
+    next.generateDescriptions = settings.ai.generate_descriptions;
+  }
+  if (typeof settings.ai?.reingest_on_update === 'boolean') {
+    next.reingestOnUpdate = settings.ai.reingest_on_update;
   }
   if (typeof settings.notifications?.sharing_activity === 'boolean') {
     next.shareUpdates = settings.notifications.sharing_activity;

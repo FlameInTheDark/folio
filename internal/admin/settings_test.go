@@ -10,7 +10,7 @@ func TestDefaultSettingsAreValid(t *testing.T) {
 		t.Fatalf("default settings should be valid: %v", err)
 	}
 	pub := settings.Public()
-	if !pub.AIEnabled || pub.InviteOnly {
+	if !pub.AIEnabled || !pub.AIDescriptionsEnabled || pub.InviteOnly {
 		t.Fatalf("unexpected public defaults: %+v", pub)
 	}
 }

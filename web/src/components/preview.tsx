@@ -3,6 +3,7 @@ import { get } from 'idb-keyval';
 import {
   ArrowUpRight,
   Download,
+  FileText,
   FolderOpen,
   Maximize2,
   Minus,
@@ -446,7 +447,7 @@ function Content({ item }: { item: Item }) {
 }
 
 export function FilePreview({ item }: { item: Item }) {
-  const { active, members, items, downloadItems, go, toggle, admin, setModal, restore, prefs } = useWorkspace();
+  const { active, members, items, downloadItems, go, toggle, admin, setModal, restore, prefs, editor, route } = useWorkspace();
   const [fullscreen, setFullscreen] = useState(false);
   const owner = members.find((person) => person.id === item.owner);
   const owned = item.owner === 'me';
@@ -458,6 +459,13 @@ export function FilePreview({ item }: { item: Item }) {
     ['Modified', dateLabel(item.modified, prefs.timezone, true)],
   ];
   if (item.color) details.push(['Contents', fileCount(children.length)]);
+  if (!item.color && item.indexedAt) {
+    details.push(['Last ingested', dateLabel(item.indexedAt, prefs.timezone, true)]);
+  }
+  const isOffice = Boolean(
+    !item.color && !item.trash && editor.enabled && editor.extensions?.includes(extension(item.name)),
+  );
+  const canEdit = owned || item.shareRole === 'editor';
   return (
     <DialogContent
       aria-describedby={undefined}
@@ -566,6 +574,16 @@ export function FilePreview({ item }: { item: Item }) {
               </div>
             )}
           </dl>
+          {!item.trash && !item.color && (admin.aiDescriptions || owned || item.shareRole === 'editor') && (
+            <button
+              type="button"
+              className="inline-flex w-fit items-center gap-1.5 rounded-md text-[12px] font-medium text-brand-text hover:underline"
+              onClick={() => setModal({ kind: 'description', id: item.id })}
+            >
+              <FileText size={14} />
+              Description
+            </button>
+          )}
           {(item.cover || hasDocumentArt(item)) && item.text && !item.trash && (
             <div className="border-t pt-4">
               <h3 className="mb-2 text-sm">About this file</h3>
@@ -596,7 +614,21 @@ export function FilePreview({ item }: { item: Item }) {
                     Open folder
                   </Button>
                 )}
-                {admin.ai && (item.color || indexStatus(item) === 'Indexed') && (
+                {isOffice && (
+                  <>
+                    <Button variant="outline" onClick={() => go('editor', item.id, { mode: 'view', return: route })}>
+                      Open in editor
+                    </Button>
+                    {canEdit && (
+                      <Button onClick={() => go('editor', item.id, { mode: 'edit', return: route })}>
+                        <FileText />
+                        Edit document
+                      </Button>
+                    )}
+                  </>
+                )}
+                {admin.ai &&
+                  (item.color || indexStatus(item) === 'Indexed' || indexStatus(item) === 'Outdated') && (
                   <Button onClick={() => go('ai', 'chat', { file: item.id })}>
                     <Sparkles />
                     Ask AI about this {item.color ? 'folder' : 'file'}

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { CheckCircle2, CircleAlert, CircleMinus, LoaderCircle, Play, Star } from 'lucide-react';
+import { CheckCircle2, CircleAlert, CircleMinus, Clock3, LoaderCircle, Play, Star } from 'lucide-react';
 import { FileIcon, folderIcons, folderVars } from './graphics';
 import { DocumentArt, hasDocumentArt } from './document-art';
 import { FileContextMenu, FileMenu } from './file-menu';
@@ -71,12 +71,15 @@ export function IndexBadge({ item }: { item: Item }) {
       className={cn(
         'index-badge',
         status === 'Indexed' && 'ready',
+        status === 'Outdated' && 'outdated',
         status === 'Indexing' && 'working',
         status === 'Failed' && 'failed',
       )}
     >
       {status === 'Indexed' ? (
         <CheckCircle2 size={14} />
+      ) : status === 'Outdated' ? (
+        <Clock3 size={14} />
       ) : status === 'Indexing' ? (
         <LoaderCircle size={14} className="animate-spin" />
       ) : status === 'Failed' ? (

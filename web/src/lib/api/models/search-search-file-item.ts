@@ -15,6 +15,7 @@
 
 
 export interface SearchSearchFileItem {
+    'description'?: string;
     'extension'?: string;
     'file_type'?: string;
     'id'?: string;

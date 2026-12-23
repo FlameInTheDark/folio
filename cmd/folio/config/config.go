@@ -22,6 +22,7 @@ type Config struct {
 	Ollama        OllamaConfig     `yaml:"ollama"`
 	AISearch      AISearchConfig   `yaml:"ai_search"`
 	Chat          ChatConfig       `yaml:"chat"`
+	WOPI          WOPIConfig       `yaml:"wopi"`
 	EncryptionKey string           `yaml:"encryption_key" env:"APP_ENCRYPTION_KEY" env-default:"CHANGE-ME-encryption-key-change-in-production"`
 }
 
@@ -113,6 +114,14 @@ type ChatConfig struct {
 	Temperature           float64 `yaml:"temperature" env:"CHAT_TEMPERATURE" env-default:"0.2"`
 	MaxOutputTokens       int     `yaml:"max_output_tokens" env:"CHAT_MAX_OUTPUT_TOKENS" env-default:"1024"`
 	NumCtx                int     `yaml:"num_ctx" env:"CHAT_NUM_CTX" env-default:"8192"`
+}
+
+type WOPIConfig struct {
+	EditorInternalURL string `yaml:"editor_internal_url" env:"WOPI_EDITOR_INTERNAL_URL"`
+	EditorPublicURL   string `yaml:"editor_public_url" env:"WOPI_EDITOR_PUBLIC_URL"`
+	BaseURL           string `yaml:"base_url" env:"WOPI_BASE_URL" env-default:"http://backend:8080"`
+	TokenSecret       string `yaml:"token_secret" env:"WOPI_TOKEN_SECRET"`
+	TokenTTLSeconds   int    `yaml:"token_ttl_seconds" env:"WOPI_TOKEN_TTL_SECONDS" env-default:"3600"`
 }
 
 func (d *Database) DSN() string {

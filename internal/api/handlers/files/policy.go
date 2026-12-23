@@ -9,30 +9,43 @@ import (
 )
 
 type Policy struct {
-	Mode          files.IngestMode
-	ProfileID     int64
-	RetentionDays int32
-	MaxFileSize   int64
-	AllowedMimes  []string
+	Mode                 files.IngestMode
+	ProfileID            int64
+	RetentionDays        int32
+	MaxFileSize          int64
+	AllowedMimes         []string
+	GenerateDescriptions *bool
+	ReingestOnUpdate     *bool
 }
 
 func mergePolicy(rows []files.FolderPolicy) Policy {
+	// ListPolicyChain returns deepest ancestors first; the first defined value wins.
 	p := Policy{Mode: files.IngestModeInherit}
+	modeSet := false
 	for _, r := range rows {
-		if p.Mode == files.IngestModeInherit {
+		if !modeSet && r.Mode != files.IngestModeInherit {
 			p.Mode = r.Mode
+			modeSet = true
 		}
-		if r.IngestProfileID != nil {
+		if p.ProfileID == 0 && r.IngestProfileID != nil {
 			p.ProfileID = *r.IngestProfileID
 		}
-		if r.RetentionDays != nil {
+		if p.RetentionDays == 0 && r.RetentionDays != nil {
 			p.RetentionDays = *r.RetentionDays
 		}
-		if r.MaxFileSize != nil {
+		if p.MaxFileSize == 0 && r.MaxFileSize != nil {
 			p.MaxFileSize = *r.MaxFileSize
 		}
 		if p.AllowedMimes == nil && r.AllowedMimes != nil {
 			p.AllowedMimes = r.AllowedMimes
+		}
+		if p.GenerateDescriptions == nil && r.GenerateDescriptions != nil {
+			value := *r.GenerateDescriptions
+			p.GenerateDescriptions = &value
+		}
+		if p.ReingestOnUpdate == nil && r.ReingestOnUpdate != nil {
+			value := *r.ReingestOnUpdate
+			p.ReingestOnUpdate = &value
 		}
 	}
 	if p.Mode == files.IngestModeInherit {

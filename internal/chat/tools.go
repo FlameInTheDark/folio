@@ -34,6 +34,8 @@ type requestState struct {
 	traces         []ToolTrace
 	attachedImages map[int64]bool
 	pendingImages  []imageAttachment
+	attachedAudios map[int64]bool
+	pendingAudios  []audioAttachment
 	toolSeq        atomic.Int64
 }
 
@@ -44,6 +46,7 @@ func newRequestState(userID int64, scope *scopeContext) *requestState {
 		citations:      map[int64]FileSnapshot{},
 		knownFiles:     map[int64]FileSnapshot{},
 		attachedImages: map[int64]bool{},
+		attachedAudios: map[int64]bool{},
 	}
 }
 
@@ -241,6 +244,9 @@ func summarizeToolResponse(name string, resp *ai.MultipartToolResponse) string {
 		}
 		return "Listed folder"
 	case "read_file":
+		if attached, ok := out["audio_attached"].(bool); ok && attached {
+			return "Loaded audio for listening"
+		}
 		if attached, ok := out["image_attached"].(bool); ok && attached {
 			return "Loaded image for vision"
 		}
@@ -289,7 +295,7 @@ func (s *Service) defineTools() {
 			"Get metadata and location details for one file or folder, including breadcrumbs, size, MIME type, modification time, and index status.",
 			s.toolGetFileDetails),
 		genkit.DefineTool(s.g, "read_file",
-			"Read one file by its numeric ID. For text, PDF, and document files returns relevant text excerpts. For image files, attaches the image itself so you can inspect it with vision. Always pass the numeric id from a listing/search result, never the file name.",
+			"Read one file by its numeric ID. For text, PDF, and document files returns relevant text excerpts. For image files, attaches the image itself so you can inspect it with vision. For audio files, attaches the audio itself so you can listen and transcribe or describe what you hear. Always pass the numeric id from a listing/search result, never the file name.",
 			s.toolReadFile),
 		genkit.DefineTool(s.g, "list_recent_files",
 			"List files the user recently opened, newest first.",
@@ -398,6 +404,24 @@ func (s *Service) snapshotForNode(ctx context.Context, node nodes.Node) FileSnap
 		SizeBytes:   size,
 		IndexStatus: status,
 		UploadedAt:  node.ModifiedAt.Time,
+	}
+}
+
+func (s *Service) addMediaNote(out map[string]any, snapshot FileSnapshot) {
+	if isImageMime(snapshot.MimeType) {
+		if s.config().VisionEnabled {
+			out["media_note"] = "This is an image. Call read_file with this file's numeric id to attach the image for visual inspection."
+		} else {
+			out["media_note"] = "Vision is not enabled for the configured model; only metadata is available."
+		}
+		return
+	}
+	if strings.HasPrefix(snapshot.MimeType, "audio/") {
+		if s.config().AudioEnabled {
+			out["media_note"] = "This is an audio file. Call read_file with this file's numeric id to attach the audio for listening, transcription, or description."
+		} else {
+			out["media_note"] = "Audio understanding is not enabled for the configured model; only metadata is available."
+		}
 	}
 }
 
@@ -751,6 +775,7 @@ func (s *Service) searchResultPayload(ctx context.Context, state *requestState, 
 			excerpts = s.loadFileExcerpts(ctx, item.ID, query, 2)
 		}
 		file["excerpts"] = excerpts
+		s.addMediaNote(file, snapshot)
 		out = append(out, file)
 	}
 	return map[string]any{"files": out, "mode": "semantic"}
@@ -859,6 +884,7 @@ func (s *Service) keywordSearchFiles(
 		entry := fileSnapshotMap(snapshot)
 		entry["score"] = hit.Score
 		entry["excerpts"] = s.loadFileExcerpts(ctx, doc.FileID, query, 2)
+		s.addMediaNote(entry, snapshot)
 		out = append(out, entry)
 	}
 	return out, nil
@@ -1073,8 +1099,14 @@ func (s *Service) toolGetFileDetails(ctx *ai.ToolContext, input getFileDetailsIn
 			} else {
 				out["media_note"] = "Vision is not enabled for the configured model; only metadata is available."
 			}
-		} else if strings.HasPrefix(snapshot.MimeType, "audio/") || strings.HasPrefix(snapshot.MimeType, "video/") {
-			out["media_note"] = "Audio/video content is not extracted as text. Only metadata is available."
+		} else if strings.HasPrefix(snapshot.MimeType, "audio/") {
+			if s.config().AudioEnabled {
+				out["media_note"] = "This is an audio file. Call read_file with this file's numeric id to attach the audio for listening, transcription, or description."
+			} else {
+				out["media_note"] = "Audio understanding is not enabled for the configured model; only metadata is available."
+			}
+		} else if strings.HasPrefix(snapshot.MimeType, "video/") {
+			out["media_note"] = "Video content is not extracted as text. Only metadata is available."
 		}
 	}
 	return out, nil
@@ -1134,7 +1166,32 @@ func (s *Service) toolReadFile(ctx *ai.ToolContext, input readFileInput) (map[st
 		result["note"] = "The image content is attached to the conversation. Inspect it directly with vision and answer based on what is visible."
 		return result, nil
 	}
-	if strings.HasPrefix(snapshot.MimeType, "audio/") || strings.HasPrefix(snapshot.MimeType, "video/") {
+	if strings.HasPrefix(snapshot.MimeType, "audio/") {
+		result["audio_attached"] = false
+		if !s.config().AudioEnabled || s.blobs == nil {
+			result["note"] = "Audio understanding is not enabled for this model; only file metadata is available."
+			return result, nil
+		}
+		if state.hasAttachedAudio(node.ID) {
+			result["audio_attached"] = true
+			result["note"] = "This audio is already attached to the conversation. Listen to the attached audio and transcribe or describe what you hear."
+			return result, nil
+		}
+		attachment, loadErr := s.audioAttachmentForNode(ctx, node)
+		if loadErr != nil {
+			result["note"] = "The audio could not be loaded for listening. Only metadata is available."
+			return result, nil
+		}
+		if !state.queueAudio(attachment) {
+			result["audio_attached"] = false
+			result["note"] = "The audio could not be attached because the per-message audio limit was reached."
+			return result, nil
+		}
+		result["audio_attached"] = true
+		result["note"] = "The audio content is attached to the conversation. Listen to it directly with your audio capability and answer based on what you hear. If asked to transcribe lyrics or speech, provide your best transcription directly from the audio."
+		return result, nil
+	}
+	if strings.HasPrefix(snapshot.MimeType, "video/") {
 		result["note"] = "No extracted text content is available for this media file."
 		return result, nil
 	}

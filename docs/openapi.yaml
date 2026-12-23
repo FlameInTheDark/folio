@@ -1185,6 +1185,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/editor/capabilities:
+    get:
+      tags:
+        - editor
+      summary: Get document editor capabilities
+      description: Reports whether the WOPI office editor is configured and which extensions can be opened.
+      operationId: getEditorCapabilities
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EditorCapabilities'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
   /files/index:
     post:
       tags:
@@ -1194,6 +1214,69 @@ paths:
       operationId: reindexFiles
       responses:
         "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/nodes:
+    post:
+      tags:
+        - files
+      summary: Create file
+      description: Creates an empty text or office document in an accessible folder. Text files keep the provided name and extension. Office documents append the selected format extension when missing.
+      operationId: createFile
+      requestBody:
+        description: File details
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFileRequest'
+        required: true
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileItem'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "413":
           description: Success
           content:
             application/json:
@@ -1271,6 +1354,178 @@ paths:
           schema:
             type: string
       responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/nodes/{id}/text:
+    get:
+      tags:
+        - files
+      summary: Get text file contents
+      description: Returns the current text content and version for a readable text-like file.
+      operationId: getTextFile
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TextFileResponse'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    put:
+      tags:
+        - files
+      summary: Save text file contents
+      description: Saves new content for a text-like file as a new version with optimistic concurrency checking.
+      operationId: saveTextFile
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: New text content
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestSaveTextFile'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TextFileResponse'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/nodes/{id}/wopi/open:
+    post:
+      tags:
+        - editor
+      summary: Open a document in the office editor
+      description: Creates a short-lived WOPI access token bound to the current user, file, and mode and returns the editor action URL.
+      operationId: openWopi
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Editor mode
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestOpenWopi'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WopiOpenResponse'
         "400":
           description: Success
           content:
@@ -1614,6 +1869,394 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
         "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}/description:
+    get:
+      tags:
+        - nodes
+      summary: Get file description
+      description: Returns the user-authored description and AI description metadata for a file the caller can read.
+      operationId: getFileDescription
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDescription'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}/description/ai:
+    put:
+      tags:
+        - nodes
+      summary: Edit AI description
+      description: Manually edits the AI-generated description for a file and keeps it marked as edited.
+      operationId: editAIDescription
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Description text
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestDescriptionText'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDescription'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    delete:
+      tags:
+        - nodes
+      summary: Delete AI description
+      description: Deletes the AI-generated description and prevents automatic regeneration until explicitly regenerated.
+      operationId: deleteAIDescription
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDescription'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}/description/ai/regenerate:
+    post:
+      tags:
+        - nodes
+      summary: Generate AI description
+      description: Queues the AI description generation for the current file version.
+      operationId: regenerateAIDescription
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDescription'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}/description/user:
+    put:
+      tags:
+        - nodes
+      summary: Update user description
+      description: Sets or clears the owner's custom description for a file.
+      operationId: updateUserDescription
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Description text
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestDescriptionText'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileDescription'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /nodes/{id}/ingestion-policy:
+    get:
+      tags:
+        - nodes
+      summary: Get folder ingestion policy
+      description: Returns folder-level indexing and AI description overrides together with the effective inherited values.
+      operationId: getIngestionPolicy
+      parameters:
+        - name: id
+          in: path
+          description: Folder id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestionPolicy'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    put:
+      tags:
+        - nodes
+      summary: Update folder ingestion policy
+      description: Updates indexing mode, AI description, and automatic update-reingest overrides for an owned folder. Optionally queues reindexing for existing files in the folder.
+      operationId: updateIngestionPolicy
+      parameters:
+        - name: id
+          in: path
+          description: Folder id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Folder ingestion settings
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestUpdateIngestionPolicy'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestionPolicy'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
           description: Success
           content:
             application/json:
@@ -3288,6 +3931,8 @@ components:
       properties:
         chat_model:
           type: string
+        descriptions_enabled:
+          type: boolean
         embedding_dimensions:
           type: integer
           format: int32
@@ -3304,6 +3949,8 @@ components:
         provider_id:
           type: string
           format: int64
+        reingest_on_update:
+          type: boolean
         retrieval_min_score:
           type: number
           format: double
@@ -3313,6 +3960,8 @@ components:
     AdminAIStatus:
       type: object
       properties:
+        chat_audio_enabled:
+          type: boolean
         chat_available:
           type: boolean
         chat_model:
@@ -3574,7 +4223,11 @@ components:
     AdminPublicInstance:
       type: object
       properties:
+        ai_descriptions_enabled:
+          type: boolean
         ai_enabled:
+          type: boolean
+        ai_reingest_on_update:
           type: boolean
         default_quota_bytes:
           type: integer
@@ -3844,6 +4497,19 @@ components:
           format: date-time
         usage:
           $ref: '#/components/schemas/Usage'
+    CreateFileRequest:
+      type: object
+      properties:
+        format:
+          type: string
+          example: text
+        name:
+          type: string
+          example: notes.md
+        parent_id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
     CreateFolderRequest:
       type: object
       properties:
@@ -3866,6 +4532,45 @@ components:
           format: date-time
         url:
           type: string
+    EditorCapabilities:
+      type: object
+      properties:
+        editor_origin:
+          type: string
+        enabled:
+          type: boolean
+        extensions:
+          type: array
+          items:
+            type: string
+    FileDescription:
+      type: object
+      properties:
+        ai_description:
+          type: string
+        ai_dismissed:
+          type: boolean
+        ai_edited:
+          type: boolean
+        ai_error:
+          type: string
+        ai_generated_at:
+          type: string
+          format: date-time
+        ai_model:
+          type: string
+        ai_status:
+          type: string
+        can_edit:
+          type: boolean
+        node_id:
+          type: string
+          format: int64
+        user_description:
+          type: string
+        user_description_updated_at:
+          type: string
+          format: date-time
     FileItem:
       type: object
       properties:
@@ -3874,10 +4579,13 @@ components:
         id:
           type: string
           format: int64
-          example: "7284105132478210048"
+          example: "7284105190000001024"
         index_status:
           type: string
           example: indexed
+        indexed_at:
+          type: string
+          format: date-time
         mime_type:
           type: string
         modified_at:
@@ -3936,6 +4644,26 @@ components:
           format: date-time
         name:
           type: string
+    IngestionPolicy:
+      type: object
+      properties:
+        can_edit:
+          type: boolean
+        effective_generate_descriptions:
+          type: boolean
+        effective_mode:
+          type: string
+        effective_reingest_on_update:
+          type: boolean
+        generate_descriptions:
+          type: boolean
+        mode:
+          type: string
+        node_id:
+          type: string
+          format: int64
+        reingest_on_update:
+          type: boolean
     NodeDetails:
       type: object
       properties:
@@ -3951,6 +4679,9 @@ components:
           example: "7284105190000001024"
         index_status:
           type: string
+        indexed_at:
+          type: string
+          format: date-time
         kind:
           type: string
         mime_type:
@@ -4069,6 +4800,9 @@ components:
         index_status:
           type: string
           example: indexed
+        indexed_at:
+          type: string
+          format: date-time
         mime_type:
           type: string
         modified_at:
@@ -4082,6 +4816,11 @@ components:
         size_bytes:
           type: integer
           format: int64
+    RequestDescriptionText:
+      type: object
+      properties:
+        text:
+          type: string
     RequestHistoryTurn:
       type: object
       properties:
@@ -4131,12 +4870,24 @@ components:
         role:
           type: string
           example: viewer
+    RequestOpenWopi:
+      type: object
+      properties:
+        mode:
+          type: string
     RequestRename:
       type: object
       properties:
         title:
           type: string
           example: Project plan discussion
+    RequestSaveTextFile:
+      type: object
+      properties:
+        content:
+          type: string
+        version:
+          type: string
     RequestScope:
       type: object
       properties:
@@ -4167,6 +4918,17 @@ components:
           type: integer
           format: int64
           example: "86400"
+    RequestUpdateIngestionPolicy:
+      type: object
+      properties:
+        apply_to_existing:
+          type: boolean
+        generate_descriptions:
+          type: boolean
+        mode:
+          type: string
+        reingest_on_update:
+          type: boolean
     RequestUpdateUserProfile:
       type: object
       properties:
@@ -4304,6 +5066,8 @@ components:
     SearchFileItem:
       type: object
       properties:
+        description:
+          type: string
         extension:
           type: string
           example: pdf
@@ -4367,6 +5131,9 @@ components:
     StartUploadRequest:
       type: object
       properties:
+        generate_description:
+          type: boolean
+          example: "false"
         index_for_search:
           type: boolean
           example: "true"
@@ -4408,6 +5175,23 @@ components:
           format: int64
           example: "7284105300000005120"
         url:
+          type: string
+    TextFileResponse:
+      type: object
+      properties:
+        content:
+          type: string
+        index_status:
+          type: string
+        indexed_at:
+          type: string
+          format: date-time
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        version:
           type: string
     ToolTrace:
       type: object
@@ -4505,9 +5289,13 @@ components:
     UserSettingsAI:
       type: object
       properties:
+        generate_descriptions:
+          type: boolean
         include_shared_files:
           type: boolean
         index_file_content:
+          type: boolean
+        reingest_on_update:
           type: boolean
         save_search_history:
           type: boolean
@@ -4520,11 +5308,30 @@ components:
           type: boolean
         storage_alerts:
           type: boolean
+    WopiOpenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        access_token_ttl:
+          type: integer
+          format: int64
+        editor_origin:
+          type: string
+        mode:
+          type: string
+        node_id:
+          type: string
+          format: int64
+        url:
+          type: string
     admin.AdminAISettings:
       type: object
       properties:
         chat_model:
           type: string
+        descriptions_enabled:
+          type: boolean
         embedding_dimensions:
           type: integer
           format: int32
@@ -4541,6 +5348,8 @@ components:
         provider_id:
           type: string
           format: int64
+        reingest_on_update:
+          type: boolean
         retrieval_min_score:
           type: number
           format: double
@@ -4550,6 +5359,8 @@ components:
     admin.AdminAIStatus:
       type: object
       properties:
+        chat_audio_enabled:
+          type: boolean
         chat_available:
           type: boolean
         chat_model:
@@ -4811,7 +5622,11 @@ components:
     admin.AdminPublicInstance:
       type: object
       properties:
+        ai_descriptions_enabled:
+          type: boolean
         ai_enabled:
+          type: boolean
+        ai_reingest_on_update:
           type: boolean
         default_quota_bytes:
           type: integer
@@ -5222,6 +6037,19 @@ components:
         total_duration_ms:
           type: integer
           format: int64
+    files.CreateFileRequest:
+      type: object
+      properties:
+        format:
+          type: string
+          example: text
+        name:
+          type: string
+          example: notes.md
+        parent_id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
     files.DownloadResponse:
       type: object
       properties:
@@ -5230,6 +6058,17 @@ components:
           format: date-time
         url:
           type: string
+    files.EditorCapabilities:
+      type: object
+      properties:
+        editor_origin:
+          type: string
+        enabled:
+          type: boolean
+        extensions:
+          type: array
+          items:
+            type: string
     files.FileItem:
       type: object
       properties:
@@ -5242,6 +6081,9 @@ components:
         index_status:
           type: string
           example: indexed
+        indexed_at:
+          type: string
+          format: date-time
         mime_type:
           type: string
         modified_at:
@@ -5252,9 +6094,24 @@ components:
         size_bytes:
           type: integer
           format: int64
+    files.RequestOpenWopi:
+      type: object
+      properties:
+        mode:
+          type: string
+    files.RequestSaveTextFile:
+      type: object
+      properties:
+        content:
+          type: string
+        version:
+          type: string
     files.StartUploadRequest:
       type: object
       properties:
+        generate_description:
+          type: boolean
+          example: "false"
         index_for_search:
           type: boolean
           example: "true"
@@ -5297,6 +6154,40 @@ components:
           example: "7284105300000005120"
         url:
           type: string
+    files.TextFileResponse:
+      type: object
+      properties:
+        content:
+          type: string
+        index_status:
+          type: string
+        indexed_at:
+          type: string
+          format: date-time
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+        version:
+          type: string
+    files.WopiOpenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        access_token_ttl:
+          type: integer
+          format: int64
+        editor_origin:
+          type: string
+        mode:
+          type: string
+        node_id:
+          type: string
+          format: int64
+        url:
+          type: string
     nodes.Breadcrumb:
       type: object
       properties:
@@ -5322,6 +6213,34 @@ components:
           type: string
           format: int64
           example: "7284105132478210048"
+    nodes.FileDescription:
+      type: object
+      properties:
+        ai_description:
+          type: string
+        ai_dismissed:
+          type: boolean
+        ai_edited:
+          type: boolean
+        ai_error:
+          type: string
+        ai_generated_at:
+          type: string
+          format: date-time
+        ai_model:
+          type: string
+        ai_status:
+          type: string
+        can_edit:
+          type: boolean
+        node_id:
+          type: string
+          format: int64
+        user_description:
+          type: string
+        user_description_updated_at:
+          type: string
+          format: date-time
     nodes.FileItem:
       type: object
       properties:
@@ -5334,6 +6253,9 @@ components:
         index_status:
           type: string
           example: indexed
+        indexed_at:
+          type: string
+          format: date-time
         mime_type:
           type: string
         modified_at:
@@ -5362,6 +6284,26 @@ components:
           format: date-time
         name:
           type: string
+    nodes.IngestionPolicy:
+      type: object
+      properties:
+        can_edit:
+          type: boolean
+        effective_generate_descriptions:
+          type: boolean
+        effective_mode:
+          type: string
+        effective_reingest_on_update:
+          type: boolean
+        generate_descriptions:
+          type: boolean
+        mode:
+          type: string
+        node_id:
+          type: string
+          format: int64
+        reingest_on_update:
+          type: boolean
     nodes.NodeDetails:
       type: object
       properties:
@@ -5377,6 +6319,9 @@ components:
           example: "7284105190000001024"
         index_status:
           type: string
+        indexed_at:
+          type: string
+          format: date-time
         kind:
           type: string
         mime_type:
@@ -5495,6 +6440,9 @@ components:
         index_status:
           type: string
           example: indexed
+        indexed_at:
+          type: string
+          format: date-time
         mime_type:
           type: string
         modified_at:
@@ -5508,6 +6456,11 @@ components:
         size_bytes:
           type: integer
           format: int64
+    nodes.RequestDescriptionText:
+      type: object
+      properties:
+        text:
+          type: string
     nodes.RequestNodeIDs:
       type: object
       properties:
@@ -5535,6 +6488,17 @@ components:
           type: integer
           format: int64
           example: "86400"
+    nodes.RequestUpdateIngestionPolicy:
+      type: object
+      properties:
+        apply_to_existing:
+          type: boolean
+        generate_descriptions:
+          type: boolean
+        mode:
+          type: string
+        reingest_on_update:
+          type: boolean
     nodes.ResponseListing:
       type: object
       properties:
@@ -5664,6 +6628,8 @@ components:
     search.SearchFileItem:
       type: object
       properties:
+        description:
+          type: string
         extension:
           type: string
           example: pdf
@@ -5764,9 +6730,13 @@ components:
     users.UserSettingsAI:
       type: object
       properties:
+        generate_descriptions:
+          type: boolean
         include_shared_files:
           type: boolean
         index_file_content:
+          type: boolean
+        reingest_on_update:
           type: boolean
         save_search_history:
           type: boolean

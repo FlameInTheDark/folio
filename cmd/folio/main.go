@@ -22,6 +22,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/api/handlers/nodes"
 	searchhandler "github.com/FlameInTheDark/folio/internal/api/handlers/search"
 	"github.com/FlameInTheDark/folio/internal/api/handlers/users"
+	wopihandler "github.com/FlameInTheDark/folio/internal/api/handlers/wopi"
 	chatservice "github.com/FlameInTheDark/folio/internal/chat"
 	"github.com/FlameInTheDark/folio/internal/database"
 	"github.com/FlameInTheDark/folio/internal/filesearch"
@@ -32,6 +33,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/storage/s3"
 	"github.com/FlameInTheDark/folio/internal/vector"
 	"github.com/FlameInTheDark/folio/internal/vector/qdrant"
+	wopisvc "github.com/FlameInTheDark/folio/internal/wopi"
 )
 
 func main() {
@@ -165,6 +167,19 @@ func main() {
 		os.Exit(1)
 	}
 
+	wopiTTL := time.Duration(cfg.WOPI.TokenTTLSeconds) * time.Second
+	if wopiTTL <= 0 {
+		wopiTTL = time.Hour
+	}
+	wopiService := wopisvc.NewService(wopisvc.Config{
+		EditorInternalURL: cfg.WOPI.EditorInternalURL,
+		EditorPublicURL:   cfg.WOPI.EditorPublicURL,
+		BaseURL:           cfg.WOPI.BaseURL,
+		TokenSecret:       cfg.WOPI.TokenSecret,
+		TokenTTL:          wopiTTL,
+		PublicURL:         cfg.Server.PublicURL,
+	})
+
 	searchService := filesearch.New(db.Pool, nil, vectors, cfg.AISearch.MinScore, cfg.AISearch.ScoreRatio)
 	chatTimeout := time.Duration(cfg.Chat.RequestTimeoutSeconds) * time.Second
 	if chatTimeout <= 0 {
@@ -229,16 +244,22 @@ func main() {
 		auth.RequireMFA(),
 	)
 	nodesEntity := nodes.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
+	filesEntity := files.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
+	filesEntity.SetWOPI(wopiService)
 	server.RegisterHandlers(
 		adminhandler.NewPublic(adminService),
 		adminhandler.New(adminService, kratosAdmin),
 		users.New(db.Pool),
 		nodesEntity,
 		nodes.NewPublicShareLinkHandler(nodesEntity),
-		files.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService),
+		filesEntity,
 		searchhandler.New(db.Pool, searchEngine, searchService),
 		chathandler.New(chatService),
 	)
+	if wopiService.Enabled() {
+		server.RegisterRootHandlers(wopihandler.New(db.Pool, storage, wopiService, adminService, node, taskQueue, ingestQueue))
+		slog.Info("office editor enabled", slog.String("editor_url", cfg.WOPI.EditorPublicURL))
+	}
 	server.RegisterAuthHook(kratosCallback)
 
 	serverErr := make(chan error, 1)

@@ -15,7 +15,9 @@
 
 
 export interface AdminAdminPublicInstance {
+    'ai_descriptions_enabled'?: boolean;
     'ai_enabled'?: boolean;
+    'ai_reingest_on_update'?: boolean;
     'default_quota_bytes'?: number;
     'index_new_uploads_by_default'?: boolean;
     'invite_only'?: boolean;

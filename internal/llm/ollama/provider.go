@@ -81,6 +81,7 @@ func (p *Provider) InspectChatModel(ctx context.Context, modelName string) (llm.
 	}
 	info.ToolsEnabled = slices.Contains(caps, "tools")
 	info.VisionEnabled = slices.Contains(caps, "vision")
+	info.AudioEnabled = slices.Contains(caps, "audio")
 	return info, nil
 }
 
@@ -95,6 +96,10 @@ func (p *Provider) NewEmbedding(ctx context.Context, modelName string, dimension
 		MaxConcurrent:       maxConcurrent,
 		Timeout:             timeout,
 	})
+}
+
+func (p *Provider) NewDescriber(ctx context.Context, modelName string, maxConcurrent int, timeout time.Duration) (llm.Describer, error) {
+	return NewDescriber(ctx, p.baseURL, modelName, maxConcurrent, timeout)
 }
 
 func (p *Provider) ChatModelRef(modelName string) string {

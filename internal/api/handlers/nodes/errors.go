@@ -49,6 +49,13 @@ const (
 	ErrParentInTrash                 = "parent folder is in trash"
 	ErrCannotTrashRoot               = "cannot move root to trash"
 
+	ErrDescriptionRequired = "description is required"
+	ErrDescriptionTooLong  = "description is too long"
+	ErrDuplicateWopiLock   = "duplicate lock"
+	ErrNodeLocked          = "file is locked for editing"
+	ErrInvalidIngestMode   = "invalid ingestion mode"
+	ErrAIUnavailable       = "AI descriptions are unavailable"
+
 	ErrInvalidCursor  = "invalid cursor"
 	ErrInvalidNodeID  = "invalid node ID"
 	ErrReadNotAllowed = "read not allowed"

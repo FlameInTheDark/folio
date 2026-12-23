@@ -214,17 +214,27 @@ func (i *Indexer) processEvent(ctx context.Context, event files.Outbox) error {
 	if !data.ModifiedAt.Valid {
 		uploadedAt = time.Now()
 	}
+	descriptionParts := make([]string, 0, 2)
+	if value := strings.TrimSpace(data.UserDescription); value != "" {
+		descriptionParts = append(descriptionParts, value)
+	}
+	if data.DescriptionsEnabled {
+		if value := strings.TrimSpace(data.AiDescription); value != "" {
+			descriptionParts = append(descriptionParts, value)
+		}
+	}
 	doc := search.Document{
-		FileID:     data.ID,
-		OwnerID:    data.OwnerID,
-		Path:       data.Path,
-		Name:       data.Name,
-		FileType:   search.FileType(mimeType, data.Name),
-		Extension:  search.Extension(data.Name),
-		MimeType:   mimeType,
-		SizeBytes:  size,
-		UploadedAt: uploadedAt,
-		Content:    content,
+		FileID:      data.ID,
+		OwnerID:     data.OwnerID,
+		Path:        data.Path,
+		Name:        data.Name,
+		FileType:    search.FileType(mimeType, data.Name),
+		Extension:   search.Extension(data.Name),
+		MimeType:    mimeType,
+		SizeBytes:   size,
+		UploadedAt:  uploadedAt,
+		Description: strings.Join(descriptionParts, "\n\n"),
+		Content:     content,
 	}
 	if err := i.engine.Index(ctx, doc); err != nil {
 		return i.failEvent(ctx, event, err)

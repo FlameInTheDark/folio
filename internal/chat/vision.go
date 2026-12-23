@@ -81,6 +81,15 @@ func (s *Service) imageAttachmentForNode(ctx context.Context, node nodes.Node) (
 	}, nil
 }
 
+func (s *requestState) hasAttachedAudio(id int64) bool {
+	if s == nil || id == 0 {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attachedAudios[id]
+}
+
 func (s *requestState) hasAttachedImage(id int64) bool {
 	if s == nil || id == 0 {
 		return false
@@ -112,27 +121,56 @@ func (s *requestState) queueImage(attachment imageAttachment) bool {
 	return true
 }
 
-// injectPendingImages adds queued image parts to the latest user message in
-// the request. It runs before every model call, so images loaded by a tool
-// during one tool round are visible in the next model round.
+// queueAudio marks an audio file for attachment on the next model turn.
+func (s *requestState) queueAudio(attachment audioAttachment) bool {
+	if s == nil || attachment.fileID == 0 || attachment.dataURL == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.attachedAudios == nil {
+		s.attachedAudios = map[int64]bool{}
+	}
+	if s.attachedAudios[attachment.fileID] {
+		return false
+	}
+	if len(s.attachedAudios) >= maxAudioFilesPerTurn {
+		return false
+	}
+	s.attachedAudios[attachment.fileID] = true
+	s.pendingAudios = append(s.pendingAudios, attachment)
+	return true
+}
+
+// injectPendingImages adds queued image and audio parts to the latest user
+// message in the request. It runs before every model call, so media loaded by
+// a tool during one tool round is visible in the next model round.
 func (s *requestState) injectPendingImages(request *ai.ModelRequest) {
 	if s == nil || request == nil {
 		return
 	}
 	s.mu.Lock()
-	if len(s.pendingImages) == 0 {
+	if len(s.pendingImages) == 0 && len(s.pendingAudios) == 0 {
 		s.mu.Unlock()
 		return
 	}
 	pending := append([]imageAttachment(nil), s.pendingImages...)
 	s.pendingImages = nil
+	pendingAudio := append([]audioAttachment(nil), s.pendingAudios...)
+	s.pendingAudios = nil
 	s.mu.Unlock()
 
-	parts := make([]*ai.Part, 0, len(pending)*2)
+	parts := make([]*ai.Part, 0, len(pending)*2+len(pendingAudio)*2)
 	for _, image := range pending {
 		parts = append(parts,
 			ai.NewTextPart(fmt.Sprintf("\nAttached image file %q (id %d). Inspect this image directly with vision.\n", image.name, image.fileID)),
 			ai.NewMediaPart(image.mimeType, image.dataURL),
+		)
+	}
+	for _, audio := range pendingAudio {
+		parts = append(parts,
+			ai.NewTextPart(fmt.Sprintf("\nAttached audio file %q (id %d). Listen to this audio directly with your audio capability. Transcribe or describe what you hear; never claim that only metadata is available.\n", audio.name, audio.fileID)),
+			ai.NewMediaPart(audio.mimeType, audio.dataURL),
 		)
 	}
 

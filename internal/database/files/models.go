@@ -165,24 +165,43 @@ type Chunk struct {
 	Content        string
 }
 
+type FileDescription struct {
+	NodeID                   int64
+	UserDescription          string
+	UserDescriptionUpdatedBy *int64
+	UserDescriptionUpdatedAt pgtype.Timestamptz
+	AiDescription            string
+	AiStatus                 string
+	AiError                  string
+	AiModel                  string
+	AiVersionID              *int64
+	AiGeneratedAt            pgtype.Timestamptz
+	AiEdited                 bool
+	AiDismissed              bool
+	UpdatedAt                pgtype.Timestamptz
+}
+
 type FileVersion struct {
-	ID              int64
-	NodeID          int64
-	BlobID          int64
-	IngestProfileID *int64
-	VersionNo       int32
-	IndexStatus     IndexStatus
-	CreatedBy       int64
-	CreatedAt       pgtype.Timestamptz
+	ID                  int64
+	NodeID              int64
+	BlobID              int64
+	IngestProfileID     *int64
+	VersionNo           int32
+	IndexStatus         IndexStatus
+	CreatedBy           int64
+	CreatedAt           pgtype.Timestamptz
+	GenerateDescription *bool
 }
 
 type FolderPolicy struct {
-	NodeID          int64
-	Mode            IngestMode
-	IngestProfileID *int64
-	RetentionDays   *int32
-	MaxFileSize     *int64
-	AllowedMimes    []string
+	NodeID               int64
+	Mode                 IngestMode
+	IngestProfileID      *int64
+	RetentionDays        *int32
+	MaxFileSize          *int64
+	AllowedMimes         []string
+	GenerateDescriptions *bool
+	ReingestOnUpdate     *bool
 }
 
 type IngestProfile struct {
@@ -205,19 +224,20 @@ type Outbox struct {
 }
 
 type UploadSession struct {
-	ID             int64
-	OwnerID        int64
-	ParentID       int64
-	Name           string
-	S3UploadID     *string
-	S3Key          string
-	ReservedBytes  int64
-	Status         UploadStatus
-	ExpiresAt      pgtype.Timestamptz
-	CreatedAt      pgtype.Timestamptz
-	CreatedBy      int64
-	MimeType       string
-	Overwrite      bool
-	NodeID         *int64
-	IndexForSearch bool
+	ID                  int64
+	OwnerID             int64
+	ParentID            int64
+	Name                string
+	S3UploadID          *string
+	S3Key               string
+	ReservedBytes       int64
+	Status              UploadStatus
+	ExpiresAt           pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	CreatedBy           int64
+	MimeType            string
+	Overwrite           bool
+	NodeID              *int64
+	IndexForSearch      bool
+	GenerateDescription *bool
 }

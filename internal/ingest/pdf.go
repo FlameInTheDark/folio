@@ -22,17 +22,6 @@ const (
 )
 
 func extractPDFChunks(ctx context.Context, name string, data []byte, cfg ProfileConfig, processMedia bool) ([]pendingChunk, error) {
-	dir, err := os.MkdirTemp("", "folio-pdf-*")
-	if err != nil {
-		return nil, errors.Wrap(err, "unable to create pdf temp directory")
-	}
-	defer os.RemoveAll(dir)
-
-	pdfPath := filepath.Join(dir, "input.pdf")
-	if err := os.WriteFile(pdfPath, data, 0o600); err != nil {
-		return nil, errors.Wrap(err, "unable to write pdf temp file")
-	}
-
 	pageCount := 0
 	textPages := []string{}
 	libPages, libCount, libErr := extractPDFTextPages(data)
@@ -41,7 +30,7 @@ func extractPDFChunks(ctx context.Context, name string, data []byte, cfg Profile
 		textPages = libPages
 	}
 	if libErr != nil || usefulTextRunes(textPages) == 0 {
-		if fallbackPages, fallbackCount, fallbackErr := extractPDFTextPagesPoppler(ctx, pdfPath); fallbackErr == nil {
+		if fallbackPages, fallbackCount, fallbackErr := extractPDFTextPagesPoppler(ctx, data); fallbackErr == nil {
 			if libErr != nil || usefulTextRunes(fallbackPages) > usefulTextRunes(textPages) {
 				textPages = fallbackPages
 				if fallbackCount > 0 {
@@ -51,7 +40,7 @@ func extractPDFChunks(ctx context.Context, name string, data []byte, cfg Profile
 		}
 	}
 	if pageCount == 0 {
-		pageCount = probePDFPages(ctx, pdfPath)
+		pageCount = probePDFPages(ctx, data)
 	}
 
 	chunks := []pendingChunk{}
@@ -105,7 +94,7 @@ func extractPDFChunks(ctx context.Context, name string, data []byte, cfg Profile
 		if pageCount > 0 && pageNo > pageCount {
 			continue
 		}
-		image, err := renderPDFPage(ctx, pdfPath, dir, pageNo)
+		image, err := renderPDFPage(ctx, data, pageNo)
 		if err != nil {
 			lastRenderErr = err
 			if pageCount == 0 {
@@ -169,8 +158,9 @@ func extractPDFTextPages(data []byte) (pages []string, pageCount int, err error)
 	return pages, pageCount, nil
 }
 
-func extractPDFTextPagesPoppler(ctx context.Context, path string) ([]string, int, error) {
-	cmd := exec.CommandContext(ctx, "pdftotext", "-layout", path, "-")
+func extractPDFTextPagesPoppler(ctx context.Context, data []byte) ([]string, int, error) {
+	cmd := exec.CommandContext(ctx, "pdftotext", "-layout", "-", "-")
+	cmd.Stdin = bytes.NewReader(data)
 	out, err := cmd.Output()
 	if err != nil {
 		message := ""
@@ -210,8 +200,10 @@ func usefulTextRunes(pages []string) int {
 	return total
 }
 
-func probePDFPages(ctx context.Context, path string) int {
-	out, err := exec.CommandContext(ctx, "pdfinfo", path).Output()
+func probePDFPages(ctx context.Context, data []byte) int {
+	cmd := exec.CommandContext(ctx, "pdfinfo", "-")
+	cmd.Stdin = bytes.NewReader(data)
+	out, err := cmd.Output()
 	if err != nil {
 		return 0
 	}
@@ -227,7 +219,15 @@ func probePDFPages(ctx context.Context, path string) int {
 	return 0
 }
 
-func renderPDFPage(ctx context.Context, pdfPath, dir string, page int) ([]byte, error) {
+func renderPDFPage(ctx context.Context, data []byte, page int) ([]byte, error) {
+	dir, err := os.MkdirTemp("/dev/shm", "folio-pdf-*")
+	if err != nil {
+		dir, err = os.MkdirTemp("", "folio-pdf-*")
+		if err != nil {
+			return nil, errors.Wrap(err, "unable to create pdf render directory")
+		}
+	}
+	defer os.RemoveAll(dir)
 	prefix := filepath.Join(dir, fmt.Sprintf("render-%d", page))
 	cmd := exec.CommandContext(ctx, "pdftoppm",
 		"-jpeg",
@@ -235,9 +235,10 @@ func renderPDFPage(ctx context.Context, pdfPath, dir string, page int) ([]byte, 
 		"-l", strconv.Itoa(page),
 		"-scale-to", pdfRenderScaleTo,
 		"-singlefile",
-		pdfPath,
+		"-",
 		prefix,
 	)
+	cmd.Stdin = bytes.NewReader(data)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		message := strings.TrimSpace(string(output))
 		if len(message) > 400 {

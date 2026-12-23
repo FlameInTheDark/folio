@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/pkg/errors"
@@ -17,8 +18,9 @@ import (
 const presignTimeout = 30 * time.Minute
 
 type S3Storage struct {
-	client  *s3.Client
-	presign *s3.PresignClient
+	client   *s3.Client
+	presign  *s3.PresignClient
+	uploader *manager.Uploader
 
 	bucket string
 }
@@ -52,6 +54,8 @@ func NewS3Storage(ctx context.Context, auth S3Auth) (*S3Storage, error) {
 		func(o *s3.Options) {
 			o.BaseEndpoint = aws.String(auth.Endpoint)
 			o.UsePathStyle = true
+			o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+			o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
 		},
 	)
 
@@ -66,14 +70,23 @@ func NewS3Storage(ctx context.Context, auth S3Auth) (*S3Storage, error) {
 	presign := s3.NewPresignClient(client)
 
 	return &S3Storage{
-		client:  client,
-		presign: presign,
-		bucket:  auth.Bucket,
+		client:   client,
+		presign:  presign,
+		uploader: manager.NewUploader(client),
+		bucket:   auth.Bucket,
 	}, nil
 }
 
 func (s *S3Storage) Put(ctx context.Context, object string, reader io.Reader) error {
-	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
+	if seeker, ok := reader.(io.ReadSeeker); ok {
+		_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: aws.String(s.bucket),
+			Key:    aws.String(object),
+			Body:   seeker,
+		})
+		return err
+	}
+	_, err := s.uploader.Upload(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(object),
 		Body:   reader,

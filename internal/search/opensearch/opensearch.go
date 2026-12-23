@@ -37,6 +37,7 @@ const indexMapping = `{
       "mime_type": {"type": "keyword"},
       "size_bytes": {"type": "long"},
       "uploaded_at": {"type": "date"},
+      "description": {"type": "text"},
       "content": {"type": "text"}
     }
   }
@@ -118,6 +119,11 @@ func (e *Engine) waitReady(ctx context.Context) error {
 func (e *Engine) EnsureIndex(ctx context.Context) error {
 	resp, err := e.client.Indices.Exists(ctx, &opensearchapi.IndicesExistsReq{Indices: []string{e.index}})
 	if err == nil {
+		// Existing indices get the description field added without recreating data.
+		_, _ = e.client.Indices.PutMapping(ctx, &opensearchapi.IndicesPutMappingReq{
+			Indices:    []string{e.index},
+			BodyReader: strings.NewReader(`{"properties":{"description":{"type":"text"}}}`),
+		})
 		return nil
 	}
 	if resp == nil || resp.StatusCode != http.StatusNotFound {
@@ -228,14 +234,14 @@ func (e *Engine) Search(ctx context.Context, query search.Query) (search.Result,
 			map[string]any{
 				"multi_match": map[string]any{
 					"query":  text,
-					"fields": []string{"name^3", "content"},
+					"fields": []string{"name^3", "description^2", "content"},
 					"type":   "best_fields",
 				},
 			},
 			map[string]any{
 				"multi_match": map[string]any{
 					"query":  text,
-					"fields": []string{"content"},
+					"fields": []string{"description", "content"},
 					"type":   "phrase_prefix",
 				},
 			},

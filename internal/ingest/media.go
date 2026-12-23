@@ -3,12 +3,8 @@ package ingest
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strconv"
-	"strings"
 
+	"github.com/FlameInTheDark/folio/internal/mediautil"
 	"github.com/pkg/errors"
 )
 
@@ -23,84 +19,44 @@ type mediaInput struct {
 }
 
 func extractVideoMedia(ctx context.Context, name string, data []byte, cfg ProfileConfig) ([]mediaInput, error) {
-	dir, err := os.MkdirTemp("", "folio-video-*")
-	if err != nil {
-		return nil, errors.Wrap(err, "unable to create video temp directory")
-	}
-	defer os.RemoveAll(dir)
-
-	inputPath := filepath.Join(dir, "input.video")
-	if err := os.WriteFile(inputPath, data, 0o600); err != nil {
-		return nil, errors.Wrap(err, "unable to write video temp file")
-	}
-
 	inputs := []mediaInput{}
 
-	audioPath := filepath.Join(dir, "audio.wav")
-	audioArgs := []string{
-		"-hide_banner", "-loglevel", "error", "-y",
-		"-i", inputPath,
-		"-vn", "-ac", "1", "-ar", "16000",
-		"-t", strconv.Itoa(max(1, cfg.VideoAudioSeconds)),
-		"-f", "wav", audioPath,
-	}
-	if err := runFFmpeg(ctx, audioArgs...); err == nil {
-		if audio, readErr := os.ReadFile(audioPath); readErr == nil && len(audio) > 44 && int64(len(audio)) <= cfg.MaxMediaBytes {
-			text := fmt.Sprintf("title: %s | text: audio", name)
-			inputs = append(inputs, mediaInput{
-				Kind:        "audio",
-				Text:        text,
-				Data:        audio,
-				Source:      "video_audio",
-				Content:     text,
-				HashContent: audio,
-			})
+	if audioWav, err := mediautil.TranscodeAudioWAV(ctx, data, cfg.VideoAudioSeconds); err == nil && len(audioWav) > 44 {
+		if segments, splitErr := mediautil.SplitWAV(audioWav, mediautil.AudioSegmentSeconds); splitErr == nil {
+			for index, audio := range segments {
+				if int64(len(audio)) > cfg.MaxMediaBytes {
+					continue
+				}
+				text := fmt.Sprintf("title: %s | text: audio part %d", name, index+1)
+				inputs = append(inputs, mediaInput{
+					Kind:        "audio",
+					Text:        text,
+					Data:        audio,
+					Source:      "video_audio",
+					Content:     text,
+					HashContent: audio,
+				})
+			}
 		}
 	}
 
-	duration := probeDuration(ctx, inputPath)
-	frameCount := max(1, cfg.VideoFrames)
-	if duration <= 0 {
-		frameCount = 1
-	}
-	for i := 0; i < frameCount; i++ {
-		at := 0.0
-		if duration > 0 && frameCount > 1 {
-			at = duration * float64(i) / float64(frameCount-1)
-			if at >= duration {
-				at = max(0, duration-0.1)
+	if frames, frameErr := mediautil.ExtractVideoFrames(ctx, data, max(1, cfg.VideoFrames)); frameErr == nil {
+		for index, frame := range frames {
+			if len(frame) == 0 || int64(len(frame)) > cfg.MaxMediaBytes {
+				continue
 			}
+			page := int32(index)
+			text := fmt.Sprintf("title: %s | text: video frame at %ds", name, index)
+			inputs = append(inputs, mediaInput{
+				Kind:        "image",
+				Text:        text,
+				Data:        frame,
+				Source:      "video_frame",
+				Page:        &page,
+				Content:     text,
+				HashContent: frame,
+			})
 		}
-		framePath := filepath.Join(dir, fmt.Sprintf("frame-%d.jpg", i))
-		args := []string{"-hide_banner", "-loglevel", "error", "-y"}
-		if at > 0 {
-			args = append(args, "-ss", strconv.FormatFloat(at, 'f', 3, 64))
-		}
-		args = append(args,
-			"-i", inputPath,
-			"-frames:v", "1",
-			"-vf", "scale='min(768,iw)':-2",
-			"-q:v", "3",
-			framePath,
-		)
-		if err := runFFmpeg(ctx, args...); err != nil {
-			continue
-		}
-		frame, readErr := os.ReadFile(framePath)
-		if readErr != nil || len(frame) == 0 || int64(len(frame)) > cfg.MaxMediaBytes {
-			continue
-		}
-		page := int32(at)
-		text := fmt.Sprintf("title: %s | text: video frame at %.1fs", name, at)
-		inputs = append(inputs, mediaInput{
-			Kind:        "image",
-			Text:        text,
-			Data:        frame,
-			Source:      "video_frame",
-			Page:        &page,
-			Content:     text,
-			HashContent: frame,
-		})
 	}
 
 	if len(inputs) == 0 {
@@ -109,32 +65,57 @@ func extractVideoMedia(ctx context.Context, name string, data []byte, cfg Profil
 	return inputs, nil
 }
 
-func runFFmpeg(ctx context.Context, args ...string) error {
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
-	if output, err := cmd.CombinedOutput(); err != nil {
-		message := strings.TrimSpace(string(output))
-		if len(message) > 500 {
-			message = message[:500]
-		}
-		return errors.Wrapf(err, "ffmpeg failed: %s", message)
+const maxAudioSegments = 100
+
+func extractAudioMedia(ctx context.Context, name string, data []byte, cfg ProfileConfig) ([]mediaInput, error) {
+	wav, err := mediautil.TranscodeAudioWAV(ctx, data, maxAudioSegments*mediautil.AudioSegmentSeconds)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	segments, err := mediautil.SplitWAV(wav, mediautil.AudioSegmentSeconds)
+	if err != nil {
+		return nil, err
+	}
+	if len(segments) > maxAudioSegments {
+		segments = segments[:maxAudioSegments]
+	}
+	inputs := make([]mediaInput, 0, len(segments))
+	for index, audio := range segments {
+		if int64(len(audio)) > cfg.MaxMediaBytes {
+			continue
+		}
+		text := fmt.Sprintf("title: %s | text: audio part %d", name, index+1)
+		inputs = append(inputs, mediaInput{
+			Kind:        "audio",
+			Text:        text,
+			Data:        audio,
+			Source:      "audio",
+			Content:     text,
+			HashContent: audio,
+		})
+	}
+	if len(inputs) == 0 {
+		return nil, errors.New("no audio segments could be extracted")
+	}
+	return inputs, nil
 }
 
-func probeDuration(ctx context.Context, path string) float64 {
-	cmd := exec.CommandContext(ctx, "ffprobe",
-		"-v", "error",
-		"-show_entries", "format=duration",
-		"-of", "default=noprint_wrappers=1:nokey=1",
-		path,
-	)
-	out, err := cmd.Output()
+func transcodeAudioForDescription(ctx context.Context, data []byte, maxSeconds int) ([]byte, error) {
+	if len(data) == 0 {
+		return nil, errors.New("audio is empty")
+	}
+	if len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WAVE" {
+		return data, nil
+	}
+	if maxSeconds <= 0 {
+		maxSeconds = 120
+	}
+	wav, err := mediautil.TranscodeAudioWAV(ctx, data, maxSeconds)
 	if err != nil {
-		return 0
+		return nil, err
 	}
-	value, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
-	if err != nil || value < 0 {
-		return 0
+	if len(wav) <= 44 {
+		return nil, errors.New("converted audio is empty")
 	}
-	return value
+	return wav, nil
 }

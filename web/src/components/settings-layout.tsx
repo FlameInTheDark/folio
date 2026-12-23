@@ -4,6 +4,7 @@ import { pages } from '@/lib/navigation';
 import { Button } from './ui/button';
 import { Switch } from './ui/switch';
 import { Choice } from './common';
+import { HelpTip } from './help-tip';
 import { cn } from '@/utils/cn';
 import './settings-layout.css';
 
@@ -64,9 +65,9 @@ export function ConfigTitle({ title, subtitle, action }: { title: string; subtit
 export function Row({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
   return (
     <div className="config-row">
-      <div className="min-w-0">
+      <div className="flex min-w-0 items-center gap-1.5">
         <div className="font-[560]">{label}</div>
-        <p>{hint}</p>
+        <HelpTip label={label}>{hint}</HelpTip>
       </div>
       {children}
     </div>

@@ -82,14 +82,6 @@ func (e *Entity) StartUpload(c fiber.Ctx) error {
 		return api.Error(c, fiber.StatusNotFound, ErrNotFound)
 	}
 
-	indexForSearch := settings.AIEnabled && settings.AutoIndex
-	if param.IndexForSearch != nil {
-		indexForSearch = *param.IndexForSearch
-	}
-	if !settings.AIEnabled {
-		indexForSearch = false
-	}
-
 	parent, err := e.nodes.GetNode(c.Context(), param.ParentID)
 	if err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetParentNode)
@@ -101,6 +93,23 @@ func (e *Entity) StartUpload(c fiber.Ctx) error {
 	pol, err := e.policyFor(c.Context(), e.files, param.ParentID)
 	if err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetPolicy)
+	}
+	indexForSearch := settings.AIEnabled && settings.AutoIndex
+	switch pol.Mode {
+	case files.IngestModeOff:
+		indexForSearch = false
+	case files.IngestModeManual:
+		indexForSearch = false
+		if param.IndexForSearch != nil {
+			indexForSearch = *param.IndexForSearch
+		}
+	default:
+		if param.IndexForSearch != nil {
+			indexForSearch = *param.IndexForSearch
+		}
+	}
+	if !settings.AIEnabled || pol.Mode == files.IngestModeOff {
+		indexForSearch = false
 	}
 	if err := pol.Allow(param.SizeBytes, mimeType); err != nil {
 		return api.Error(c, fiber.StatusBadRequest, err.Error())
@@ -115,6 +124,15 @@ func (e *Entity) StartUpload(c fiber.Ctx) error {
 	}
 	if err == nil && (existing.Kind != nodes.NodeKindFile || !param.Overwrite) {
 		return api.Error(c, fiber.StatusForbidden, ErrNameAlreadyExist)
+	}
+	if err == nil && existing.Kind == nodes.NodeKindFile {
+		locked, lockErr := e.files.NodeHasActiveLock(c.Context(), existing.ID)
+		if lockErr != nil {
+			return api.Error(c, fiber.StatusInternalServerError, ErrUnableToCreateFileUpload)
+		}
+		if locked {
+			return api.Error(c, fiber.StatusConflict, ErrFileLocked)
+		}
 	}
 	sessionID := e.id.Generate().Int64()
 	key := blobKey(uid, e.id.Generate().Int64())
@@ -144,17 +162,18 @@ func (e *Entity) StartUpload(c fiber.Ctx) error {
 		}
 
 		_, err = fdb.CreateUploadSession(c.Context(), files.CreateUploadSessionParams{
-			ID:             sessionID,
-			OwnerID:        parent.OwnerID,
-			CreatedBy:      uid,
-			ParentID:       param.ParentID,
-			Name:           name,
-			MimeType:       mimeType,
-			Overwrite:      param.Overwrite,
-			S3Key:          key,
-			ReservedBytes:  param.SizeBytes,
-			ExpiresAt:      ts(expires),
-			IndexForSearch: indexForSearch,
+			ID:                  sessionID,
+			OwnerID:             parent.OwnerID,
+			CreatedBy:           uid,
+			ParentID:            param.ParentID,
+			Name:                name,
+			MimeType:            mimeType,
+			Overwrite:           param.Overwrite,
+			S3Key:               key,
+			ReservedBytes:       param.SizeBytes,
+			ExpiresAt:           ts(expires),
+			IndexForSearch:      indexForSearch,
+			GenerateDescription: param.GenerateDescription,
 		})
 		if err != nil {
 			return err
@@ -263,6 +282,9 @@ func (e *Entity) CompleteUpload(c fiber.Ctx) error {
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, errorFileLocked) {
+			return api.Error(c, fiber.StatusConflict, ErrFileLocked)
+		}
 		return api.Error(c, fiber.StatusForbidden, err.Error())
 	}
 	for _, key := range replacedKeys {

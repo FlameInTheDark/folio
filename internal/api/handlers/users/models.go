@@ -60,9 +60,11 @@ func (us UserSettings) Validate() error {
 }
 
 type UserSettingsAI struct {
-	IncludeSharedFiles bool `json:"include_shared_files"`
-	SaveSearchHistory  bool `json:"save_search_history"`
-	IndexFileContent   bool `json:"index_file_content"`
+	IncludeSharedFiles   bool `json:"include_shared_files"`
+	SaveSearchHistory    bool `json:"save_search_history"`
+	IndexFileContent     bool `json:"index_file_content"`
+	GenerateDescriptions bool `json:"generate_descriptions"`
+	ReingestOnUpdate     bool `json:"reingest_on_update"`
 }
 
 type UserSettingsNotifications struct {

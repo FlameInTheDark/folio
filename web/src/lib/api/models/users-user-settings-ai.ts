@@ -15,8 +15,10 @@
 
 
 export interface UsersUserSettingsAI {
+    'generate_descriptions'?: boolean;
     'include_shared_files'?: boolean;
     'index_file_content'?: boolean;
+    'reingest_on_update'?: boolean;
     'save_search_history'?: boolean;
 }
 

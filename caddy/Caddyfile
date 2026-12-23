@@ -18,6 +18,11 @@
         reverse_proxy backend:8080
     }
 
+    @wopi path /wopi /wopi/*
+    handle @wopi {
+        reverse_proxy backend:8080
+    }
+
     handle {
         root * /srv
         try_files {path} /index.html

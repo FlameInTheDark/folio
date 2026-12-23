@@ -16,6 +16,7 @@
 
 export * from './apis/admin-api';
 export * from './apis/chat-api';
+export * from './apis/editor-api';
 export * from './apis/files-api';
 export * from './apis/instance-api';
 export * from './apis/invitations-api';

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type NodeInfo struct {
@@ -24,14 +25,15 @@ type RequestNodeIDs struct {
 }
 
 type RecentFileItem struct {
-	ID          int64     `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
-	Name        string    `json:"name"`
-	SizeBytes   int64     `json:"size_bytes"`
-	MimeType    string    `json:"mime_type"`
-	IndexStatus string    `json:"index_status" enums:"pending,processing,indexed,skipped,failed" example:"indexed"`
-	ModifiedAt  time.Time `json:"modified_at" swaggertype:"string" format:"date-time"`
-	HasACL      bool      `json:"has_acl"`
-	OpenedAt    time.Time `json:"opened_at" swaggertype:"string" format:"date-time"`
+	ID          int64      `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
+	Name        string     `json:"name"`
+	SizeBytes   int64      `json:"size_bytes"`
+	MimeType    string     `json:"mime_type"`
+	IndexStatus string     `json:"index_status" enums:"pending,processing,indexed,skipped,failed" example:"indexed"`
+	ModifiedAt  time.Time  `json:"modified_at" swaggertype:"string" format:"date-time"`
+	IndexedAt   *time.Time `json:"indexed_at,omitempty" swaggertype:"string" format:"date-time"`
+	HasACL      bool       `json:"has_acl"`
+	OpenedAt    time.Time  `json:"opened_at" swaggertype:"string" format:"date-time"`
 }
 
 type Breadcrumb struct {
@@ -41,13 +43,14 @@ type Breadcrumb struct {
 }
 
 type FileItem struct {
-	ID          int64     `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
-	Name        string    `json:"name"`
-	SizeBytes   int64     `json:"size_bytes"`
-	MimeType    string    `json:"mime_type"`
-	IndexStatus string    `json:"index_status" enums:"pending,processing,indexed,skipped,failed" example:"indexed"`
-	ModifiedAt  time.Time `json:"modified_at" swaggertype:"string" format:"date-time"`
-	HasACL      bool      `json:"has_acl"`
+	ID          int64      `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
+	Name        string     `json:"name"`
+	SizeBytes   int64      `json:"size_bytes"`
+	MimeType    string     `json:"mime_type"`
+	IndexStatus string     `json:"index_status" enums:"pending,processing,indexed,skipped,failed" example:"indexed"`
+	ModifiedAt  time.Time  `json:"modified_at" swaggertype:"string" format:"date-time"`
+	IndexedAt   *time.Time `json:"indexed_at,omitempty" swaggertype:"string" format:"date-time"`
+	HasACL      bool       `json:"has_acl"`
 }
 
 type FolderItem struct {
@@ -91,21 +94,22 @@ type NodeOwner struct {
 }
 
 type NodeDetails struct {
-	ID          int64     `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
-	Kind        string    `json:"kind" enums:"root,folder,file"`
-	Name        string    `json:"name"`
-	SizeBytes   int64     `json:"size_bytes"`
-	MimeType    string    `json:"mime_type"`
-	IndexStatus string    `json:"index_status,omitempty" enums:"pending,processing,indexed,skipped,failed"`
-	ModifiedAt  time.Time `json:"modified_at" swaggertype:"string" format:"date-time"`
-	HasACL      bool      `json:"has_acl"`
-	Icon        *string   `json:"icon,omitempty"`
-	Color       *string   `json:"color,omitempty"`
-	ParentID    string    `json:"parent_id,omitempty"`
-	OwnerID     int64     `json:"owner_id,string" swaggertype:"string" example:"7284105190000001024"`
-	OwnerName   string    `json:"owner_name"`
-	OwnerEmail  string    `json:"owner_email"`
-	Role        string    `json:"role" enums:"owner,viewer,editor"`
+	ID          int64      `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
+	Kind        string     `json:"kind" enums:"root,folder,file"`
+	Name        string     `json:"name"`
+	SizeBytes   int64      `json:"size_bytes"`
+	MimeType    string     `json:"mime_type"`
+	IndexStatus string     `json:"index_status,omitempty" enums:"pending,processing,indexed,skipped,failed"`
+	ModifiedAt  time.Time  `json:"modified_at" swaggertype:"string" format:"date-time"`
+	IndexedAt   *time.Time `json:"indexed_at,omitempty" swaggertype:"string" format:"date-time"`
+	HasACL      bool       `json:"has_acl"`
+	Icon        *string    `json:"icon,omitempty"`
+	Color       *string    `json:"color,omitempty"`
+	ParentID    string     `json:"parent_id,omitempty"`
+	OwnerID     int64      `json:"owner_id,string" swaggertype:"string" example:"7284105190000001024"`
+	OwnerName   string     `json:"owner_name"`
+	OwnerEmail  string     `json:"owner_email"`
+	Role        string     `json:"role" enums:"owner,viewer,editor"`
 }
 
 type ResponseSharedNodes struct {
@@ -198,6 +202,14 @@ func folderFromFavorite(r nodes.ListFavoriteFoldersRow) FolderItem {
 	}
 }
 
+func timestampPtr(v pgtype.Timestamptz) *time.Time {
+	if !v.Valid {
+		return nil
+	}
+	value := v.Time
+	return &value
+}
+
 func recentFileFromRow(r nodes.ListRecentFilesRow) RecentFileItem {
 	return RecentFileItem{
 		ID:          r.ID,
@@ -206,6 +218,7 @@ func recentFileFromRow(r nodes.ListRecentFilesRow) RecentFileItem {
 		MimeType:    valueOrEmpty(r.MimeType),
 		IndexStatus: r.IndexStatus,
 		ModifiedAt:  r.ModifiedAt.Time,
+		IndexedAt:   timestampPtr(r.IndexedAt),
 		HasACL:      r.HasAcl,
 		OpenedAt:    r.OpenedAt.Time,
 	}
@@ -219,6 +232,7 @@ func fileFromReadableNode(r nodes.GetReadableNodesByIDsRow) FileItem {
 		MimeType:    valueOrEmpty(r.MimeType),
 		IndexStatus: r.IndexStatus,
 		ModifiedAt:  r.ModifiedAt.Time,
+		IndexedAt:   timestampPtr(r.IndexedAt),
 		HasACL:      r.HasAcl,
 	}
 }
@@ -242,6 +256,7 @@ func fileFromStarredNode(r nodes.ListStarredNodesRow) FileItem {
 		MimeType:    valueOrEmpty(r.MimeType),
 		IndexStatus: r.IndexStatus,
 		ModifiedAt:  r.ModifiedAt.Time,
+		IndexedAt:   timestampPtr(r.IndexedAt),
 		HasACL:      r.HasAcl,
 	}
 }
@@ -301,6 +316,7 @@ func fileFromChild(r nodes.ListChildFilesRow) FileItem {
 		MimeType:    *r.MimeType,
 		IndexStatus: r.IndexStatus,
 		ModifiedAt:  r.ModifiedAt.Time,
+		IndexedAt:   timestampPtr(r.IndexedAt),
 		HasACL:      r.HasAcl,
 	}
 }
@@ -313,6 +329,43 @@ func fileFromRoot(r nodes.ListRootFilesRow) FileItem {
 		MimeType:    *r.MimeType,
 		IndexStatus: r.IndexStatus,
 		ModifiedAt:  r.ModifiedAt.Time,
+		IndexedAt:   timestampPtr(r.IndexedAt),
 		HasACL:      r.HasAcl,
 	}
+}
+
+type RequestDescriptionText struct {
+	Text string `json:"text"`
+}
+
+type FileDescription struct {
+	NodeID                   int64      `json:"node_id,string" swaggertype:"string"`
+	UserDescription          string     `json:"user_description"`
+	UserDescriptionUpdatedAt *time.Time `json:"user_description_updated_at,omitempty" swaggertype:"string" format:"date-time"`
+	AIDescription            string     `json:"ai_description"`
+	AIStatus                 string     `json:"ai_status" enums:"none,pending,processing,ready,failed,skipped"`
+	AIError                  string     `json:"ai_error,omitempty"`
+	AIModel                  string     `json:"ai_model,omitempty"`
+	AIGeneratedAt            *time.Time `json:"ai_generated_at,omitempty" swaggertype:"string" format:"date-time"`
+	AIEdited                 bool       `json:"ai_edited"`
+	AIDismissed              bool       `json:"ai_dismissed"`
+	CanEdit                  bool       `json:"can_edit"`
+}
+
+type IngestionPolicy struct {
+	NodeID                        int64  `json:"node_id,string" swaggertype:"string"`
+	Mode                          string `json:"mode" enums:"inherit,auto,manual,off"`
+	GenerateDescriptions          *bool  `json:"generate_descriptions,omitempty"`
+	ReingestOnUpdate              *bool  `json:"reingest_on_update,omitempty"`
+	EffectiveMode                 string `json:"effective_mode" enums:"auto,manual,off"`
+	EffectiveGenerateDescriptions *bool  `json:"effective_generate_descriptions,omitempty"`
+	EffectiveReingestOnUpdate     *bool  `json:"effective_reingest_on_update,omitempty"`
+	CanEdit                       bool   `json:"can_edit"`
+}
+
+type RequestUpdateIngestionPolicy struct {
+	Mode                 string `json:"mode" enums:"inherit,auto,manual,off"`
+	GenerateDescriptions *bool  `json:"generate_descriptions"`
+	ReingestOnUpdate     *bool  `json:"reingest_on_update"`
+	ApplyToExisting      bool   `json:"apply_to_existing"`
 }

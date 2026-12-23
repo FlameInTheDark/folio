@@ -30,10 +30,10 @@ UPDATE storage_usage
 
 -- name: CreateUploadSession :one
 INSERT INTO upload_sessions (id, owner_id, created_by, parent_id, name, mime_type, overwrite,
-    s3_key, reserved_bytes, expires_at, index_for_search)
+    s3_key, reserved_bytes, expires_at, index_for_search, generate_description)
     VALUES (@id::bigint, @owner_id::bigint, @created_by::bigint, @parent_id::bigint, @name::text,
     @mime_type::text, @overwrite::boolean, @s3_key::text, @reserved_bytes::bigint,
-    @expires_at::timestamptz, @index_for_search::boolean)
+    @expires_at::timestamptz, @index_for_search::boolean, sqlc.narg('generate_description')::boolean)
     RETURNING *;
 
 -- name: GetUploadSession :one
@@ -70,9 +70,9 @@ SELECT (COALESCE(MAX(version_no), 0) + 1)::int
     WHERE node_id = @node_id::bigint;
 
 -- name: CreateFileVersion :one
-INSERT INTO file_versions (id, node_id, blob_id, ingest_profile_id, version_no, index_status, created_by)
+INSERT INTO file_versions (id, node_id, blob_id, ingest_profile_id, version_no, index_status, created_by, generate_description)
     VALUES (@id::bigint, @node_id::bigint, @blob_id::bigint, sqlc.narg('ingest_profile_id')::bigint,
-    @version_no::int, @index_status::index_status, @created_by::bigint)
+    @version_no::int, @index_status::index_status, @created_by::bigint, sqlc.narg('generate_description')::boolean)
     RETURNING *;
 
 -- name: InsertOutbox :exec
@@ -88,11 +88,17 @@ SELECT n.id, n.name, b.s3_key, b.mime_type, b.size_bytes
 
 -- name: GetFileIndexData :one
 SELECT n.id, n.owner_id, n.path, n.name, n.size_bytes, n.mime_type, n.modified_at, b.s3_key,
-    COALESCE((s.settings -> 'ai' ->> 'index_file_content')::boolean, false)::boolean AS index_content_enabled
+    COALESCE((s.settings -> 'ai' ->> 'index_file_content')::boolean, false)::boolean AS index_content_enabled,
+    COALESCE(fd.user_description, '') AS user_description,
+    CASE WHEN fd.ai_version_id = n.current_version_id AND NOT COALESCE(fd.ai_dismissed, false)
+         THEN COALESCE(fd.ai_description, '') ELSE '' END AS ai_description,
+    COALESCE((SELECT NOT COALESCE((ins.settings -> 'ai' ->> 'descriptions_disabled')::boolean, false)
+              FROM instance_settings ins WHERE ins.id = 1), true)::boolean AS descriptions_enabled
     FROM nodes n
     JOIN file_versions v ON v.id = n.current_version_id
     JOIN blobs b ON b.id = v.blob_id
     LEFT JOIN user_settings s ON s.user_id = n.owner_id
+    LEFT JOIN file_descriptions fd ON fd.node_id = n.id
     WHERE n.id = @id::bigint AND n.kind = 'file' AND n.deleted_at IS NULL;
 
 -- name: GetOutboxEvent :one
@@ -153,10 +159,13 @@ SET mode = 'auto',
 -- name: GetFileIngestData :one
 SELECT n.id, n.owner_id, n.name, n.path, n.mime_type, n.size_bytes, n.modified_at,
     b.s3_key, b.size_bytes AS blob_size, v.id AS version_id, v.ingest_profile_id,
-    v.index_status
+    v.index_status, v.generate_description,
+    COALESCE((us.settings -> 'ai' ->> 'generate_descriptions')::boolean, false)::boolean AS user_generate_descriptions,
+    COALESCE((SELECT (ins.settings -> 'ai' ->> 'descriptions_disabled')::boolean FROM instance_settings ins WHERE ins.id = 1), false)::boolean AS descriptions_disabled
     FROM nodes n
     JOIN file_versions v ON v.id = n.current_version_id
     JOIN blobs b ON b.id = v.blob_id
+    LEFT JOIN user_settings us ON us.user_id = n.owner_id
     WHERE n.id = @node_id::bigint
     AND n.kind = 'file'
     AND n.deleted_at IS NULL;
@@ -165,6 +174,39 @@ SELECT n.id, n.owner_id, n.name, n.path, n.mime_type, n.size_bytes, n.modified_a
 UPDATE file_versions
 SET index_status = @status::index_status
 WHERE id = @id::bigint;
+
+-- name: MarkFileVersionIndexed :exec
+WITH updated AS (
+    UPDATE file_versions
+    SET index_status = 'indexed'
+    WHERE id = @id::bigint
+    RETURNING node_id
+)
+UPDATE nodes
+SET indexed_at = now()
+WHERE id IN (SELECT node_id FROM updated)
+  AND current_version_id = @id::bigint;
+
+-- name: CarryNodeIndexedAt :exec
+UPDATE nodes n
+SET indexed_at = v.created_at
+FROM file_versions v
+WHERE n.id = @node_id::bigint
+  AND v.id = n.current_version_id
+  AND v.index_status = 'indexed'
+  AND n.indexed_at IS NULL;
+
+-- name: MarkFileVersionSkipped :exec
+WITH updated AS (
+    UPDATE file_versions
+    SET index_status = 'skipped'
+    WHERE id = @id::bigint
+    RETURNING node_id
+)
+UPDATE nodes
+SET indexed_at = NULL
+WHERE id IN (SELECT node_id FROM updated)
+  AND current_version_id = @id::bigint;
 
 -- name: DeleteChunksForFile :exec
 DELETE FROM chunks
@@ -183,6 +225,21 @@ SELECT COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
 FROM nodes n
 LEFT JOIN file_versions v ON v.id = n.current_version_id
 WHERE n.id = @node_id::bigint;
+
+-- name: GetNodeIndexInfo :one
+SELECT COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status,
+    n.indexed_at
+FROM nodes n
+LEFT JOIN file_versions v ON v.id = n.current_version_id
+WHERE n.id = @node_id::bigint;
+
+-- name: GetUserReingestOnUpdate :one
+SELECT COALESCE(
+    (SELECT (settings -> 'ai' ->> 'reingest_on_update')::boolean
+     FROM user_settings
+     WHERE user_id = @user_id::bigint),
+    false
+)::boolean AS enabled;
 
 -- name: MarkFileIndexPending :exec
 UPDATE file_versions
@@ -203,7 +260,7 @@ AND n.deleted_at IS NULL;
 
 -- name: UpsertFileIngestEvent :one
 INSERT INTO outbox (id, event_type, aggregate_id, payload)
-SELECT -(n.id * 2), 'file_ingest', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id)
+SELECT -(n.id * 2), 'file_ingest', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id, 'version_id', n.current_version_id)
 FROM nodes n
 WHERE n.id = @node_id::bigint
 AND n.kind = 'file'
@@ -253,3 +310,142 @@ WHERE owner_id = @owner_id::bigint;
 SELECT c.id, c.version_id, c.ordinal, c.page, c.content
 FROM chunks c
 WHERE c.id = ANY(@ids::bigint[]);
+
+-- name: GetFileDescription :one
+SELECT * FROM file_descriptions WHERE node_id = @node_id::bigint;
+
+-- name: UpsertUserDescription :exec
+INSERT INTO file_descriptions (node_id, user_description, user_description_updated_by, user_description_updated_at, updated_at)
+VALUES (@node_id::bigint, @text::text, @user_id::bigint, now(), now())
+ON CONFLICT (node_id) DO UPDATE
+SET user_description = EXCLUDED.user_description,
+    user_description_updated_by = EXCLUDED.user_description_updated_by,
+    user_description_updated_at = now(),
+    updated_at = now();
+
+-- name: SetAIDescription :exec
+INSERT INTO file_descriptions (node_id, ai_description, ai_status, ai_error, ai_model, ai_version_id,
+    ai_generated_at, ai_edited, ai_dismissed, updated_at)
+VALUES (@node_id::bigint, @text::text, @status::text, @error::text, @model::text, @version_id::bigint,
+    now(), false, false, now())
+ON CONFLICT (node_id) DO UPDATE
+SET ai_description = EXCLUDED.ai_description,
+    ai_status = EXCLUDED.ai_status,
+    ai_error = EXCLUDED.ai_error,
+    ai_model = EXCLUDED.ai_model,
+    ai_version_id = EXCLUDED.ai_version_id,
+    ai_generated_at = now(),
+    ai_edited = false,
+    ai_dismissed = false,
+    updated_at = now();
+
+-- name: SetAIDescriptionStatus :exec
+INSERT INTO file_descriptions (node_id, ai_status, ai_error, ai_model, ai_version_id, updated_at)
+VALUES (@node_id::bigint, @status::text, @error::text, @model::text,
+        (SELECT current_version_id FROM nodes WHERE id = @node_id::bigint), now())
+ON CONFLICT (node_id) DO UPDATE
+SET ai_status = EXCLUDED.ai_status,
+    ai_error = EXCLUDED.ai_error,
+    ai_model = EXCLUDED.ai_model,
+    ai_version_id = EXCLUDED.ai_version_id,
+    updated_at = now();
+
+-- name: EditAIDescription :exec
+INSERT INTO file_descriptions (node_id, ai_description, ai_status, ai_error, ai_version_id, ai_generated_at, ai_edited, ai_dismissed, updated_at)
+VALUES (@node_id::bigint, @text::text, 'ready', '', @version_id::bigint, now(), true, false, now())
+ON CONFLICT (node_id) DO UPDATE
+SET ai_description = EXCLUDED.ai_description,
+    ai_status = 'ready',
+    ai_error = '',
+    ai_version_id = EXCLUDED.ai_version_id,
+    ai_generated_at = now(),
+    ai_edited = true,
+    ai_dismissed = false,
+    updated_at = now();
+
+-- name: DeleteAIDescription :exec
+INSERT INTO file_descriptions (node_id, ai_description, ai_status, ai_error, ai_edited, ai_dismissed, updated_at)
+VALUES (@node_id::bigint, '', 'none', '', false, true, now())
+ON CONFLICT (node_id) DO UPDATE
+SET ai_description = '',
+    ai_status = 'none',
+    ai_error = '',
+    ai_edited = false,
+    ai_dismissed = true,
+    updated_at = now();
+
+-- name: ClearAIDescriptionForRegenerate :exec
+INSERT INTO file_descriptions (node_id, ai_description, ai_status, ai_error, ai_version_id, ai_edited, ai_dismissed, updated_at)
+VALUES (@node_id::bigint, '', 'pending', '',
+        (SELECT current_version_id FROM nodes WHERE id = @node_id::bigint), false, false, now())
+ON CONFLICT (node_id) DO UPDATE
+SET ai_description = '',
+    ai_status = 'pending',
+    ai_error = '',
+    ai_version_id = EXCLUDED.ai_version_id,
+    ai_edited = false,
+    ai_dismissed = false,
+    updated_at = now();
+
+-- name: ForceVersionDescription :exec
+UPDATE file_versions
+SET generate_description = TRUE, index_status = 'pending'
+WHERE id = (SELECT current_version_id FROM nodes WHERE id = @node_id::bigint AND kind = 'file' AND deleted_at IS NULL);
+
+-- name: ResetSubtreeDescriptionOverrides :exec
+UPDATE file_versions v
+SET generate_description = NULL
+FROM nodes n
+WHERE v.id = n.current_version_id
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+  AND n.path <@ @root_path::ltree;
+
+-- name: GetFolderPolicyRow :one
+SELECT * FROM folder_policies WHERE node_id = @node_id::bigint;
+
+-- name: UpsertFolderPolicy :exec
+INSERT INTO folder_policies (node_id, mode, generate_descriptions, reingest_on_update)
+VALUES (@node_id::bigint, @mode::ingest_mode, sqlc.narg('generate_descriptions')::boolean,
+    sqlc.narg('reingest_on_update')::boolean)
+ON CONFLICT (node_id) DO UPDATE
+SET mode = EXCLUDED.mode,
+    generate_descriptions = EXCLUDED.generate_descriptions,
+    reingest_on_update = EXCLUDED.reingest_on_update;
+
+-- name: UpsertFileIndexEvent :one
+INSERT INTO outbox (id, event_type, aggregate_id, payload)
+SELECT -(n.id * 3), 'file_index', n.id, jsonb_build_object('node_id', n.id, 'owner_id', n.owner_id, 'version_id', n.current_version_id)
+FROM nodes n
+WHERE n.id = @node_id::bigint
+AND n.kind = 'file'
+AND n.deleted_at IS NULL
+ON CONFLICT (id) DO UPDATE
+SET processed_at = NULL,
+attempts = 0,
+available_at = now(),
+last_error = NULL
+RETURNING id;
+
+-- name: NodeHasActiveLock :one
+SELECT EXISTS(
+    SELECT 1 FROM wopi_locks
+    WHERE node_id = @node_id::bigint AND expires_at > now()
+) AS locked;
+
+-- name: SubtreeHasActiveLock :one
+SELECT EXISTS(
+    SELECT 1
+    FROM wopi_locks w
+    JOIN nodes locked_node ON locked_node.id = w.node_id
+    JOIN nodes target ON target.id = @node_id::bigint
+    WHERE w.expires_at > now()
+      AND locked_node.path <@ target.path
+) AS locked;
+
+-- name: AdjustStorageUsage :execrows
+UPDATE storage_usage
+SET used_bytes = used_bytes + @delta::bigint
+WHERE owner_id = @owner_id::bigint
+  AND used_bytes + @delta::bigint >= 0
+  AND (quota_bytes IS NULL OR used_bytes + @delta::bigint <= quota_bytes);

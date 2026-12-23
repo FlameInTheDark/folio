@@ -279,6 +279,11 @@ func (s *Service) applySettingsSideEffects(ctx context.Context, actorID int64, p
 			slog.Warn("unable to reindex after AI enabled", slog.String("error", err.Error()))
 		}
 	}
+	if previous.AI.DescriptionsDisabled != next.AI.DescriptionsDisabled {
+		if _, err := s.ReindexAll(ctx, actorID, "descriptions_changed"); err != nil {
+			slog.Warn("unable to reindex after descriptions setting changed", slog.String("error", err.Error()))
+		}
+	}
 	return nil
 }
 

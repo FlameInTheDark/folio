@@ -34,7 +34,9 @@ type AdminIngestSettings struct {
 type AdminAISettings struct {
 	Enabled                  bool                `json:"enabled"`
 	IndexNewUploadsByDefault bool                `json:"index_new_uploads_by_default"`
+	ReingestOnUpdate         bool                `json:"reingest_on_update"`
 	ProcessMedia             bool                `json:"process_media"`
+	DescriptionsEnabled      bool                `json:"descriptions_enabled"`
 	ProviderID               int64               `json:"provider_id,string" swaggertype:"string"`
 	ChatModel                string              `json:"chat_model"`
 	EmbeddingModel           string              `json:"embedding_model"`
@@ -72,7 +74,9 @@ type AdminPublicInstance struct {
 	WorkspaceName            string `json:"workspace_name"`
 	InviteOnly               bool   `json:"invite_only"`
 	AIEnabled                bool   `json:"ai_enabled"`
+	AIDescriptionsEnabled    bool   `json:"ai_descriptions_enabled"`
 	IndexNewUploadsByDefault bool   `json:"index_new_uploads_by_default"`
+	AIReingestOnUpdate       bool   `json:"ai_reingest_on_update"`
 	MaxUploadBytes           int64  `json:"max_upload_bytes"`
 	DefaultQuotaBytes        int64  `json:"default_quota_bytes"`
 	TrashRetentionDays       int    `json:"trash_retention_days"`
@@ -234,6 +238,7 @@ type AdminAIStatus struct {
 	ChatModel           string        `json:"chat_model"`
 	ChatToolsEnabled    bool          `json:"chat_tools_enabled"`
 	ChatVisionEnabled   bool          `json:"chat_vision_enabled"`
+	ChatAudioEnabled    bool          `json:"chat_audio_enabled"`
 	ChatReason          string        `json:"chat_reason,omitempty"`
 	ProcessMedia        bool          `json:"process_media"`
 	Counts              AdminCounts   `json:"counts"`

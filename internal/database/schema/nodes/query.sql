@@ -38,7 +38,7 @@ SELECT * FROM nodes
   AND deleted_at IS NULL;
 
 -- name: ListRecentFiles :many
-SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl,
+SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.indexed_at,
   v.index_status::text AS index_status, r.opened_at
   FROM recent_files r
   JOIN nodes n ON n.id = r.node_id
@@ -105,7 +105,7 @@ DELETE FROM favorite_folders
   AND node_id = @node_id::bigint;
 
 -- name: ListStarredNodes :many
-SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color, n.indexed_at,
   COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
   FROM starred_nodes s
   JOIN nodes n ON n.id = s.node_id
@@ -136,7 +136,7 @@ DELETE FROM starred_nodes
   AND node_id = @node_id::bigint;
 
 -- name: GetReadableNodesByIDs :many
-SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color, n.indexed_at,
   COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
   FROM nodes n
   LEFT JOIN file_versions v ON v.id = n.current_version_id
@@ -449,7 +449,7 @@ SELECT n.id
   );
 
 -- name: ListSharedWithUser :many
-SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color, n.indexed_at,
   COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status,
   n.parent_id, n.owner_id, u.name AS owner_name, u.email AS owner_email,
   p.role::text AS role
@@ -557,7 +557,7 @@ SELECT id, name, has_acl, icon, color, modified_at
   ORDER BY name, id;
 
 -- name: ListChildFiles :many
-SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl,
+SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.indexed_at,
   v.index_status::text AS index_status
   FROM nodes n
   JOIN file_versions v ON v.id = n.current_version_id
@@ -579,7 +579,7 @@ SELECT c.id, c.name, c.has_acl, c.icon, c.color, c.modified_at
   ORDER BY c.name, c.id;
 
 -- name: ListRootFiles :many
-SELECT c.id, c.name, c.size_bytes, c.mime_type, c.modified_at, c.has_acl,
+SELECT c.id, c.name, c.size_bytes, c.mime_type, c.modified_at, c.has_acl, c.indexed_at,
   v.index_status::text AS index_status
   FROM nodes r
   JOIN nodes c ON c.parent_id = r.id

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CloudUpload, File, Sparkles, X } from 'lucide-react';
+import { CloudUpload, File, FileText, Sparkles, X } from 'lucide-react';
 import { setMany } from 'idb-keyval';
 import { toast } from 'sonner';
 import { FormDialog } from './form-dialog';
+import { HelpTip } from './help-tip';
 import { Switch } from './ui/switch';
-import { Label } from './ui/label';
 import {
   fileCount,
   fileItemToItem,
@@ -15,7 +15,7 @@ import {
   uniqueName,
   type Item,
 } from '@/lib/files';
-import { fileApiError, uploadFile } from '@/lib/file-api';
+import { fileApiError, getIngestionPolicy, uploadFile } from '@/lib/file-api';
 import { useWorkspace } from '@/lib/workspace';
 import { cn } from '@/utils/cn';
 
@@ -37,6 +37,7 @@ export function Upload({ initial = [] }: { initial?: File[] }) {
   } = useWorkspace();
   const [files, setFiles] = useState(initial);
   const [index, setIndex] = useState(admin.autoIndex && admin.ai);
+  const [generateDescription, setGenerateDescription] = useState(prefs.generateDescriptions);
   const [hover, setHover] = useState(false);
   const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -45,6 +46,28 @@ export function Upload({ initial = [] }: { initial?: File[] }) {
   const tooBig = files.some((file) => file.size > max);
   const full = files.reduce((n, file) => n + file.size, usage) > capacity;
   const remote = Boolean(rootId);
+  const parentFolder = currentFolder?.id ?? rootId ?? '';
+  useEffect(() => {
+    if (!remote || !parentFolder || !admin.ai) return;
+    let active = true;
+    getIngestionPolicy(parentFolder)
+      .then((policy) => {
+        if (!active) return;
+        if (policy.effective_mode === 'auto') setIndex(Boolean(admin.autoIndex));
+        else if (policy.effective_mode) setIndex(false);
+        if (admin.aiDescriptions) {
+          setGenerateDescription(
+            policy.effective_generate_descriptions === undefined || policy.effective_generate_descriptions === null
+              ? prefs.generateDescriptions
+              : Boolean(policy.effective_generate_descriptions),
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [admin.ai, admin.autoIndex, admin.aiDescriptions, parentFolder, prefs.generateDescriptions, remote]);
   function addFiles(list: FileList) {
     setFiles((prev) => [...prev, ...Array.from(list)]);
   }
@@ -66,7 +89,14 @@ export function Upload({ initial = [] }: { initial?: File[] }) {
       if (remote) {
         for (const file of files) {
           const name = uniqueName(file.name, parent, [...items, ...batch]);
-          const uploaded = await uploadFile(file, parent, name, controller.signal, index);
+          const uploaded = await uploadFile(
+            file,
+            parent,
+            name,
+            controller.signal,
+            index,
+            admin.aiDescriptions ? generateDescription : undefined,
+          );
           const entry = fileItemToItem(uploaded, parent);
           batch.push(entry);
         }
@@ -195,11 +225,29 @@ export function Upload({ initial = [] }: { initial?: File[] }) {
         </p>
       )}
       {admin.ai && (
-        <Label className="flex cursor-pointer items-center gap-2.5">
+        <div className="flex items-center gap-2.5">
           <Sparkles size={17} className="text-primary" />
-          Index for AI Search
-          <Switch className="ml-auto" checked={index} onCheckedChange={setIndex} />
-        </Label>
+          <span className="text-[13px] font-medium">Index for AI Search</span>
+          <HelpTip label="Index for AI Search">
+            Create AI embeddings for this upload according to the destination folder&apos;s indexing mode.
+          </HelpTip>
+          <Switch className="ml-auto" aria-label="Index for AI Search" checked={index} onCheckedChange={setIndex} />
+        </div>
+      )}
+      {admin.ai && admin.aiDescriptions && (
+        <div className="flex items-center gap-2.5">
+          <FileText size={17} className="text-primary" />
+          <span className="text-[13px] font-medium">Generate AI description</span>
+          <HelpTip label="Generate AI description">
+            Ask the configured chat model to describe this file during ingestion. Overrides your default preference for this upload.
+          </HelpTip>
+          <Switch
+            className="ml-auto"
+            aria-label="Generate AI description"
+            checked={generateDescription}
+            onCheckedChange={setGenerateDescription}
+          />
+        </div>
       )}
     </FormDialog>
   );

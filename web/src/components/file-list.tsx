@@ -230,7 +230,9 @@ export function FileList({
                   members.map((person) => ({ label: person.id === 'me' ? 'Me' : person.name, value: person.id })),
                 )}
                 {filterField('date', timeLabel, Object.keys(dateRanges))}
-                {!bin && admin.ai && filterField('status', 'AI status', ['Indexed', 'Indexing', 'Not indexed', 'Failed'])}
+                {!bin &&
+                  admin.ai &&
+                  filterField('status', 'AI status', ['Indexed', 'Outdated', 'Indexing', 'Not indexed', 'Failed'])}
                 <Button className="w-full" onClick={() => setFilterOpen(false)}>
                   Show {display.length} result{display.length !== 1 && 's'}
                 </Button>

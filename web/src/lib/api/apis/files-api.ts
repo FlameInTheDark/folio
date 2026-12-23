@@ -24,13 +24,19 @@ import { BASE_PATH, COLLECTION_FORMATS, type RequestArgs, BaseAPI, RequiredError
 // @ts-ignore
 import type { ApiApiErrorResponse } from '../models';
 // @ts-ignore
+import type { CreateFileRequest } from '../models';
+// @ts-ignore
 import type { DownloadResponse } from '../models';
 // @ts-ignore
 import type { FileItem } from '../models';
 // @ts-ignore
+import type { RequestSaveTextFile } from '../models';
+// @ts-ignore
 import type { StartUploadRequest } from '../models';
 // @ts-ignore
 import type { StartUploadResponse } from '../models';
+// @ts-ignore
+import type { TextFileResponse } from '../models';
 /**
  * FilesApi - axios parameter creator
  */
@@ -71,6 +77,41 @@ export const FilesApiAxiosParamCreator = function (configuration?: Configuration
             };
         },
         /**
+         * Creates an empty text or office document in an accessible folder. Text files keep the provided name and extension. Office documents append the selected format extension when missing.
+         * @summary Create file
+         * @param {CreateFileRequest} createFileRequest File details
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        createFile: async (createFileRequest: CreateFileRequest, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'createFileRequest' is not null or undefined
+            assertParamExists('createFile', 'createFileRequest', createFileRequest)
+            const localVarPath = `/files/nodes`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(createFileRequest, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Returns a short-lived presigned URL for the current version of a file.
          * @summary Get a download URL
          * @param {string} id File id
@@ -97,6 +138,40 @@ export const FilesApiAxiosParamCreator = function (configuration?: Configuration
             if (inline !== undefined) {
                 localVarQueryParameter['inline'] = inline;
             }
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns the current text content and version for a readable text-like file.
+         * @summary Get text file contents
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getTextFile: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('getTextFile', 'id', id)
+            const localVarPath = `/files/nodes/{id}/text`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
 
             localVarHeaderParameter['Accept'] = 'application/json';
 
@@ -174,6 +249,45 @@ export const FilesApiAxiosParamCreator = function (configuration?: Configuration
             };
         },
         /**
+         * Saves new content for a text-like file as a new version with optimistic concurrency checking.
+         * @summary Save text file contents
+         * @param {string} id File id
+         * @param {RequestSaveTextFile} requestSaveTextFile New text content
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        saveTextFile: async (id: string, requestSaveTextFile: RequestSaveTextFile, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('saveTextFile', 'id', id)
+            // verify required parameter 'requestSaveTextFile' is not null or undefined
+            assertParamExists('saveTextFile', 'requestSaveTextFile', requestSaveTextFile)
+            const localVarPath = `/files/nodes/{id}/text`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(requestSaveTextFile, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Checks access, folder rules and quota, reserves space, and returns a presigned PUT URL. Send the file bytes to that URL with the returned method and headers, then call the complete endpoint.
          * @summary Start an upload
          * @param {StartUploadRequest} startUploadRequest Upload request
@@ -231,6 +345,19 @@ export const FilesApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Creates an empty text or office document in an accessible folder. Text files keep the provided name and extension. Office documents append the selected format extension when missing.
+         * @summary Create file
+         * @param {CreateFileRequest} createFileRequest File details
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async createFile(createFileRequest: CreateFileRequest, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<FileItem>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.createFile(createFileRequest, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['FilesApi.createFile']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Returns a short-lived presigned URL for the current version of a file.
          * @summary Get a download URL
          * @param {string} id File id
@@ -242,6 +369,19 @@ export const FilesApiFp = function(configuration?: Configuration) {
             const localVarAxiosArgs = await localVarAxiosParamCreator.downloadFile(id, inline, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['FilesApi.downloadFile']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns the current text content and version for a readable text-like file.
+         * @summary Get text file contents
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getTextFile(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<TextFileResponse>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getTextFile(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['FilesApi.getTextFile']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
@@ -267,6 +407,20 @@ export const FilesApiFp = function(configuration?: Configuration) {
             const localVarAxiosArgs = await localVarAxiosParamCreator.reindexFiles(options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['FilesApi.reindexFiles']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Saves new content for a text-like file as a new version with optimistic concurrency checking.
+         * @summary Save text file contents
+         * @param {string} id File id
+         * @param {RequestSaveTextFile} requestSaveTextFile New text content
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async saveTextFile(id: string, requestSaveTextFile: RequestSaveTextFile, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<TextFileResponse>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.saveTextFile(id, requestSaveTextFile, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['FilesApi.saveTextFile']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
@@ -302,6 +456,16 @@ export const FilesApiFactory = function (configuration?: Configuration, basePath
             return localVarFp.completeUpload(requestParameters.id, options).then((request) => request(axios, basePath));
         },
         /**
+         * Creates an empty text or office document in an accessible folder. Text files keep the provided name and extension. Office documents append the selected format extension when missing.
+         * @summary Create file
+         * @param {FilesApiCreateFileRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        createFile(requestParameters: FilesApiCreateFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileItem> {
+            return localVarFp.createFile(requestParameters.createFileRequest, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Returns a short-lived presigned URL for the current version of a file.
          * @summary Get a download URL
          * @param {FilesApiDownloadFileRequest} requestParameters Request parameters.
@@ -310,6 +474,16 @@ export const FilesApiFactory = function (configuration?: Configuration, basePath
          */
         downloadFile(requestParameters: FilesApiDownloadFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<DownloadResponse> {
             return localVarFp.downloadFile(requestParameters.id, requestParameters.inline, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns the current text content and version for a readable text-like file.
+         * @summary Get text file contents
+         * @param {FilesApiGetTextFileRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getTextFile(requestParameters: FilesApiGetTextFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<TextFileResponse> {
+            return localVarFp.getTextFile(requestParameters.id, options).then((request) => request(axios, basePath));
         },
         /**
          * Queues the file for embedding ingestion into the AI search index and sets its AI status to pending.
@@ -329,6 +503,16 @@ export const FilesApiFactory = function (configuration?: Configuration, basePath
          */
         reindexFiles(options?: RawAxiosRequestConfig): AxiosPromise<void> {
             return localVarFp.reindexFiles(options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Saves new content for a text-like file as a new version with optimistic concurrency checking.
+         * @summary Save text file contents
+         * @param {FilesApiSaveTextFileRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        saveTextFile(requestParameters: FilesApiSaveTextFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<TextFileResponse> {
+            return localVarFp.saveTextFile(requestParameters.id, requestParameters.requestSaveTextFile, options).then((request) => request(axios, basePath));
         },
         /**
          * Checks access, folder rules and quota, reserves space, and returns a presigned PUT URL. Send the file bytes to that URL with the returned method and headers, then call the complete endpoint.
@@ -357,6 +541,15 @@ export interface FilesApiInterface {
     completeUpload(requestParameters: FilesApiCompleteUploadRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileItem>;
 
     /**
+     * Creates an empty text or office document in an accessible folder. Text files keep the provided name and extension. Office documents append the selected format extension when missing.
+     * @summary Create file
+     * @param {FilesApiCreateFileRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    createFile(requestParameters: FilesApiCreateFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileItem>;
+
+    /**
      * Returns a short-lived presigned URL for the current version of a file.
      * @summary Get a download URL
      * @param {FilesApiDownloadFileRequest} requestParameters Request parameters.
@@ -364,6 +557,15 @@ export interface FilesApiInterface {
      * @throws {RequiredError}
      */
     downloadFile(requestParameters: FilesApiDownloadFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<DownloadResponse>;
+
+    /**
+     * Returns the current text content and version for a readable text-like file.
+     * @summary Get text file contents
+     * @param {FilesApiGetTextFileRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    getTextFile(requestParameters: FilesApiGetTextFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<TextFileResponse>;
 
     /**
      * Queues the file for embedding ingestion into the AI search index and sets its AI status to pending.
@@ -381,6 +583,15 @@ export interface FilesApiInterface {
      * @throws {RequiredError}
      */
     reindexFiles(options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Saves new content for a text-like file as a new version with optimistic concurrency checking.
+     * @summary Save text file contents
+     * @param {FilesApiSaveTextFileRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    saveTextFile(requestParameters: FilesApiSaveTextFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<TextFileResponse>;
 
     /**
      * Checks access, folder rules and quota, reserves space, and returns a presigned PUT URL. Send the file bytes to that URL with the returned method and headers, then call the complete endpoint.
@@ -404,6 +615,16 @@ export interface FilesApiCompleteUploadRequest {
 }
 
 /**
+ * Request parameters for createFile operation in FilesApi.
+ */
+export interface FilesApiCreateFileRequest {
+    /**
+     * File details
+     */
+    readonly createFileRequest: CreateFileRequest
+}
+
+/**
  * Request parameters for downloadFile operation in FilesApi.
  */
 export interface FilesApiDownloadFileRequest {
@@ -419,6 +640,16 @@ export interface FilesApiDownloadFileRequest {
 }
 
 /**
+ * Request parameters for getTextFile operation in FilesApi.
+ */
+export interface FilesApiGetTextFileRequest {
+    /**
+     * File id
+     */
+    readonly id: string
+}
+
+/**
  * Request parameters for indexFile operation in FilesApi.
  */
 export interface FilesApiIndexFileRequest {
@@ -426,6 +657,21 @@ export interface FilesApiIndexFileRequest {
      * File id
      */
     readonly id: string
+}
+
+/**
+ * Request parameters for saveTextFile operation in FilesApi.
+ */
+export interface FilesApiSaveTextFileRequest {
+    /**
+     * File id
+     */
+    readonly id: string
+
+    /**
+     * New text content
+     */
+    readonly requestSaveTextFile: RequestSaveTextFile
 }
 
 /**
@@ -454,6 +700,17 @@ export class FilesApi extends BaseAPI implements FilesApiInterface {
     }
 
     /**
+     * Creates an empty text or office document in an accessible folder. Text files keep the provided name and extension. Office documents append the selected format extension when missing.
+     * @summary Create file
+     * @param {FilesApiCreateFileRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public createFile(requestParameters: FilesApiCreateFileRequest, options?: RawAxiosRequestConfig) {
+        return FilesApiFp(this.configuration).createFile(requestParameters.createFileRequest, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
      * Returns a short-lived presigned URL for the current version of a file.
      * @summary Get a download URL
      * @param {FilesApiDownloadFileRequest} requestParameters Request parameters.
@@ -462,6 +719,17 @@ export class FilesApi extends BaseAPI implements FilesApiInterface {
      */
     public downloadFile(requestParameters: FilesApiDownloadFileRequest, options?: RawAxiosRequestConfig) {
         return FilesApiFp(this.configuration).downloadFile(requestParameters.id, requestParameters.inline, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns the current text content and version for a readable text-like file.
+     * @summary Get text file contents
+     * @param {FilesApiGetTextFileRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getTextFile(requestParameters: FilesApiGetTextFileRequest, options?: RawAxiosRequestConfig) {
+        return FilesApiFp(this.configuration).getTextFile(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**
@@ -483,6 +751,17 @@ export class FilesApi extends BaseAPI implements FilesApiInterface {
      */
     public reindexFiles(options?: RawAxiosRequestConfig) {
         return FilesApiFp(this.configuration).reindexFiles(options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Saves new content for a text-like file as a new version with optimistic concurrency checking.
+     * @summary Save text file contents
+     * @param {FilesApiSaveTextFileRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public saveTextFile(requestParameters: FilesApiSaveTextFileRequest, options?: RawAxiosRequestConfig) {
+        return FilesApiFp(this.configuration).saveTextFile(requestParameters.id, requestParameters.requestSaveTextFile, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

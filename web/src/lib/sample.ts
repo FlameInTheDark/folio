@@ -21,6 +21,8 @@ export const defaultPreferences = {
   aiHistory: true,
   sharedInSearch: true,
   indexContent: false,
+  generateDescriptions: false,
+  reingestOnUpdate: false,
   timezone: 'Pacific Time (US)',
   shareUpdates: true,
   indexUpdates: true,

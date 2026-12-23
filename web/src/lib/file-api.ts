@@ -1,4 +1,5 @@
 import type { RawAxiosRequestConfig } from 'axios';
+import { EditorApi } from './api/apis/editor-api';
 import { FilesApi } from './api/apis/files-api';
 import { NodesApi } from './api/apis/nodes-api';
 import { SearchApi, type SearchApiAiSearchFilesRequest, type SearchApiSearchFilesRequest } from './api/apis/search-api';
@@ -6,6 +7,7 @@ import { UploadsApi } from './api/apis/uploads-api';
 import { Configuration } from './api/configuration';
 import type { Breadcrumb } from './api/models/breadcrumb';
 import type { CreateFolderRequest } from './api/models/create-folder-request';
+import type { CreateFileRequest } from './api/models/create-file-request';
 import type { DownloadResponse } from './api/models/download-response';
 import type { FileItem } from './api/models/file-item';
 import type { FolderItem } from './api/models/folder-item';
@@ -21,6 +23,15 @@ import type { ResponseNodeShares } from './api/models/response-node-shares';
 import type { ResponseListing } from './api/models/response-listing';
 import type { ResponseSearchFiles } from './api/models/response-search-files';
 import type { ResponseTrashListing } from './api/models/response-trash-listing';
+import type { FileDescription } from './api/models/file-description';
+import type { IngestionPolicy } from './api/models/ingestion-policy';
+import type { RequestDescriptionText } from './api/models/request-description-text';
+import type { RequestUpdateIngestionPolicy } from './api/models/request-update-ingestion-policy';
+import type { EditorCapabilities } from './api/models/editor-capabilities';
+import type { RequestOpenWopi } from './api/models/request-open-wopi';
+import type { WopiOpenResponse } from './api/models/wopi-open-response';
+import type { TextFileResponse } from './api/models/text-file-response';
+import type { RequestSaveTextFile } from './api/models/request-save-text-file';
 import type { StartUploadRequest } from './api/models/start-upload-request';
 import type { StartUploadResponse } from './api/models/start-upload-response';
 
@@ -30,6 +41,7 @@ const configuration = new Configuration({
 });
 
 const nodesApi = new NodesApi(configuration);
+const editorApi = new EditorApi(configuration);
 const filesApi = new FilesApi(configuration);
 const searchApi = new SearchApi(configuration);
 const uploadsApi = new UploadsApi(configuration);
@@ -55,6 +67,11 @@ export async function getRoot(): Promise<NodeInfo> {
 
 export async function createFolder(request: CreateFolderRequest): Promise<FolderItem> {
   const response = await nodesApi.createFolder({ createFolderRequest: request });
+  return response.data;
+}
+
+export async function createFile(request: CreateFileRequest): Promise<FileItem> {
+  const response = await filesApi.createFile({ createFileRequest: request });
   return response.data;
 }
 
@@ -214,6 +231,7 @@ export async function uploadFile(
   name: string,
   signal?: AbortSignal,
   indexForSearch = true,
+  generateDescription?: boolean,
 ): Promise<FileItem> {
   if (signal?.aborted) throw cancelled();
   const sha256 = await fileSha256(file);
@@ -227,6 +245,7 @@ export async function uploadFile(
       mime_type: file.type || undefined,
       sha256,
       index_for_search: indexForSearch,
+      ...(generateDescription === undefined ? {} : { generate_description: generateDescription }),
     },
     signal ? { signal } : undefined,
   );
@@ -300,4 +319,66 @@ export async function createNodeShareLink(
 
 export async function deleteNodeShareLink(id: string, linkId: string): Promise<void> {
   await nodesApi.deleteNodeShareLink({ id, linkId });
+}
+
+export async function getFileDescription(id: string): Promise<FileDescription> {
+  const response = await nodesApi.getFileDescription({ id });
+  return response.data;
+}
+
+export async function updateUserDescription(id: string, text: string): Promise<FileDescription> {
+  const payload: RequestDescriptionText = { text };
+  const response = await nodesApi.updateUserDescription({ id, requestDescriptionText: payload });
+  return response.data;
+}
+
+export async function editAIDescription(id: string, text: string): Promise<FileDescription> {
+  const payload: RequestDescriptionText = { text };
+  const response = await nodesApi.editAIDescription({ id, requestDescriptionText: payload });
+  return response.data;
+}
+
+export async function deleteAIDescription(id: string): Promise<FileDescription> {
+  const response = await nodesApi.deleteAIDescription({ id });
+  return response.data;
+}
+
+export async function regenerateAIDescription(id: string): Promise<FileDescription> {
+  const response = await nodesApi.regenerateAIDescription({ id });
+  return response.data;
+}
+
+export async function getIngestionPolicy(id: string): Promise<IngestionPolicy> {
+  const response = await nodesApi.getIngestionPolicy({ id });
+  return response.data;
+}
+
+export async function updateIngestionPolicy(
+  id: string,
+  payload: RequestUpdateIngestionPolicy,
+): Promise<IngestionPolicy> {
+  const response = await nodesApi.updateIngestionPolicy({ id, requestUpdateIngestionPolicy: payload });
+  return response.data;
+}
+
+export async function getEditorCapabilities(): Promise<EditorCapabilities> {
+  const response = await editorApi.getEditorCapabilities();
+  return response.data;
+}
+
+export async function openWopi(id: string, mode: 'view' | 'edit'): Promise<WopiOpenResponse> {
+  const payload: RequestOpenWopi = { mode };
+  const response = await editorApi.openWopi({ id, requestOpenWopi: payload });
+  return response.data;
+}
+
+export async function getTextFile(id: string): Promise<TextFileResponse> {
+  const response = await filesApi.getTextFile({ id });
+  return response.data;
+}
+
+export async function saveTextFile(id: string, content: string, version: string): Promise<TextFileResponse> {
+  const payload: RequestSaveTextFile = { content, version };
+  const response = await filesApi.saveTextFile({ id, requestSaveTextFile: payload });
+  return response.data;
 }

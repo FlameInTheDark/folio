@@ -21,6 +21,7 @@ import type { AdminCounts } from './admin-counts';
 import type { AdminProvider } from './admin-provider';
 
 export interface AdminAIStatus {
+    'chat_audio_enabled'?: boolean;
     'chat_available'?: boolean;
     'chat_model'?: string;
     'chat_reason'?: string;

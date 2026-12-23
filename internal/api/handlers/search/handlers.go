@@ -181,6 +181,7 @@ func (e *Entity) SearchFiles(c fiber.Ctx) error {
 			SizeBytes:   doc.SizeBytes,
 			IndexStatus: statuses[doc.FileID],
 			UploadedAt:  doc.UploadedAt,
+			Description: snippet(doc.Description, 280),
 			Score:       hit.Score,
 		})
 	}
@@ -322,4 +323,16 @@ func queryInt(c fiber.Ctx, name string, fallback int) (int, error) {
 		return fallback, nil
 	}
 	return strconv.Atoi(value)
+}
+
+func snippet(value string, maxRunes int) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	runes := []rune(value)
+	if len(runes) <= maxRunes {
+		return value
+	}
+	return string(runes[:maxRunes]) + "..."
 }

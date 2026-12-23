@@ -32,7 +32,8 @@ export type FileCategory =
   | 'Other';
 
 export type AiIndexStatus = 'pending' | 'processing' | 'indexed' | 'skipped' | 'failed';
-export type AiStatusLabel = 'Folder' | 'Indexed' | 'Indexing' | 'Not indexed' | 'Failed';
+export type AiStatusLabel = 'Folder' | 'Indexed' | 'Outdated' | 'Indexing' | 'Not indexed' | 'Failed';
+export type CreateFileFormat = 'text' | 'docx' | 'xlsx' | 'pptx' | 'odt' | 'ods' | 'odp';
 
 export interface Item {
   id: string;
@@ -57,6 +58,7 @@ export interface Item {
   members?: string[];
   link?: boolean;
   indexStatus?: AiIndexStatus;
+  indexedAt?: number;
   sharedRoot?: boolean;
   shareRole?: string;
 }
@@ -123,16 +125,19 @@ const categories: Record<string, FileCategory> = {
   flac: 'Audio',
   docx: 'Document',
   doc: 'Document',
+  odt: 'Document',
   txt: 'Document',
   md: 'Document',
   rtf: 'Document',
   xls: 'Spreadsheet',
   xlsx: 'Spreadsheet',
+  ods: 'Spreadsheet',
   csv: 'Spreadsheet',
   numbers: 'Spreadsheet',
   pdf: 'PDF',
   ppt: 'Presentation',
   pptx: 'Presentation',
+  odp: 'Presentation',
   key: 'Presentation',
   fig: 'Design',
   sketch: 'Design',
@@ -233,10 +238,12 @@ export function indexStatus(item: Item): AiStatusLabel {
     case 'pending':
     case 'processing':
       return 'Indexing';
-    case 'indexed':
-      return 'Indexed';
     case 'failed':
       return 'Failed';
+    case 'indexed':
+      return item.indexedAt && item.modified > item.indexedAt ? 'Outdated' : 'Indexed';
+    case 'skipped':
+      return item.indexedAt && item.modified > item.indexedAt ? 'Outdated' : 'Not indexed';
     default:
       return 'Not indexed';
   }
@@ -261,6 +268,12 @@ function modifiedTime(value?: string): number {
   return Number.isFinite(parsed) ? parsed : Date.now();
 }
 
+function optionalTime(value?: string): number | undefined {
+  if (!value) return undefined;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 export function fileItemToItem(file: FileItem, parent: string, previous?: Item, access?: ItemAccess): Item {
   const status = file.index_status
     ? normalizeIndexStatus(file.index_status)
@@ -280,6 +293,7 @@ export function fileItemToItem(file: FileItem, parent: string, previous?: Item, 
     uploaded: false,
     trash: undefined,
     indexStatus: status,
+    indexedAt: optionalTime(file.indexed_at),
     mime: file.mime_type || previous?.mime,
   };
 }
@@ -330,6 +344,7 @@ export function nodeDetailsToItem(details: NodeDetails, parent: string, previous
     uploaded: false,
     trash: undefined,
     indexStatus: container ? undefined : details.index_status ? normalizeIndexStatus(details.index_status) : previous?.indexStatus,
+    indexedAt: container ? undefined : optionalTime(details.indexed_at),
     mime: container ? undefined : details.mime_type || previous?.mime,
     sharedRoot: previous?.sharedRoot,
   };

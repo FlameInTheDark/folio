@@ -112,7 +112,7 @@ INSERT INTO nodes (id, owner_id, parent_id, name, kind, path,
   $3::bigint, $4::bigint, $5::text
   FROM nodes p
   WHERE p.id = $6::bigint AND p.kind <> 'file' AND p.deleted_at IS NULL
-  RETURNING id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after
+  RETURNING id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at
 `
 
 type CreateFileNodeParams struct {
@@ -150,6 +150,7 @@ func (q *Queries) CreateFileNode(ctx context.Context, arg CreateFileNodeParams) 
 		&i.ModifiedAt,
 		&i.HasAcl,
 		&i.PurgeAfter,
+		&i.IndexedAt,
 	)
 	return i, err
 }
@@ -161,7 +162,7 @@ INSERT INTO nodes (id, owner_id, parent_id, name, kind, path, icon, color)
   $3::text, $4::text
   FROM nodes p
   WHERE p.id = $5::bigint AND p.kind <> 'file' AND p.deleted_at IS NULL
-  RETURNING id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after
+  RETURNING id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at
 `
 
 type CreateFolderParams struct {
@@ -197,6 +198,7 @@ func (q *Queries) CreateFolder(ctx context.Context, arg CreateFolderParams) (Nod
 		&i.ModifiedAt,
 		&i.HasAcl,
 		&i.PurgeAfter,
+		&i.IndexedAt,
 	)
 	return i, err
 }
@@ -204,7 +206,7 @@ func (q *Queries) CreateFolder(ctx context.Context, arg CreateFolderParams) (Nod
 const createRootNode = `-- name: CreateRootNode :one
 INSERT INTO nodes (id, owner_id, parent_id, name, kind, path)
   VALUES ($1::bigint, $2::bigint, NULL, $3::text, 'root', ($1::bigint)::text::ltree)
-  RETURNING id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after
+  RETURNING id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at
 `
 
 type CreateRootNodeParams struct {
@@ -232,6 +234,7 @@ func (q *Queries) CreateRootNode(ctx context.Context, arg CreateRootNodeParams) 
 		&i.ModifiedAt,
 		&i.HasAcl,
 		&i.PurgeAfter,
+		&i.IndexedAt,
 	)
 	return i, err
 }
@@ -515,7 +518,7 @@ func (q *Queries) FindShareUserByEmail(ctx context.Context, email string) (FindS
 }
 
 const getChildByName = `-- name: GetChildByName :one
-SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after FROM nodes
+SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at FROM nodes
   WHERE parent_id = $1::bigint
   AND name = $2::text
   AND deleted_at IS NULL
@@ -545,6 +548,7 @@ func (q *Queries) GetChildByName(ctx context.Context, arg GetChildByNameParams) 
 		&i.ModifiedAt,
 		&i.HasAcl,
 		&i.PurgeAfter,
+		&i.IndexedAt,
 	)
 	return i, err
 }
@@ -573,7 +577,7 @@ func (q *Queries) GetEffectiveShareRole(ctx context.Context, arg GetEffectiveSha
 }
 
 const getNode = `-- name: GetNode :one
-SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after FROM nodes WHERE id = $1::bigint
+SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at FROM nodes WHERE id = $1::bigint
 `
 
 func (q *Queries) GetNode(ctx context.Context, id int64) (Node, error) {
@@ -595,12 +599,13 @@ func (q *Queries) GetNode(ctx context.Context, id int64) (Node, error) {
 		&i.ModifiedAt,
 		&i.HasAcl,
 		&i.PurgeAfter,
+		&i.IndexedAt,
 	)
 	return i, err
 }
 
 const getNodeForUpdate = `-- name: GetNodeForUpdate :one
-SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after FROM nodes WHERE id = $1::bigint FOR UPDATE
+SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at FROM nodes WHERE id = $1::bigint FOR UPDATE
 `
 
 func (q *Queries) GetNodeForUpdate(ctx context.Context, id int64) (Node, error) {
@@ -622,6 +627,7 @@ func (q *Queries) GetNodeForUpdate(ctx context.Context, id int64) (Node, error) 
 		&i.ModifiedAt,
 		&i.HasAcl,
 		&i.PurgeAfter,
+		&i.IndexedAt,
 	)
 	return i, err
 }
@@ -775,7 +781,7 @@ func (q *Queries) GetOwnedActiveFilesByIDs(ctx context.Context, arg GetOwnedActi
 }
 
 const getReadableNodesByIDs = `-- name: GetReadableNodesByIDs :many
-SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color, n.indexed_at,
   COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
   FROM nodes n
   LEFT JOIN file_versions v ON v.id = n.current_version_id
@@ -808,6 +814,7 @@ type GetReadableNodesByIDsRow struct {
 	HasAcl      bool
 	Icon        *string
 	Color       *string
+	IndexedAt   pgtype.Timestamptz
 	IndexStatus string
 }
 
@@ -830,6 +837,7 @@ func (q *Queries) GetReadableNodesByIDs(ctx context.Context, arg GetReadableNode
 			&i.HasAcl,
 			&i.Icon,
 			&i.Color,
+			&i.IndexedAt,
 			&i.IndexStatus,
 		); err != nil {
 			return nil, err
@@ -843,7 +851,7 @@ func (q *Queries) GetReadableNodesByIDs(ctx context.Context, arg GetReadableNode
 }
 
 const getRootNode = `-- name: GetRootNode :one
-SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after FROM nodes WHERE owner_id = $1::bigint AND kind = 'root'
+SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at FROM nodes WHERE owner_id = $1::bigint AND kind = 'root'
 `
 
 func (q *Queries) GetRootNode(ctx context.Context, ownerID int64) (Node, error) {
@@ -865,6 +873,7 @@ func (q *Queries) GetRootNode(ctx context.Context, ownerID int64) (Node, error) 
 		&i.ModifiedAt,
 		&i.HasAcl,
 		&i.PurgeAfter,
+		&i.IndexedAt,
 	)
 	return i, err
 }
@@ -985,7 +994,7 @@ func (q *Queries) ListAncestors(ctx context.Context, id int64) ([]ListAncestorsR
 }
 
 const listChildFiles = `-- name: ListChildFiles :many
-SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl,
+SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.indexed_at,
   v.index_status::text AS index_status
   FROM nodes n
   JOIN file_versions v ON v.id = n.current_version_id
@@ -1011,6 +1020,7 @@ type ListChildFilesRow struct {
 	MimeType    *string
 	ModifiedAt  pgtype.Timestamptz
 	HasAcl      bool
+	IndexedAt   pgtype.Timestamptz
 	IndexStatus string
 }
 
@@ -1035,6 +1045,7 @@ func (q *Queries) ListChildFiles(ctx context.Context, arg ListChildFilesParams) 
 			&i.MimeType,
 			&i.ModifiedAt,
 			&i.HasAcl,
+			&i.IndexedAt,
 			&i.IndexStatus,
 		); err != nil {
 			return nil, err
@@ -1491,7 +1502,7 @@ func (q *Queries) ListNodeShares(ctx context.Context, nodeID int64) ([]ListNodeS
 }
 
 const listRecentFiles = `-- name: ListRecentFiles :many
-SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl,
+SELECT n.id, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.indexed_at,
   v.index_status::text AS index_status, r.opened_at
   FROM recent_files r
   JOIN nodes n ON n.id = r.node_id
@@ -1525,6 +1536,7 @@ type ListRecentFilesRow struct {
 	MimeType    *string
 	ModifiedAt  pgtype.Timestamptz
 	HasAcl      bool
+	IndexedAt   pgtype.Timestamptz
 	IndexStatus string
 	OpenedAt    pgtype.Timestamptz
 }
@@ -1545,6 +1557,7 @@ func (q *Queries) ListRecentFiles(ctx context.Context, arg ListRecentFilesParams
 			&i.MimeType,
 			&i.ModifiedAt,
 			&i.HasAcl,
+			&i.IndexedAt,
 			&i.IndexStatus,
 			&i.OpenedAt,
 		); err != nil {
@@ -1627,7 +1640,7 @@ func (q *Queries) ListRecentFilesForTool(ctx context.Context, arg ListRecentFile
 }
 
 const listRootFiles = `-- name: ListRootFiles :many
-SELECT c.id, c.name, c.size_bytes, c.mime_type, c.modified_at, c.has_acl,
+SELECT c.id, c.name, c.size_bytes, c.mime_type, c.modified_at, c.has_acl, c.indexed_at,
   v.index_status::text AS index_status
   FROM nodes r
   JOIN nodes c ON c.parent_id = r.id
@@ -1655,6 +1668,7 @@ type ListRootFilesRow struct {
 	MimeType    *string
 	ModifiedAt  pgtype.Timestamptz
 	HasAcl      bool
+	IndexedAt   pgtype.Timestamptz
 	IndexStatus string
 }
 
@@ -1679,6 +1693,7 @@ func (q *Queries) ListRootFiles(ctx context.Context, arg ListRootFilesParams) ([
 			&i.MimeType,
 			&i.ModifiedAt,
 			&i.HasAcl,
+			&i.IndexedAt,
 			&i.IndexStatus,
 		); err != nil {
 			return nil, err
@@ -1775,7 +1790,7 @@ func (q *Queries) ListShareLinksForNode(ctx context.Context, nodeID int64) ([]Sh
 }
 
 const listSharedWithUser = `-- name: ListSharedWithUser :many
-SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color, n.indexed_at,
   COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status,
   n.parent_id, n.owner_id, u.name AS owner_name, u.email AS owner_email,
   p.role::text AS role
@@ -1799,6 +1814,7 @@ type ListSharedWithUserRow struct {
 	HasAcl      bool
 	Icon        *string
 	Color       *string
+	IndexedAt   pgtype.Timestamptz
 	IndexStatus string
 	ParentID    *int64
 	OwnerID     int64
@@ -1826,6 +1842,7 @@ func (q *Queries) ListSharedWithUser(ctx context.Context, userID int64) ([]ListS
 			&i.HasAcl,
 			&i.Icon,
 			&i.Color,
+			&i.IndexedAt,
 			&i.IndexStatus,
 			&i.ParentID,
 			&i.OwnerID,
@@ -1844,7 +1861,7 @@ func (q *Queries) ListSharedWithUser(ctx context.Context, userID int64) ([]ListS
 }
 
 const listStarredNodes = `-- name: ListStarredNodes :many
-SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color,
+SELECT n.id, n.kind, n.name, n.size_bytes, n.mime_type, n.modified_at, n.has_acl, n.icon, n.color, n.indexed_at,
   COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status
   FROM starred_nodes s
   JOIN nodes n ON n.id = s.node_id
@@ -1875,6 +1892,7 @@ type ListStarredNodesRow struct {
 	HasAcl      bool
 	Icon        *string
 	Color       *string
+	IndexedAt   pgtype.Timestamptz
 	IndexStatus string
 }
 
@@ -1897,6 +1915,7 @@ func (q *Queries) ListStarredNodes(ctx context.Context, userID int64) ([]ListSta
 			&i.HasAcl,
 			&i.Icon,
 			&i.Color,
+			&i.IndexedAt,
 			&i.IndexStatus,
 		); err != nil {
 			return nil, err
@@ -2273,7 +2292,7 @@ func (q *Queries) RemoveStarredNode(ctx context.Context, arg RemoveStarredNodePa
 const renameNode = `-- name: RenameNode :one
 UPDATE nodes SET name = $1::text
   WHERE id = $2::bigint AND kind <> 'root'
-  RETURNING id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after
+  RETURNING id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at
 `
 
 type RenameNodeParams struct {
@@ -2300,6 +2319,7 @@ func (q *Queries) RenameNode(ctx context.Context, arg RenameNodeParams) (Node, e
 		&i.ModifiedAt,
 		&i.HasAcl,
 		&i.PurgeAfter,
+		&i.IndexedAt,
 	)
 	return i, err
 }
@@ -2347,7 +2367,7 @@ UPDATE nodes
   SET icon  = $1::text,
   color = $2::text
   WHERE id = $3::bigint
-  RETURNING id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after
+  RETURNING id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at
 `
 
 type SetNodeAppearanceParams struct {
@@ -2375,6 +2395,7 @@ func (q *Queries) SetNodeAppearance(ctx context.Context, arg SetNodeAppearancePa
 		&i.ModifiedAt,
 		&i.HasAcl,
 		&i.PurgeAfter,
+		&i.IndexedAt,
 	)
 	return i, err
 }

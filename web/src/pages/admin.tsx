@@ -75,7 +75,9 @@ type FullSettings = {
   ai: {
     enabled: boolean;
     index_new_uploads_by_default: boolean;
+    reingest_on_update: boolean;
     process_media: boolean;
+    descriptions_enabled: boolean;
     provider_id: string;
     chat_model: string;
     embedding_model: string;
@@ -118,7 +120,9 @@ function normalizeSettings(raw?: AdminSettings): FullSettings {
     ai: {
       enabled: ai?.enabled ?? true,
       index_new_uploads_by_default: ai?.index_new_uploads_by_default ?? true,
+      reingest_on_update: ai?.reingest_on_update ?? false,
       process_media: ai?.process_media ?? true,
+      descriptions_enabled: ai?.descriptions_enabled ?? true,
       provider_id: ai?.provider_id ?? '',
       chat_model: ai?.chat_model ?? '',
       embedding_model: ai?.embedding_model ?? '',
@@ -988,10 +992,22 @@ function IndexSettings({
             change={(index_new_uploads_by_default) => updateAI({ index_new_uploads_by_default })}
           />
           <ToggleRow
+            label="Allow reingestion on file update"
+            hint="Allow updated files to be reingested automatically according to member preferences and folder policies. Off by default; when disabled, updates must be reindexed manually."
+            value={draft.ai.reingest_on_update}
+            change={(reingest_on_update) => updateAI({ reingest_on_update })}
+          />
+          <ToggleRow
             label="Process images and scanned pages with the embedding model"
             hint="Uses multimodal embeddings for images, audio, video frames, and scanned PDF pages. This is not text-only OCR."
             value={draft.ai.process_media}
             change={(process_media) => updateAI({ process_media })}
+          />
+          <ToggleRow
+            label="AI file descriptions"
+            hint="Allow members to generate and use LLM descriptions for files. When disabled, description actions are hidden and AI descriptions are excluded from search."
+            value={draft.ai.descriptions_enabled}
+            change={(descriptions_enabled) => updateAI({ descriptions_enabled })}
           />
 
           <h3 className="config-section-label">Provider and models</h3>
@@ -1034,7 +1050,7 @@ function IndexSettings({
           </Row>
           <Row
             label="Chat model"
-            hint="Used by AI Chat and its read-only file tools. Tools and vision are detected from the model capabilities."
+            hint="Used by AI Chat and its read-only file tools. Tools, vision, and audio are detected from the model capabilities."
           >
             <Choice
               label="Chat model"
@@ -1047,7 +1063,7 @@ function IndexSettings({
           </Row>
           <Row
             label="Chat status"
-            hint={status?.chat_reason || 'Function calling and vision are enabled when supported by the selected model.'}
+            hint={status?.chat_reason || 'Function calling, vision, and audio are enabled when supported by the selected model.'}
           >
             <span className="text-right font-medium">
               {!status

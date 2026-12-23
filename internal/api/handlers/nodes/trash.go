@@ -217,6 +217,13 @@ func (e *Entity) TrashNodes(c fiber.Ctx) error {
 		if n.DeletedAt.Valid {
 			return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
 		}
+		locked, err := e.files.SubtreeHasActiveLock(c.Context(), id)
+		if err != nil {
+			return api.Error(c, fiber.StatusInternalServerError, ErrUnableToTrashNodes)
+		}
+		if locked {
+			return api.Error(c, fiber.StatusConflict, ErrNodeLocked)
+		}
 		targets = append(targets, n)
 	}
 

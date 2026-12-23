@@ -12,6 +12,7 @@ import { VerifyEmail } from '@/pages/verification';
 import { UserSettings } from '@/pages/settings';
 import { AdminPanel } from '@/pages/admin';
 import { SharedLinkPage } from '@/pages/share-link';
+import { DocumentEditorPage } from '@/pages/editor';
 import { WorkspaceProvider, useWorkspace } from '@/lib/workspace';
 
 function Screen() {
@@ -33,7 +34,9 @@ function Workspace() {
   const { dark, publicView, authStatus, page } = useWorkspace();
   return (
     <>
-      {page === 'share' ? (
+      {page === 'editor' ? (
+        <DocumentEditorPage />
+      ) : page === 'share' ? (
         <SharedLinkPage />
       ) : authStatus === 'loading' ? (
         <main className="grid min-h-dvh place-items-center bg-background" aria-busy="true">

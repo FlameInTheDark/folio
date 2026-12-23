@@ -109,3 +109,49 @@ func TestIsSupportedVisionMime(t *testing.T) {
 		}
 	}
 }
+
+func TestInjectPendingAudio(t *testing.T) {
+	state := newRequestState(1, nil)
+	attachment := audioAttachment{
+		fileID:   21,
+		name:     "song.mp3",
+		mimeType: "audio/wav",
+		dataURL:  "data:audio/wav;base64,aGk=",
+	}
+	if !state.queueAudio(attachment) {
+		t.Fatal("expected audio to be queued")
+	}
+	if state.queueAudio(attachment) {
+		t.Fatal("duplicate audio should not be queued twice")
+	}
+	request := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("transcribe this song")}}
+	state.injectPendingImages(request)
+	var audio *ai.Part
+	for _, part := range request.Messages[0].Content {
+		if part.IsMedia() && strings.HasPrefix(part.ContentType, "audio/") {
+			audio = part
+		}
+	}
+	if audio == nil {
+		t.Fatal("expected injected audio media part")
+	}
+	if audio.ContentType != "audio/wav" || !strings.HasPrefix(audio.Text, "data:audio/wav;base64,") {
+		t.Fatalf("unexpected audio part: %+v", audio)
+	}
+	if !state.hasAttachedAudio(21) {
+		t.Fatal("audio should be marked attached")
+	}
+}
+
+func TestIsAudioMime(t *testing.T) {
+	for _, mime := range []string{"audio/mpeg", "audio/wav; charset=binary", "AUDIO/ogg"} {
+		if !isAudioMime(mime) {
+			t.Fatalf("isAudioMime(%q) = false, want true", mime)
+		}
+	}
+	for _, mime := range []string{"video/mp4", "image/png", ""} {
+		if isAudioMime(mime) {
+			t.Fatalf("isAudioMime(%q) = true, want false", mime)
+		}
+	}
+}

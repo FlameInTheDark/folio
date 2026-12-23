@@ -115,7 +115,7 @@ export function FileIcon({ item, size = 26 }: { item: Item; size?: number }) {
     Folder: '',
   };
   const letters = type === 'Spreadsheet' ? 'X' : type === 'Presentation' ? 'P' : 'W';
-  const office = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].includes(extension(item.name));
+  const office = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp'].includes(extension(item.name));
   const Glyph =
     type === 'Archive' ? Archive : type === 'Audio' ? AudioLines : type === 'Design' ? BookImage : null;
   return (

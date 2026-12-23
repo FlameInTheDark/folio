@@ -11,3 +11,10 @@ func (s *Server) RegisterHandlers(handlers ...Handler) {
 		h.Register(g)
 	}
 }
+
+// RegisterRootHandlers registers handlers directly on the root fiber app.
+func (s *Server) RegisterRootHandlers(handlers ...Handler) {
+	for _, h := range handlers {
+		h.Register(s.fiber.Group(""))
+	}
+}

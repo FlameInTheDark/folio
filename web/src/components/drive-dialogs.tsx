@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Clock3, Folder, Globe2, Link, Trash2, UserRound, UsersRound, X } from 'lucide-react';
+import { Check, ChevronDown, Clock3, Folder, Globe2, Link, Trash2, UserRound, UsersRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Label } from './ui/label';
 import { Checkbox } from './ui/checkbox';
 import { Input } from './ui/input';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu';
 import { FormDialog } from './form-dialog';
 import { folderIcons, MiniFolder, Portrait } from './graphics';
 import { FilePreview } from './preview';
@@ -14,15 +15,18 @@ import { QuickSearch } from './quick-search';
 import {
   ancestors,
   colors,
+  fileItemToItem,
   folderItemToItem,
   makeId,
   nestedItems,
   uniqueName,
+  type CreateFileFormat,
   type FolderColor,
   type FolderIcon,
   type Item,
 } from '@/lib/files';
 import {
+  createFile,
   createFolder,
   createNodeShareLink,
   deleteNodeShareLink,
@@ -34,6 +38,9 @@ import {
 } from '@/lib/file-api';
 import type { ResponseNodeShares } from '@/lib/api/models/response-node-shares';
 import type { ShareLink } from '@/lib/api/models/share-link';
+import { DescriptionDialog } from './description-dialog';
+import { IngestionPolicyDialog } from './ingestion-policy-dialog';
+import { createFileOption } from './create-file-actions';
 import { Choice } from './common';
 import { useWorkspace } from '@/lib/workspace';
 import { copyText } from '@/lib/storage';
@@ -168,6 +175,158 @@ function EditItem({ item }: { item?: Item }) {
             </div>
           </fieldset>
         </>
+      )}
+    </FormDialog>
+  );
+}
+
+const textExtensionSuggestions = [
+  'txt', 'md', 'go', 'rs', 'ts', 'tsx', 'js', 'jsx', 'py', 'json', 'yaml', 'yml', 'html', 'css', 'sql', 'toml', 'csv',
+];
+
+function CreateFileDialog({ format, parentId }: { format: CreateFileFormat; parentId?: string }) {
+  const { currentFolder, rootId, refreshDirectory, items, setItems, setModal, addLog, openItem } =
+    useWorkspace();
+  const option = createFileOption(format);
+  const isText = format === 'text';
+  const [name, setName] = useState('');
+  const [extension, setExtension] = useState('txt');
+  const [busy, setBusy] = useState(false);
+  const parent = parentId ?? currentFolder?.id ?? rootId ?? '';
+  const trimmedName = name.trim();
+  const cleanExtension = extension.trim().replace(/^\.+/, '').toLowerCase();
+  const extensionInvalid = isText && (!cleanExtension || /[\\/\s]/.test(cleanExtension));
+  const nameInvalid =
+    Boolean(trimmedName) && (/[\\/]/.test(trimmedName) || ['.', '..'].includes(trimmedName));
+  let finalName = '';
+  if (trimmedName && !nameInvalid) {
+    if (isText) {
+      if (!extensionInvalid) {
+        const base = trimmedName.replace(/\.+$/, '');
+        finalName = base.toLowerCase().endsWith(`.${cleanExtension}`)
+          ? base
+          : `${base}.${cleanExtension}`;
+      }
+    } else {
+      const base = trimmedName.replace(/\.+$/, '');
+      finalName = base.toLowerCase().endsWith(`.${format}`) ? base : `${base}.${format}`;
+    }
+  }
+  const duplicate =
+    Boolean(finalName) &&
+    items.some(
+      (item) =>
+        !item.trash && item.parent === parent && item.name.toLowerCase() === finalName.toLowerCase(),
+    );
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !finalName || nameInvalid || extensionInvalid || duplicate || !parent) return;
+    setBusy(true);
+    try {
+      const created = await createFile({ parent_id: parent, name: finalName, format });
+      const entry = fileItemToItem(created, parent);
+      setItems((prev) => [entry, ...prev]);
+      refreshDirectory();
+      addLog(`Created ${entry.name}`, entry.id);
+      toast.success('File created', { action: { label: 'Open', onClick: () => openItem(entry) } });
+      setModal(null);
+    } catch (error) {
+      setBusy(false);
+      toast.error(fileApiError(error, 'Could not create the file. Please try again.'));
+    }
+  }
+  return (
+    <FormDialog
+      title={`New ${option.label.toLowerCase()}`}
+      description={
+        isText
+          ? 'Choose a file name and extension for the new text file.'
+          : 'Choose a name for the new document.'
+      }
+      submit={busy ? 'Creating...' : 'Create file'}
+      onSubmit={save}
+      disabled={busy || !parent || nameInvalid || extensionInvalid || duplicate}
+    >
+      {isText ? (
+        <div className="grid grid-cols-[minmax(0,1fr)_128px] gap-3 max-[380px]:grid-cols-1">
+          <div className="field">
+            <Label htmlFor="new-file-name">File name</Label>
+            <Input
+              id="new-file-name"
+              placeholder="untitled"
+              value={name}
+              maxLength={200}
+              onChange={(event) => setName(event.target.value)}
+              onFocus={(event) => event.target.select()}
+              autoFocus
+              required
+            />
+          </div>
+          <div className="field">
+            <Label htmlFor="new-file-extension">Extension</Label>
+            <div className="relative">
+              <Input
+                id="new-file-extension"
+                placeholder="txt, md, go, rs"
+                className="pr-9"
+                value={extension}
+                maxLength={20}
+                onChange={(event) => setExtension(event.target.value)}
+                required
+              />
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Choose extension"
+                    className="absolute top-1/2 right-1 grid size-7 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <ChevronDown size={15} />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-64 overflow-y-auto">
+                  {textExtensionSuggestions.map((value) => (
+                    <DropdownMenuItem
+                      key={value}
+                      onSelect={() => setExtension(value)}
+                      className={cn(extension.replace(/^\.+/, '').toLowerCase() === value && 'bg-accent')}
+                    >
+                      {value}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="field">
+          <Label htmlFor="new-file-name">File name</Label>
+          <Input
+            id="new-file-name"
+            placeholder="Untitled"
+            value={name}
+            maxLength={200}
+            onChange={(event) => setName(event.target.value)}
+            onFocus={(event) => event.target.select()}
+            autoFocus
+            required
+          />
+        </div>
+      )}
+      {finalName && (
+        <p className="text-[13px] text-muted-foreground">
+          Will be created as <span className="font-medium text-foreground">{finalName}</span>
+        </p>
+      )}
+      {(nameInvalid || extensionInvalid || duplicate) && (
+        <p className="text-xs text-destructive">
+          {duplicate
+            ? 'This name is already taken in this folder.'
+            : extensionInvalid
+              ? 'Enter a valid extension without spaces or slashes.'
+              : 'Use a name without slashes or path symbols.'}
+        </p>
       )}
     </FormDialog>
   );
@@ -660,8 +819,13 @@ export function DriveDialogs() {
       {modal.kind === 'search' && <QuickSearch />}
       {modal.kind === 'preview' && item && <FilePreview item={item} />}
       {(modal.kind === 'create' || modal.kind === 'rename') && <EditItem item={item} />}
+      {modal.kind === 'create-file' && (
+        <CreateFileDialog format={modal.format} parentId={modal.parentId} />
+      )}
       {modal.kind === 'upload' && <Upload initial={modal.files} />}
       {modal.kind === 'share' && item && <Share item={item} />}
+      {modal.kind === 'description' && item && <DescriptionDialog item={item} />}
+      {modal.kind === 'ingestion' && item && <IngestionPolicyDialog item={item} />}
       {modal.kind === 'move' && <MoveItems ids={modal.ids} />}
       {modal.kind === 'pin' && <PinFolders />}
       {modal.kind === 'delete' && (

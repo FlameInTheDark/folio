@@ -59,6 +59,18 @@ services:
     restart: unless-stopped
     networks: [internal]
 
+  collabora:
+    image: collabora/code:latest
+    container_name: folio-collabora
+    environment:
+      aliasgroup1: "${WOPI_BASE_URL:-http://backend:8080}"
+      DONT_GEN_SSL_CERT: "true"
+      extra_params: "--o:ssl.enable=false --o:ssl.termination=false --o:welcome.enable=false --o:net.proto=IPv4"
+    ports:
+      - "9980:9980"
+    restart: unless-stopped
+    networks: [internal]
+
   qdrant:
     image: qdrant/qdrant:latest
     container_name: qdrant
@@ -187,6 +199,11 @@ services:
       AI_SEARCH_MIN_SCORE: "0.55"
       AI_SEARCH_SCORE_RATIO: "0.94"
       SERVER_CORS_ORIGIN: http://localhost:3000,http://storage.localhost:9000
+      WOPI_EDITOR_INTERNAL_URL: "${WOPI_EDITOR_INTERNAL_URL:-}"
+      WOPI_EDITOR_PUBLIC_URL: "${WOPI_EDITOR_PUBLIC_URL:-}"
+      WOPI_BASE_URL: "${WOPI_BASE_URL:-http://backend:8080}"
+      WOPI_TOKEN_SECRET: "${WOPI_TOKEN_SECRET:-change_me_wopi_token_secret}"
+      WOPI_TOKEN_TTL_SECONDS: "${WOPI_TOKEN_TTL_SECONDS:-3600}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

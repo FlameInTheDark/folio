@@ -271,8 +271,14 @@
 .index-badge.failed {
   color: var(--destructive);
 }
+.index-badge.outdated {
+  color: #c2740a;
+}
 .dark .index-badge.ready {
   color: #5cdda8;
+}
+.dark .index-badge.outdated {
+  color: #ffb454;
 }
 @media (max-height: 850px) and (min-width: 761px) {
   .file-card {

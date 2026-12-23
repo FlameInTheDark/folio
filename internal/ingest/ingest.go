@@ -37,6 +37,7 @@ const (
 var (
 	errUnsupported = errors.New("file type is not supported for embedding")
 	errEmpty       = errors.New("file has no embeddable content")
+	errPolicyOff   = errors.New("AI indexing is disabled for this folder")
 )
 
 var textExtensions = map[string]struct{}{
@@ -48,20 +49,24 @@ var textExtensions = map[string]struct{}{
 }
 
 type Ingester struct {
-	mu           sync.RWMutex
-	pool         *pgxpool.Pool
-	files        *dbfiles.Queries
-	storage      storage.Storage
-	embedder     llm.Embedding
-	vectors      vector.Storage
-	queue        queue.Queue
-	id           *snowflake.Node
-	model        string
-	enabled      bool
-	processMedia bool
-	pollInterval time.Duration
-	batchSize    int
-	maxAttempts  int
+	mu             sync.RWMutex
+	pool           *pgxpool.Pool
+	files          *dbfiles.Queries
+	storage        storage.Storage
+	embedder       llm.Embedding
+	describer      llm.Describer
+	vectors        vector.Storage
+	queue          queue.Queue
+	id             *snowflake.Node
+	model          string
+	describerModel string
+	enabled        bool
+	processMedia   bool
+	vision         bool
+	audio          bool
+	pollInterval   time.Duration
+	batchSize      int
+	maxAttempts    int
 }
 
 func New(
@@ -90,13 +95,17 @@ func New(
 	}
 }
 
-func (i *Ingester) UpdateRuntime(embedder llm.Embedding, model string, enabled, processMedia bool) {
+func (i *Ingester) UpdateRuntime(embedder llm.Embedding, model string, enabled, processMedia bool, describer llm.Describer, describerModel string, vision, audio bool) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.embedder = embedder
 	if strings.TrimSpace(model) != "" {
 		i.model = model
 	}
+	i.describer = describer
+	i.describerModel = describerModel
+	i.vision = vision
+	i.audio = audio
 	i.enabled = enabled
 	i.processMedia = processMedia
 }
@@ -105,6 +114,12 @@ func (i *Ingester) runtimeConfig() (llm.Embedding, string, bool, bool) {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	return i.embedder, i.model, i.enabled, i.processMedia
+}
+
+func (i *Ingester) descriptionConfig() (llm.Describer, string, bool, bool) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.describer, i.describerModel, i.vision, i.audio
 }
 
 func (i *Ingester) available() bool {
@@ -263,17 +278,14 @@ func (i *Ingester) processEvent(ctx context.Context, event dbfiles.Outbox) error
 	count, err := i.ingestFile(ctx, data, payload.ProfileID, embedder, model, processMedia)
 	if err != nil {
 		switch {
-		case errors.Is(err, errUnsupported), errors.Is(err, errEmpty):
+		case errors.Is(err, errUnsupported), errors.Is(err, errEmpty), errors.Is(err, errPolicyOff):
 			if err := i.vectors.Delete(ctx, data.OwnerID, data.ID); err != nil {
 				return i.failEvent(ctx, event, err)
 			}
 			if err := i.files.DeleteChunksForFile(ctx, data.ID); err != nil {
 				return i.failEvent(ctx, event, err)
 			}
-			_ = i.files.SetFileVersionIndexStatus(ctx, dbfiles.SetFileVersionIndexStatusParams{
-				ID:     data.VersionID,
-				Status: dbfiles.IndexStatusSkipped,
-			})
+			_ = i.files.MarkFileVersionSkipped(ctx, data.VersionID)
 			return i.completeEvent(ctx, event)
 		default:
 			_ = i.files.SetFileVersionIndexStatus(ctx, dbfiles.SetFileVersionIndexStatusParams{
@@ -284,16 +296,10 @@ func (i *Ingester) processEvent(ctx context.Context, event dbfiles.Outbox) error
 		}
 	}
 	if count == 0 {
-		_ = i.files.SetFileVersionIndexStatus(ctx, dbfiles.SetFileVersionIndexStatusParams{
-			ID:     data.VersionID,
-			Status: dbfiles.IndexStatusSkipped,
-		})
+		_ = i.files.MarkFileVersionSkipped(ctx, data.VersionID)
 		return i.completeEvent(ctx, event)
 	}
-	if err := i.files.SetFileVersionIndexStatus(ctx, dbfiles.SetFileVersionIndexStatusParams{
-		ID:     data.VersionID,
-		Status: dbfiles.IndexStatusIndexed,
-	}); err != nil {
+	if err := i.files.MarkFileVersionIndexed(ctx, data.VersionID); err != nil {
 		return i.failEvent(ctx, event, err)
 	}
 	return i.completeEvent(ctx, event)
@@ -311,10 +317,43 @@ type pendingChunk struct {
 	ChunkID     int64
 }
 
+type ingestFolderPolicy struct {
+	Mode                 dbfiles.IngestMode
+	GenerateDescriptions *bool
+}
+
+func (i *Ingester) folderPolicy(ctx context.Context, nodeID int64) (ingestFolderPolicy, error) {
+	rows, err := i.files.ListPolicyChain(ctx, nodeID)
+	if err != nil {
+		return ingestFolderPolicy{}, err
+	}
+	// ListPolicyChain returns deepest ancestors first, so the first defined value wins.
+	policy := ingestFolderPolicy{Mode: dbfiles.IngestModeOff, GenerateDescriptions: nil}
+	modeSet := false
+	for _, row := range rows {
+		if !modeSet && row.Mode != dbfiles.IngestModeInherit {
+			policy.Mode = row.Mode
+			modeSet = true
+		}
+		if policy.GenerateDescriptions == nil && row.GenerateDescriptions != nil {
+			value := *row.GenerateDescriptions
+			policy.GenerateDescriptions = &value
+		}
+	}
+	return policy, nil
+}
+
 func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDataRow, payloadProfileID int64, embedder llm.Embedding, model string, processMedia bool) (int, error) {
 	cfg, err := i.profileConfig(ctx, data, payloadProfileID)
 	if err != nil {
 		return 0, err
+	}
+	policy, err := i.folderPolicy(ctx, data.ID)
+	if err != nil {
+		return 0, err
+	}
+	if policy.Mode == dbfiles.IngestModeOff {
+		return 0, errPolicyOff
 	}
 
 	mimeType := ""
@@ -328,9 +367,6 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		return 0, err
 	}
 
-	if !processMedia && (fileType == "image" || fileType == "audio" || fileType == "video") {
-		return 0, errUnsupported
-	}
 	chunks := []pendingChunk{}
 	switch {
 	case isTextFile(mimeType, data.Name):
@@ -351,6 +387,15 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 				HashContent: []byte(content),
 			})
 		}
+	case isOfficeFile(data.Name, mimeType):
+		if int64(len(raw)) > cfg.MaxMediaBytes {
+			return 0, errors.New("office document is too large to ingest")
+		}
+		officeChunks, err := extractOfficeChunks(data.Name, mimeType, raw, cfg)
+		if err != nil {
+			return 0, err
+		}
+		chunks = append(chunks, officeChunks...)
 	case fileType == "image":
 		if int64(len(raw)) > cfg.MaxMediaBytes {
 			return 0, errors.New("image is too large to embed")
@@ -366,13 +411,19 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		if int64(len(raw)) > cfg.MaxMediaBytes {
 			return 0, errors.New("audio file is too large to embed")
 		}
-		text := fmt.Sprintf("title: %s | text: audio", data.Name)
-		chunks = append(chunks, pendingChunk{
-			Input:       llm.EmbedInput{Text: text, MediaKind: "audio", Media: raw},
-			Source:      "audio",
-			Content:     text,
-			HashContent: raw,
-		})
+		media, err := extractAudioMedia(ctx, data.Name, raw, cfg)
+		if err != nil {
+			return 0, err
+		}
+		for _, item := range media {
+			chunks = append(chunks, pendingChunk{
+				Input:       llm.EmbedInput{Text: item.Text, MediaKind: item.Kind, Media: item.Data},
+				Source:      item.Source,
+				Page:        item.Page,
+				Content:     item.Content,
+				HashContent: item.HashContent,
+			})
+		}
 	case fileType == "video":
 		if int64(len(raw)) > cfg.MaxMediaBytes {
 			return 0, errors.New("video file is too large to embed")
@@ -401,6 +452,63 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		chunks = append(chunks, pdfChunks...)
 	default:
 		return 0, errUnsupported
+	}
+
+	desc, descErr := i.files.GetFileDescription(ctx, data.ID)
+	descExists := descErr == nil
+	if descErr != nil && !errors.Is(descErr, pgx.ErrNoRows) {
+		return 0, descErr
+	}
+	if !descExists {
+		desc = dbfiles.FileDescription{NodeID: data.ID, AiStatus: "none"}
+	}
+	adminDescriptions := !data.DescriptionsDisabled
+	hasValidAI := strings.TrimSpace(desc.AiDescription) != "" && desc.AiVersionID != nil && *desc.AiVersionID == data.VersionID && !desc.AiDismissed
+	effectiveGenerate := false
+	if adminDescriptions && !desc.AiDismissed {
+		switch {
+		case data.GenerateDescription != nil:
+			effectiveGenerate = *data.GenerateDescription
+		case policy.GenerateDescriptions != nil:
+			effectiveGenerate = *policy.GenerateDescriptions
+		default:
+			effectiveGenerate = data.UserGenerateDescriptions
+		}
+	}
+	if len(chunks) > 0 && effectiveGenerate && !hasValidAI {
+		updated, generated, genErr := i.generateDescription(ctx, data, chunks, cfg, desc, descExists)
+		desc = updated
+		descExists = descExists || generated
+		if genErr != nil {
+			slog.Warn("file description generation failed", slog.Int64("node_id", data.ID), slog.String("error", genErr.Error()))
+		}
+		hasValidAI = strings.TrimSpace(desc.AiDescription) != "" && desc.AiVersionID != nil && *desc.AiVersionID == data.VersionID && !desc.AiDismissed
+	}
+
+	if !processMedia {
+		filtered := chunks[:0]
+		for _, chunk := range chunks {
+			if chunk.Input.MediaKind == "" {
+				filtered = append(filtered, chunk)
+			}
+		}
+		chunks = filtered
+	}
+
+	includeAI := adminDescriptions && hasValidAI && !desc.AiDismissed
+	combined := combineDescriptions(desc.UserDescription, desc.AiDescription, includeAI)
+	if combined != "" {
+		for _, part := range splitText(combined, cfg.ChunkSize, cfg.ChunkOverlap) {
+			content := part.text
+			chunks = append(chunks, pendingChunk{
+				Input:       llm.EmbedInput{Text: fmt.Sprintf("title: %s | text: %s", data.Name, content)},
+				Source:      "description",
+				StartOffset: part.start,
+				EndOffset:   part.end,
+				Content:     content,
+				HashContent: []byte(content),
+			})
+		}
 	}
 
 	if len(chunks) == 0 {
@@ -444,16 +552,18 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 	points := make([]vector.Points, 0, len(chunks))
 	for index, chunk := range chunks {
 		payload := map[string]any{
-			"file_id":    data.ID,
-			"owner_id":   data.OwnerID,
-			"version_id": data.VersionID,
-			"chunk_id":   chunk.ChunkID,
-			"ordinal":    int64(index),
-			"source":     chunk.Source,
-			"type":       fileType,
-			"path":       data.Path,
-			"name":       data.Name,
-			"s3_key":     data.S3Key,
+			"file_id":         data.ID,
+			"owner_id":        data.OwnerID,
+			"version_id":      data.VersionID,
+			"chunk_id":        chunk.ChunkID,
+			"ordinal":         int64(index),
+			"source":          chunk.Source,
+			"type":            fileType,
+			"path":            data.Path,
+			"name":            data.Name,
+			"s3_key":          data.S3Key,
+			"model":           model,
+			"description_tag": chunk.Source == "description",
 		}
 		if chunk.Page != nil {
 			payload["page"] = int64(*chunk.Page)
@@ -468,6 +578,135 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		return 0, err
 	}
 	return len(chunks), nil
+}
+
+func combineDescriptions(userDescription, aiDescription string, includeAI bool) string {
+	parts := make([]string, 0, 2)
+	if value := strings.TrimSpace(userDescription); value != "" {
+		parts = append(parts, "User description: "+value)
+	}
+	if includeAI {
+		if value := strings.TrimSpace(aiDescription); value != "" {
+			parts = append(parts, "AI description: "+value)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func (i *Ingester) generateDescription(ctx context.Context, data dbfiles.GetFileIngestDataRow, chunks []pendingChunk, cfg ProfileConfig, desc dbfiles.FileDescription, exists bool) (dbfiles.FileDescription, bool, error) {
+	describer, model, vision, audio := i.descriptionConfig()
+	if describer == nil {
+		err := errors.New("AI description model is unavailable")
+		_ = i.files.SetAIDescriptionStatus(ctx, dbfiles.SetAIDescriptionStatusParams{
+			NodeID: data.ID, Status: "skipped", Error: err.Error(), Model: model,
+		})
+		desc.AiStatus = "skipped"
+		desc.AiError = err.Error()
+		desc.AiModel = model
+		return desc, exists, err
+	}
+	input, skippedReason := buildDescriptionInput(ctx, data, chunks, cfg, vision, audio)
+	if skippedReason != "" {
+		_ = i.files.SetAIDescriptionStatus(ctx, dbfiles.SetAIDescriptionStatusParams{
+			NodeID: data.ID, Status: "skipped", Error: skippedReason, Model: model,
+		})
+		desc.AiStatus = "skipped"
+		desc.AiError = skippedReason
+		desc.AiModel = model
+		return desc, exists, errors.New(skippedReason)
+	}
+	_ = i.files.SetAIDescriptionStatus(ctx, dbfiles.SetAIDescriptionStatusParams{
+		NodeID: data.ID, Status: "processing", Error: "", Model: model,
+	})
+	callCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	text, err := describer.Describe(callCtx, input)
+	if err != nil {
+		message := err.Error()
+		if len(message) > maxErrorLength {
+			message = message[:maxErrorLength]
+		}
+		_ = i.files.SetAIDescriptionStatus(ctx, dbfiles.SetAIDescriptionStatusParams{
+			NodeID: data.ID, Status: "failed", Error: message, Model: model,
+		})
+		desc.AiStatus = "failed"
+		desc.AiError = message
+		desc.AiModel = model
+		return desc, exists, err
+	}
+	text = strings.TrimSpace(text)
+	if len(text) > 4000 {
+		text = string([]rune(text)[:4000])
+	}
+	if err := i.files.SetAIDescription(ctx, dbfiles.SetAIDescriptionParams{
+		NodeID: data.ID, Text: text, Status: "ready", Error: "", Model: model, VersionID: data.VersionID,
+	}); err != nil {
+		return desc, exists, err
+	}
+	desc.AiDescription = text
+	desc.AiStatus = "ready"
+	desc.AiError = ""
+	desc.AiModel = model
+	desc.AiVersionID = &data.VersionID
+	desc.AiEdited = false
+	desc.AiDismissed = false
+	return desc, true, nil
+}
+
+func buildDescriptionInput(ctx context.Context, data dbfiles.GetFileIngestDataRow, chunks []pendingChunk, cfg ProfileConfig, vision, audio bool) (llm.DescriptionInput, string) {
+	mimeType := ""
+	if data.MimeType != nil {
+		mimeType = *data.MimeType
+	}
+	input := llm.DescriptionInput{FileName: data.Name, MimeType: mimeType}
+	var text strings.Builder
+	images := make([][]byte, 0, 4)
+	totalImageBytes := 0
+	var audioBytes []byte
+	for _, chunk := range chunks {
+		switch chunk.Input.MediaKind {
+		case "image":
+			if !vision || len(images) >= 4 || len(chunk.Input.Media) == 0 {
+				continue
+			}
+			if totalImageBytes+len(chunk.Input.Media) > 12<<20 {
+				continue
+			}
+			totalImageBytes += len(chunk.Input.Media)
+			images = append(images, chunk.Input.Media)
+		case "audio":
+			if audio && len(audioBytes) == 0 && len(chunk.Input.Media) > 0 {
+				audioBytes = chunk.Input.Media
+			}
+		default:
+			if strings.TrimSpace(chunk.Content) != "" && text.Len() < 8000 {
+				if text.Len() > 0 {
+					text.WriteString("\n")
+				}
+				text.WriteString(chunk.Content)
+			}
+		}
+	}
+	input.Text = text.String()
+	if len(input.Text) > 8000 {
+		input.Text = input.Text[:8000]
+	}
+	input.Images = images
+	if len(audioBytes) > 0 {
+		wav, err := transcodeAudioForDescription(ctx, audioBytes, cfg.VideoAudioSeconds)
+		if err == nil && len(wav) > 0 && len(wav) <= 12<<20 {
+			input.Audio = wav
+			input.AudioMime = "audio/wav"
+		}
+	}
+	hasMedia := len(input.Images) > 0 || len(input.Audio) > 0
+	if strings.TrimSpace(input.Text) == "" && !hasMedia {
+		if len(chunks) > 0 && (!vision || !audio) {
+			return input, "chat model does not support the required media capabilities for this file"
+		}
+		return input, "no describable content found in this file"
+	}
+	return input, ""
 }
 
 func (i *Ingester) profileConfig(ctx context.Context, data dbfiles.GetFileIngestDataRow, payloadProfileID int64) (ProfileConfig, error) {

@@ -15,6 +15,7 @@
 
 
 export interface StartUploadRequest {
+    'generate_description'?: boolean;
     'index_for_search'?: boolean;
     'mime_type'?: string;
     'name'?: string;

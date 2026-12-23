@@ -57,6 +57,7 @@ type Runtime struct {
 	providerHealthy    bool
 	providerError      string
 	embedder           llm.Embedding
+	describer          llm.Describer
 	embeddingAvailable bool
 	embeddingError     string
 	embeddingModel     string
@@ -65,6 +66,7 @@ type Runtime struct {
 	chatAvailable      bool
 	chatTools          bool
 	chatVision         bool
+	chatAudio          bool
 	chatReason         string
 	chatModel          string
 	enabled            bool
@@ -95,6 +97,7 @@ type AIStatus struct {
 	ChatModel           string       `json:"chat_model"`
 	ChatToolsEnabled    bool         `json:"chat_tools_enabled"`
 	ChatVisionEnabled   bool         `json:"chat_vision_enabled"`
+	ChatAudioEnabled    bool         `json:"chat_audio_enabled"`
 	ChatReason          string       `json:"chat_reason,omitempty"`
 	ProcessMedia        bool         `json:"process_media"`
 	Counts              Counts       `json:"counts"`
@@ -192,6 +195,7 @@ func (r *Runtime) applyLocked(ctx context.Context, previous, next Settings, acto
 		r.embeddingAvailable = false
 		r.embeddingError = "AI provider is not configured"
 		r.embedder = nil
+		r.describer = nil
 		r.chatAvailable = false
 		r.chatReason = "AI provider is not configured"
 		if r.search != nil {
@@ -199,9 +203,9 @@ func (r *Runtime) applyLocked(ctx context.Context, previous, next Settings, acto
 			r.search.SetEmbedding(nil)
 		}
 		if r.ingester != nil {
-			r.ingester.UpdateRuntime(nil, next.AI.EmbeddingModel, false, next.AI.ProcessMedia)
+			r.ingester.UpdateRuntime(nil, next.AI.EmbeddingModel, false, next.AI.ProcessMedia, nil, next.AI.ChatModel, false, false)
 		}
-		r.chat.SetModelState("", false, false, false, r.chatReason)
+		r.chat.SetModelState("", false, false, false, false, r.chatReason)
 		r.lastApplyAt = time.Now()
 		return err
 	}
@@ -212,6 +216,7 @@ func (r *Runtime) applyLocked(ctx context.Context, previous, next Settings, acto
 		r.providerError = err.Error()
 		r.providerHealthy = false
 		r.embedder = nil
+		r.describer = nil
 		r.embeddingAvailable = false
 		r.embeddingError = err.Error()
 		r.chatAvailable = false
@@ -223,9 +228,9 @@ func (r *Runtime) applyLocked(ctx context.Context, previous, next Settings, acto
 			r.search.SetEmbedding(nil)
 		}
 		if r.ingester != nil {
-			r.ingester.UpdateRuntime(nil, next.AI.EmbeddingModel, false, next.AI.ProcessMedia)
+			r.ingester.UpdateRuntime(nil, next.AI.EmbeddingModel, false, next.AI.ProcessMedia, nil, next.AI.ChatModel, false, false)
 		}
-		r.chat.SetModelState("", false, false, false, r.chatReason)
+		r.chat.SetModelState("", false, false, false, false, r.chatReason)
 		r.lastApplyAt = time.Now()
 		return err
 	}
@@ -300,9 +305,20 @@ func (r *Runtime) applyLocked(ctx context.Context, previous, next Settings, acto
 		r.chatAvailable = available
 		r.chatTools = available && info.ToolsEnabled
 		r.chatVision = available && info.VisionEnabled
+		r.chatAudio = available && info.AudioEnabled
 		r.chatReason = reason
 		r.chatModel = chatModelRef
-		r.chat.SetModelState(chatModelRef, available, r.chatTools, r.chatVision, reason)
+		r.chat.SetModelState(chatModelRef, available, r.chatTools, r.chatVision, r.chatAudio, reason)
+		if available {
+			if describer, descErr := adapter.NewDescriber(ctx, strings.TrimPrefix(strings.TrimSpace(next.AI.ChatModel), "ollama/"), 1, 5*time.Minute); descErr == nil {
+				r.describer = describer
+			} else {
+				r.describer = nil
+				slog.Warn("description model unavailable", slog.String("model", next.AI.ChatModel), slog.String("error", descErr.Error()))
+			}
+		} else {
+			r.describer = nil
+		}
 	} else if next.AI.Enabled {
 		r.providerHealthy = r.embeddingAvailable || r.chatAvailable
 	}
@@ -316,7 +332,7 @@ func (r *Runtime) applyLocked(ctx context.Context, previous, next Settings, acto
 	}
 	if r.ingester != nil {
 		enableIngest := next.AI.Enabled && r.embedder != nil
-		r.ingester.UpdateRuntime(r.embedder, next.AI.EmbeddingModel, enableIngest, next.AI.ProcessMedia)
+		r.ingester.UpdateRuntime(r.embedder, next.AI.EmbeddingModel, enableIngest, next.AI.ProcessMedia, r.describer, next.AI.ChatModel, r.chatVision, r.chatAudio)
 	}
 	r.lastApplyAt = time.Now()
 
@@ -466,6 +482,7 @@ func (r *Runtime) Status(ctx context.Context) (AIStatus, error) {
 		ChatModel:           r.chatModel,
 		ChatToolsEnabled:    r.chatTools,
 		ChatVisionEnabled:   r.chatVision,
+		ChatAudioEnabled:    r.chatAudio,
 		ChatReason:          r.chatReason,
 		ProcessMedia:        r.processMedia,
 	}

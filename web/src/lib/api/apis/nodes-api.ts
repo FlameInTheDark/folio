@@ -28,9 +28,13 @@ import type { Breadcrumb } from '../models';
 // @ts-ignore
 import type { CreateFolderRequest } from '../models';
 // @ts-ignore
+import type { FileDescription } from '../models';
+// @ts-ignore
 import type { FileItem } from '../models';
 // @ts-ignore
 import type { FolderItem } from '../models';
+// @ts-ignore
+import type { IngestionPolicy } from '../models';
 // @ts-ignore
 import type { NodeDetails } from '../models';
 // @ts-ignore
@@ -40,11 +44,15 @@ import type { NodeShare } from '../models';
 // @ts-ignore
 import type { RecentFileItem } from '../models';
 // @ts-ignore
+import type { RequestDescriptionText } from '../models';
+// @ts-ignore
 import type { RequestNodeIDs } from '../models';
 // @ts-ignore
 import type { RequestNodeShare } from '../models';
 // @ts-ignore
 import type { RequestShareLink } from '../models';
+// @ts-ignore
+import type { RequestUpdateIngestionPolicy } from '../models';
 // @ts-ignore
 import type { ResponseListing } from '../models';
 // @ts-ignore
@@ -205,6 +213,40 @@ export const NodesApiAxiosParamCreator = function (configuration?: Configuration
             };
         },
         /**
+         * Deletes the AI-generated description and prevents automatic regeneration until explicitly regenerated.
+         * @summary Delete AI description
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        deleteAIDescription: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('deleteAIDescription', 'id', id)
+            const localVarPath = `/nodes/{id}/description/ai`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'DELETE', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Permanently deletes a share link so the URL can no longer be used. Only the owner can manage share links.
          * @summary Delete a share link
          * @param {string} id Node id
@@ -228,6 +270,79 @@ export const NodesApiAxiosParamCreator = function (configuration?: Configuration
             }
 
             const localVarRequestOptions = { method: 'DELETE', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Manually edits the AI-generated description for a file and keeps it marked as edited.
+         * @summary Edit AI description
+         * @param {string} id File id
+         * @param {RequestDescriptionText} requestDescriptionText Description text
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        editAIDescription: async (id: string, requestDescriptionText: RequestDescriptionText, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('editAIDescription', 'id', id)
+            // verify required parameter 'requestDescriptionText' is not null or undefined
+            assertParamExists('editAIDescription', 'requestDescriptionText', requestDescriptionText)
+            const localVarPath = `/nodes/{id}/description/ai`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(requestDescriptionText, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns the user-authored description and AI description metadata for a file the caller can read.
+         * @summary Get file description
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getFileDescription: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('getFileDescription', 'id', id)
+            const localVarPath = `/nodes/{id}/description`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
             const localVarHeaderParameter = {} as any;
             const localVarQueryParameter = {} as any;
 
@@ -306,6 +421,40 @@ export const NodesApiAxiosParamCreator = function (configuration?: Configuration
             let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
             localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
             localVarRequestOptions.data = serializeDataIfNeeded(requestNodeIDs, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Returns folder-level indexing and AI description overrides together with the effective inherited values.
+         * @summary Get folder ingestion policy
+         * @param {string} id Folder id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getIngestionPolicy: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('getIngestionPolicy', 'id', id)
+            const localVarPath = `/nodes/{id}/ingestion-policy`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
 
             return {
                 url: toPathString(localVarUrlObj),
@@ -792,6 +941,40 @@ export const NodesApiAxiosParamCreator = function (configuration?: Configuration
             };
         },
         /**
+         * Queues the AI description generation for the current file version.
+         * @summary Generate AI description
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        regenerateAIDescription: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('regenerateAIDescription', 'id', id)
+            const localVarPath = `/nodes/{id}/description/ai/regenerate`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Removes a folder from the current user\'s favorites.
          * @summary Remove favorite folder
          * @param {string} id Folder id
@@ -968,6 +1151,84 @@ export const NodesApiAxiosParamCreator = function (configuration?: Configuration
             };
         },
         /**
+         * Updates indexing mode, AI description, and automatic update-reingest overrides for an owned folder. Optionally queues reindexing for existing files in the folder.
+         * @summary Update folder ingestion policy
+         * @param {string} id Folder id
+         * @param {RequestUpdateIngestionPolicy} requestUpdateIngestionPolicy Folder ingestion settings
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        updateIngestionPolicy: async (id: string, requestUpdateIngestionPolicy: RequestUpdateIngestionPolicy, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('updateIngestionPolicy', 'id', id)
+            // verify required parameter 'requestUpdateIngestionPolicy' is not null or undefined
+            assertParamExists('updateIngestionPolicy', 'requestUpdateIngestionPolicy', requestUpdateIngestionPolicy)
+            const localVarPath = `/nodes/{id}/ingestion-policy`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(requestUpdateIngestionPolicy, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Sets or clears the owner\'s custom description for a file.
+         * @summary Update user description
+         * @param {string} id File id
+         * @param {RequestDescriptionText} requestDescriptionText Description text
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        updateUserDescription: async (id: string, requestDescriptionText: RequestDescriptionText, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('updateUserDescription', 'id', id)
+            // verify required parameter 'requestDescriptionText' is not null or undefined
+            assertParamExists('updateUserDescription', 'requestDescriptionText', requestDescriptionText)
+            const localVarPath = `/nodes/{id}/description/user`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'PUT', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(requestDescriptionText, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Grants a workspace member viewer or editor access to a file or folder. Only the owner can manage sharing.
          * @summary Share a node with a member
          * @param {string} id Node id
@@ -1069,6 +1330,19 @@ export const NodesApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Deletes the AI-generated description and prevents automatic regeneration until explicitly regenerated.
+         * @summary Delete AI description
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async deleteAIDescription(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<FileDescription>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.deleteAIDescription(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.deleteAIDescription']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Permanently deletes a share link so the URL can no longer be used. Only the owner can manage share links.
          * @summary Delete a share link
          * @param {string} id Node id
@@ -1080,6 +1354,33 @@ export const NodesApiFp = function(configuration?: Configuration) {
             const localVarAxiosArgs = await localVarAxiosParamCreator.deleteNodeShareLink(id, linkId, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['NodesApi.deleteNodeShareLink']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Manually edits the AI-generated description for a file and keeps it marked as edited.
+         * @summary Edit AI description
+         * @param {string} id File id
+         * @param {RequestDescriptionText} requestDescriptionText Description text
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async editAIDescription(id: string, requestDescriptionText: RequestDescriptionText, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<FileDescription>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.editAIDescription(id, requestDescriptionText, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.editAIDescription']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns the user-authored description and AI description metadata for a file the caller can read.
+         * @summary Get file description
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getFileDescription(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<FileDescription>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getFileDescription(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.getFileDescription']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
@@ -1106,6 +1407,19 @@ export const NodesApiFp = function(configuration?: Configuration) {
             const localVarAxiosArgs = await localVarAxiosParamCreator.getFoldersByIDs(requestNodeIDs, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['NodesApi.getFoldersByIDs']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Returns folder-level indexing and AI description overrides together with the effective inherited values.
+         * @summary Get folder ingestion policy
+         * @param {string} id Folder id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getIngestionPolicy(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<IngestionPolicy>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getIngestionPolicy(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.getIngestionPolicy']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
@@ -1290,6 +1604,19 @@ export const NodesApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Queues the AI description generation for the current file version.
+         * @summary Generate AI description
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async regenerateAIDescription(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<FileDescription>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.regenerateAIDescription(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.regenerateAIDescription']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Removes a folder from the current user\'s favorites.
          * @summary Remove favorite folder
          * @param {string} id Folder id
@@ -1356,6 +1683,34 @@ export const NodesApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Updates indexing mode, AI description, and automatic update-reingest overrides for an owned folder. Optionally queues reindexing for existing files in the folder.
+         * @summary Update folder ingestion policy
+         * @param {string} id Folder id
+         * @param {RequestUpdateIngestionPolicy} requestUpdateIngestionPolicy Folder ingestion settings
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async updateIngestionPolicy(id: string, requestUpdateIngestionPolicy: RequestUpdateIngestionPolicy, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<IngestionPolicy>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.updateIngestionPolicy(id, requestUpdateIngestionPolicy, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.updateIngestionPolicy']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Sets or clears the owner\'s custom description for a file.
+         * @summary Update user description
+         * @param {string} id File id
+         * @param {RequestDescriptionText} requestDescriptionText Description text
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async updateUserDescription(id: string, requestDescriptionText: RequestDescriptionText, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<FileDescription>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.updateUserDescription(id, requestDescriptionText, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['NodesApi.updateUserDescription']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Grants a workspace member viewer or editor access to a file or folder. Only the owner can manage sharing.
          * @summary Share a node with a member
          * @param {string} id Node id
@@ -1419,6 +1774,16 @@ export const NodesApiFactory = function (configuration?: Configuration, basePath
             return localVarFp.createNodeShareLink(requestParameters.id, requestParameters.requestShareLink, options).then((request) => request(axios, basePath));
         },
         /**
+         * Deletes the AI-generated description and prevents automatic regeneration until explicitly regenerated.
+         * @summary Delete AI description
+         * @param {NodesApiDeleteAIDescriptionRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        deleteAIDescription(requestParameters: NodesApiDeleteAIDescriptionRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileDescription> {
+            return localVarFp.deleteAIDescription(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Permanently deletes a share link so the URL can no longer be used. Only the owner can manage share links.
          * @summary Delete a share link
          * @param {NodesApiDeleteNodeShareLinkRequest} requestParameters Request parameters.
@@ -1427,6 +1792,26 @@ export const NodesApiFactory = function (configuration?: Configuration, basePath
          */
         deleteNodeShareLink(requestParameters: NodesApiDeleteNodeShareLinkRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
             return localVarFp.deleteNodeShareLink(requestParameters.id, requestParameters.linkId, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Manually edits the AI-generated description for a file and keeps it marked as edited.
+         * @summary Edit AI description
+         * @param {NodesApiEditAIDescriptionRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        editAIDescription(requestParameters: NodesApiEditAIDescriptionRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileDescription> {
+            return localVarFp.editAIDescription(requestParameters.id, requestParameters.requestDescriptionText, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns the user-authored description and AI description metadata for a file the caller can read.
+         * @summary Get file description
+         * @param {NodesApiGetFileDescriptionRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getFileDescription(requestParameters: NodesApiGetFileDescriptionRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileDescription> {
+            return localVarFp.getFileDescription(requestParameters.id, options).then((request) => request(axios, basePath));
         },
         /**
          * Returns readable, non-deleted files matching the provided IDs, preserving request order.
@@ -1447,6 +1832,16 @@ export const NodesApiFactory = function (configuration?: Configuration, basePath
          */
         getFoldersByIDs(requestParameters: NodesApiGetFoldersByIDsRequest, options?: RawAxiosRequestConfig): AxiosPromise<Array<FolderItem>> {
             return localVarFp.getFoldersByIDs(requestParameters.requestNodeIDs, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Returns folder-level indexing and AI description overrides together with the effective inherited values.
+         * @summary Get folder ingestion policy
+         * @param {NodesApiGetIngestionPolicyRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getIngestionPolicy(requestParameters: NodesApiGetIngestionPolicyRequest, options?: RawAxiosRequestConfig): AxiosPromise<IngestionPolicy> {
+            return localVarFp.getIngestionPolicy(requestParameters.id, options).then((request) => request(axios, basePath));
         },
         /**
          * Returns metadata, owner information, and the caller\'s effective role for a readable file or folder. Works for owned and shared nodes and is used when opening links by URL.
@@ -1584,6 +1979,16 @@ export const NodesApiFactory = function (configuration?: Configuration, basePath
             return localVarFp.recordRecentFile(requestParameters.id, options).then((request) => request(axios, basePath));
         },
         /**
+         * Queues the AI description generation for the current file version.
+         * @summary Generate AI description
+         * @param {NodesApiRegenerateAIDescriptionRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        regenerateAIDescription(requestParameters: NodesApiRegenerateAIDescriptionRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileDescription> {
+            return localVarFp.regenerateAIDescription(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Removes a folder from the current user\'s favorites.
          * @summary Remove favorite folder
          * @param {NodesApiRemoveFavoriteFolderRequest} requestParameters Request parameters.
@@ -1632,6 +2037,26 @@ export const NodesApiFactory = function (configuration?: Configuration, basePath
          */
         trashNodes(requestParameters: NodesApiTrashNodesRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
             return localVarFp.trashNodes(requestParameters.requestNodeIDs, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Updates indexing mode, AI description, and automatic update-reingest overrides for an owned folder. Optionally queues reindexing for existing files in the folder.
+         * @summary Update folder ingestion policy
+         * @param {NodesApiUpdateIngestionPolicyRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        updateIngestionPolicy(requestParameters: NodesApiUpdateIngestionPolicyRequest, options?: RawAxiosRequestConfig): AxiosPromise<IngestionPolicy> {
+            return localVarFp.updateIngestionPolicy(requestParameters.id, requestParameters.requestUpdateIngestionPolicy, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Sets or clears the owner\'s custom description for a file.
+         * @summary Update user description
+         * @param {NodesApiUpdateUserDescriptionRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        updateUserDescription(requestParameters: NodesApiUpdateUserDescriptionRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileDescription> {
+            return localVarFp.updateUserDescription(requestParameters.id, requestParameters.requestDescriptionText, options).then((request) => request(axios, basePath));
         },
         /**
          * Grants a workspace member viewer or editor access to a file or folder. Only the owner can manage sharing.
@@ -1687,6 +2112,15 @@ export interface NodesApiInterface {
     createNodeShareLink(requestParameters: NodesApiCreateNodeShareLinkRequest, options?: RawAxiosRequestConfig): AxiosPromise<ShareLink>;
 
     /**
+     * Deletes the AI-generated description and prevents automatic regeneration until explicitly regenerated.
+     * @summary Delete AI description
+     * @param {NodesApiDeleteAIDescriptionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    deleteAIDescription(requestParameters: NodesApiDeleteAIDescriptionRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileDescription>;
+
+    /**
      * Permanently deletes a share link so the URL can no longer be used. Only the owner can manage share links.
      * @summary Delete a share link
      * @param {NodesApiDeleteNodeShareLinkRequest} requestParameters Request parameters.
@@ -1694,6 +2128,24 @@ export interface NodesApiInterface {
      * @throws {RequiredError}
      */
     deleteNodeShareLink(requestParameters: NodesApiDeleteNodeShareLinkRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Manually edits the AI-generated description for a file and keeps it marked as edited.
+     * @summary Edit AI description
+     * @param {NodesApiEditAIDescriptionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    editAIDescription(requestParameters: NodesApiEditAIDescriptionRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileDescription>;
+
+    /**
+     * Returns the user-authored description and AI description metadata for a file the caller can read.
+     * @summary Get file description
+     * @param {NodesApiGetFileDescriptionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    getFileDescription(requestParameters: NodesApiGetFileDescriptionRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileDescription>;
 
     /**
      * Returns readable, non-deleted files matching the provided IDs, preserving request order.
@@ -1712,6 +2164,15 @@ export interface NodesApiInterface {
      * @throws {RequiredError}
      */
     getFoldersByIDs(requestParameters: NodesApiGetFoldersByIDsRequest, options?: RawAxiosRequestConfig): AxiosPromise<Array<FolderItem>>;
+
+    /**
+     * Returns folder-level indexing and AI description overrides together with the effective inherited values.
+     * @summary Get folder ingestion policy
+     * @param {NodesApiGetIngestionPolicyRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    getIngestionPolicy(requestParameters: NodesApiGetIngestionPolicyRequest, options?: RawAxiosRequestConfig): AxiosPromise<IngestionPolicy>;
 
     /**
      * Returns metadata, owner information, and the caller\'s effective role for a readable file or folder. Works for owned and shared nodes and is used when opening links by URL.
@@ -1835,6 +2296,15 @@ export interface NodesApiInterface {
     recordRecentFile(requestParameters: NodesApiRecordRecentFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
 
     /**
+     * Queues the AI description generation for the current file version.
+     * @summary Generate AI description
+     * @param {NodesApiRegenerateAIDescriptionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    regenerateAIDescription(requestParameters: NodesApiRegenerateAIDescriptionRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileDescription>;
+
+    /**
      * Removes a folder from the current user\'s favorites.
      * @summary Remove favorite folder
      * @param {NodesApiRemoveFavoriteFolderRequest} requestParameters Request parameters.
@@ -1878,6 +2348,24 @@ export interface NodesApiInterface {
      * @throws {RequiredError}
      */
     trashNodes(requestParameters: NodesApiTrashNodesRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Updates indexing mode, AI description, and automatic update-reingest overrides for an owned folder. Optionally queues reindexing for existing files in the folder.
+     * @summary Update folder ingestion policy
+     * @param {NodesApiUpdateIngestionPolicyRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    updateIngestionPolicy(requestParameters: NodesApiUpdateIngestionPolicyRequest, options?: RawAxiosRequestConfig): AxiosPromise<IngestionPolicy>;
+
+    /**
+     * Sets or clears the owner\'s custom description for a file.
+     * @summary Update user description
+     * @param {NodesApiUpdateUserDescriptionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    updateUserDescription(requestParameters: NodesApiUpdateUserDescriptionRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileDescription>;
 
     /**
      * Grants a workspace member viewer or editor access to a file or folder. Only the owner can manage sharing.
@@ -1936,6 +2424,16 @@ export interface NodesApiCreateNodeShareLinkRequest {
 }
 
 /**
+ * Request parameters for deleteAIDescription operation in NodesApi.
+ */
+export interface NodesApiDeleteAIDescriptionRequest {
+    /**
+     * File id
+     */
+    readonly id: string
+}
+
+/**
  * Request parameters for deleteNodeShareLink operation in NodesApi.
  */
 export interface NodesApiDeleteNodeShareLinkRequest {
@@ -1948,6 +2446,31 @@ export interface NodesApiDeleteNodeShareLinkRequest {
      * Share link id
      */
     readonly linkId: string
+}
+
+/**
+ * Request parameters for editAIDescription operation in NodesApi.
+ */
+export interface NodesApiEditAIDescriptionRequest {
+    /**
+     * File id
+     */
+    readonly id: string
+
+    /**
+     * Description text
+     */
+    readonly requestDescriptionText: RequestDescriptionText
+}
+
+/**
+ * Request parameters for getFileDescription operation in NodesApi.
+ */
+export interface NodesApiGetFileDescriptionRequest {
+    /**
+     * File id
+     */
+    readonly id: string
 }
 
 /**
@@ -1968,6 +2491,16 @@ export interface NodesApiGetFoldersByIDsRequest {
      * Folder IDs
      */
     readonly requestNodeIDs: RequestNodeIDs
+}
+
+/**
+ * Request parameters for getIngestionPolicy operation in NodesApi.
+ */
+export interface NodesApiGetIngestionPolicyRequest {
+    /**
+     * Folder id
+     */
+    readonly id: string
 }
 
 /**
@@ -2081,6 +2614,16 @@ export interface NodesApiRecordRecentFileRequest {
 }
 
 /**
+ * Request parameters for regenerateAIDescription operation in NodesApi.
+ */
+export interface NodesApiRegenerateAIDescriptionRequest {
+    /**
+     * File id
+     */
+    readonly id: string
+}
+
+/**
  * Request parameters for removeFavoriteFolder operation in NodesApi.
  */
 export interface NodesApiRemoveFavoriteFolderRequest {
@@ -2133,6 +2676,36 @@ export interface NodesApiTrashNodesRequest {
      * Node IDs
      */
     readonly requestNodeIDs: RequestNodeIDs
+}
+
+/**
+ * Request parameters for updateIngestionPolicy operation in NodesApi.
+ */
+export interface NodesApiUpdateIngestionPolicyRequest {
+    /**
+     * Folder id
+     */
+    readonly id: string
+
+    /**
+     * Folder ingestion settings
+     */
+    readonly requestUpdateIngestionPolicy: RequestUpdateIngestionPolicy
+}
+
+/**
+ * Request parameters for updateUserDescription operation in NodesApi.
+ */
+export interface NodesApiUpdateUserDescriptionRequest {
+    /**
+     * File id
+     */
+    readonly id: string
+
+    /**
+     * Description text
+     */
+    readonly requestDescriptionText: RequestDescriptionText
 }
 
 /**
@@ -2199,6 +2772,17 @@ export class NodesApi extends BaseAPI implements NodesApiInterface {
     }
 
     /**
+     * Deletes the AI-generated description and prevents automatic regeneration until explicitly regenerated.
+     * @summary Delete AI description
+     * @param {NodesApiDeleteAIDescriptionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public deleteAIDescription(requestParameters: NodesApiDeleteAIDescriptionRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).deleteAIDescription(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
      * Permanently deletes a share link so the URL can no longer be used. Only the owner can manage share links.
      * @summary Delete a share link
      * @param {NodesApiDeleteNodeShareLinkRequest} requestParameters Request parameters.
@@ -2207,6 +2791,28 @@ export class NodesApi extends BaseAPI implements NodesApiInterface {
      */
     public deleteNodeShareLink(requestParameters: NodesApiDeleteNodeShareLinkRequest, options?: RawAxiosRequestConfig) {
         return NodesApiFp(this.configuration).deleteNodeShareLink(requestParameters.id, requestParameters.linkId, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Manually edits the AI-generated description for a file and keeps it marked as edited.
+     * @summary Edit AI description
+     * @param {NodesApiEditAIDescriptionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public editAIDescription(requestParameters: NodesApiEditAIDescriptionRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).editAIDescription(requestParameters.id, requestParameters.requestDescriptionText, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns the user-authored description and AI description metadata for a file the caller can read.
+     * @summary Get file description
+     * @param {NodesApiGetFileDescriptionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getFileDescription(requestParameters: NodesApiGetFileDescriptionRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).getFileDescription(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**
@@ -2229,6 +2835,17 @@ export class NodesApi extends BaseAPI implements NodesApiInterface {
      */
     public getFoldersByIDs(requestParameters: NodesApiGetFoldersByIDsRequest, options?: RawAxiosRequestConfig) {
         return NodesApiFp(this.configuration).getFoldersByIDs(requestParameters.requestNodeIDs, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Returns folder-level indexing and AI description overrides together with the effective inherited values.
+     * @summary Get folder ingestion policy
+     * @param {NodesApiGetIngestionPolicyRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getIngestionPolicy(requestParameters: NodesApiGetIngestionPolicyRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).getIngestionPolicy(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**
@@ -2381,6 +2998,17 @@ export class NodesApi extends BaseAPI implements NodesApiInterface {
     }
 
     /**
+     * Queues the AI description generation for the current file version.
+     * @summary Generate AI description
+     * @param {NodesApiRegenerateAIDescriptionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public regenerateAIDescription(requestParameters: NodesApiRegenerateAIDescriptionRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).regenerateAIDescription(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
      * Removes a folder from the current user\'s favorites.
      * @summary Remove favorite folder
      * @param {NodesApiRemoveFavoriteFolderRequest} requestParameters Request parameters.
@@ -2433,6 +3061,28 @@ export class NodesApi extends BaseAPI implements NodesApiInterface {
      */
     public trashNodes(requestParameters: NodesApiTrashNodesRequest, options?: RawAxiosRequestConfig) {
         return NodesApiFp(this.configuration).trashNodes(requestParameters.requestNodeIDs, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Updates indexing mode, AI description, and automatic update-reingest overrides for an owned folder. Optionally queues reindexing for existing files in the folder.
+     * @summary Update folder ingestion policy
+     * @param {NodesApiUpdateIngestionPolicyRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public updateIngestionPolicy(requestParameters: NodesApiUpdateIngestionPolicyRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).updateIngestionPolicy(requestParameters.id, requestParameters.requestUpdateIngestionPolicy, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Sets or clears the owner\'s custom description for a file.
+     * @summary Update user description
+     * @param {NodesApiUpdateUserDescriptionRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public updateUserDescription(requestParameters: NodesApiUpdateUserDescriptionRequest, options?: RawAxiosRequestConfig) {
+        return NodesApiFp(this.configuration).updateUserDescription(requestParameters.id, requestParameters.requestDescriptionText, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

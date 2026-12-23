@@ -6,6 +6,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/queue"
 	fs "github.com/FlameInTheDark/folio/internal/storage"
+	wopisvc "github.com/FlameInTheDark/folio/internal/wopi"
 	"github.com/bwmarrin/snowflake"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,6 +21,7 @@ type Entity struct {
 	queue       queue.Queue
 	ingestQueue queue.Queue
 	id          *snowflake.Node
+	wopi        *wopisvc.Service
 }
 
 func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service) *Entity {
@@ -35,15 +37,24 @@ func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks 
 	}
 }
 
+func (e *Entity) SetWOPI(service *wopisvc.Service) {
+	e.wopi = service
+}
+
 func (e *Entity) Name() string {
 	return "files"
 }
 
 func (e *Entity) Register(r fiber.Router) {
 	r.Post("/uploads", e.StartUpload)
+	r.Post("/nodes", e.CreateFile)
 	r.Post("/uploads/:id<int>/complete", e.CompleteUpload)
 	r.Delete("/uploads/:id<int>", e.AbortUpload)
 	r.Post("/index", e.ReindexFiles)
 	r.Get("/nodes/:id<int>/download", e.Download)
 	r.Post("/nodes/:id<int>/index", e.IndexFile)
+	r.Get("/editor/capabilities", e.EditorCapabilities)
+	r.Post("/nodes/:id<int>/wopi/open", e.OpenWopi)
+	r.Get("/nodes/:id<int>/text", e.GetTextFile)
+	r.Put("/nodes/:id<int>/text", e.SaveTextFile)
 }

@@ -20,6 +20,7 @@ export interface NodeDetails {
     'icon'?: string;
     'id'?: string;
     'index_status'?: string;
+    'indexed_at'?: string;
     'kind'?: string;
     'mime_type'?: string;
     'modified_at'?: string;

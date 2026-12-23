@@ -4,6 +4,7 @@ import { delMany } from 'idb-keyval';
 import { toast } from 'sonner';
 import type { Breadcrumb } from './api/models/breadcrumb';
 import type { NodeDetails } from './api/models/node-details';
+import type { EditorCapabilities } from './api/models/editor-capabilities';
 import type { ResponseListing } from './api/models/response-listing';
 import { getSession, logout, type SessionState } from './auth';
 import { avatarImageSrc } from './avatar';
@@ -17,6 +18,7 @@ import {
   addFavoriteFolder,
   addStarredNode,
   fileApiError,
+  getEditorCapabilities,
   getFilesByIDs,
   getNodeDetails,
   getRoot,
@@ -53,6 +55,7 @@ import {
   totalBytes,
   trashItemToItem,
   type AiIndexStatus,
+  type CreateFileFormat,
   type Item,
   type ItemAccess,
 } from './files';
@@ -62,9 +65,10 @@ import { navigate, pages, useRoute, type Navigate, type Page } from './navigatio
 import { download, useStored } from './storage';
 
 export type Modal =
-  | { kind: 'preview' | 'rename' | 'share'; id: string }
+  | { kind: 'preview' | 'rename' | 'share' | 'description' | 'ingestion'; id: string }
   | { kind: 'move' | 'delete'; ids: string[] }
   | { kind: 'create' | 'pin' | 'search' }
+  | { kind: 'create-file'; format: CreateFileFormat; parentId?: string }
   | { kind: 'upload'; files?: File[] };
 
 interface Activity {
@@ -184,6 +188,7 @@ function useWorkspaceState() {
   const [collapsed, setCollapsed] = useStored('collapsed', false);
   const [drawer, setDrawer] = useState(false);
   const [modal, setModal] = useState<Modal | null>(null);
+  const [editor, setEditor] = useState<EditorCapabilities>({ enabled: false, extensions: [] });
   const [dark, setDark] = useState(false);
   const [rootId, setRootId] = useState<string | null>(null);
   const [rootLoading, setRootLoading] = useState(false);
@@ -226,7 +231,9 @@ function useWorkspaceState() {
       versioning: instance.versioning ?? true,
       sharing: false,
       ai: instance.ai_enabled ?? true,
+      aiDescriptions: instance.ai_descriptions_enabled ?? true,
       autoIndex: instance.index_new_uploads_by_default ?? true,
+      reingestOnUpdate: instance.ai_reingest_on_update ?? false,
       recognition: true,
       model: '',
       embedding: '',
@@ -325,7 +332,7 @@ function useWorkspaceState() {
   );
 
   const syncCurrentUser = useCallback(async () => {
-    const [userResult, settingsResult, recentResult, favoritesResult, starredResult, trashResult, sharedResult] =
+    const [userResult, settingsResult, recentResult, favoritesResult, starredResult, trashResult, sharedResult, editorResult] =
       await Promise.allSettled([
         getCurrentUser(),
         getCurrentUserSettings(),
@@ -334,6 +341,7 @@ function useWorkspaceState() {
         listStarredNodes(),
         listTrash(200),
         listSharedNodes(),
+        getEditorCapabilities(),
       ]);
 
     if (userResult.status === 'fulfilled') {
@@ -468,6 +476,10 @@ function useWorkspaceState() {
         }
         return next;
       });
+    }
+
+    if (editorResult.status === 'fulfilled') {
+      setEditor(editorResult.value);
     }
 
     if (sharedResult.status === 'fulfilled') {
@@ -999,26 +1011,35 @@ function useWorkspaceState() {
       getFilesByIDs(ids)
         .then((files) => {
           if (cancelled) return;
-          const statuses = new Map<string, AiIndexStatus>();
+          const statuses = new Map<string, { status?: AiIndexStatus; indexedAt?: number }>();
           for (const file of files) {
             if (!file.id) continue;
             const status = normalizeIndexStatus(file.index_status);
-            if (status) statuses.set(file.id, status);
+            const parsed = file.indexed_at ? Date.parse(file.indexed_at) : NaN;
+            statuses.set(file.id, {
+              status,
+              indexedAt: Number.isFinite(parsed) ? parsed : undefined,
+            });
           }
           if (!statuses.size) return;
           const current = new Map(itemsRef.current.map((item) => [item.id, item]));
           const transitions: { id: string; name: string; status: AiIndexStatus }[] = [];
-          for (const [id, status] of statuses) {
+          for (const [id, info] of statuses) {
             const item = current.get(id);
-            if (!item || item.indexStatus === status) continue;
+            const status = info.status;
+            if (!item || !status || item.indexStatus === status) continue;
             if (item.indexStatus === 'pending' || item.indexStatus === 'processing') {
               transitions.push({ id, name: item.name, status });
             }
           }
           setItems((list) =>
             list.map((item) => {
-              const status = statuses.get(item.id);
-              return status && status !== item.indexStatus ? { ...item, indexStatus: status } : item;
+              const info = statuses.get(item.id);
+              if (!info) return item;
+              const nextStatus = info.status ?? item.indexStatus;
+              const nextIndexedAt = info.status === 'indexed' || info.status === 'skipped' ? info.indexedAt : item.indexedAt;
+              if (nextStatus === item.indexStatus && nextIndexedAt === item.indexedAt) return item;
+              return { ...item, indexStatus: nextStatus, indexedAt: nextIndexedAt };
             }),
           );
           for (const change of transitions) {
@@ -1077,6 +1098,7 @@ function useWorkspaceState() {
     setPrefs,
     updatePreferences,
     admin,
+    editor,
     instance,
     instanceLoaded,
     refreshInstance,

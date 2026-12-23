@@ -3,6 +3,12 @@ package files
 import "errors"
 
 const (
+	ErrVersionConflict               = "file version conflict"
+	ErrTextFileRequired              = "file is not a text file"
+	ErrWopiPermission                = "permission denied"
+	ErrWopiUnsupported               = "unsupported document type"
+	ErrWopiUnavailable               = "office editor is unavailable"
+	ErrFileLocked                    = "file is locked for editing"
 	ErrBadRequest                    = "bad request"
 	ErrIncorrectName                 = "incorrect name"
 	ErrInvalidSize                   = "invalid file size"
@@ -32,6 +38,10 @@ const (
 	ErrUnableToGetObjectPresignedURL = "unable to get object presigned url"
 	ErrAccessDenied                  = "access denied"
 	ErrUnableToIndexFile             = "unable to index file"
+	ErrUnsupportedFormat             = "unsupported file format"
+	ErrInvalidExtension              = "file extension is required"
+	ErrWriteNotAllowed               = "write not allowed"
+	ErrNameAlreadyExists             = "name already exists"
 )
 
 var errObjectNotFound = errors.New("object not found")

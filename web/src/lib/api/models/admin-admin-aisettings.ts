@@ -19,6 +19,7 @@ import type { AdminIngestSettings } from './admin-ingest-settings';
 
 export interface AdminAdminAISettings {
     'chat_model'?: string;
+    'descriptions_enabled'?: boolean;
     'embedding_dimensions'?: number;
     'embedding_model'?: string;
     'enabled'?: boolean;
@@ -26,6 +27,7 @@ export interface AdminAdminAISettings {
     'ingest'?: AdminIngestSettings;
     'process_media'?: boolean;
     'provider_id'?: string;
+    'reingest_on_update'?: boolean;
     'retrieval_min_score'?: number;
     'retrieval_score_ratio'?: number;
 }
