@@ -198,6 +198,7 @@ function useWorkspaceState() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [directoryVersion, setDirectoryVersion] = useState(0);
+  const [storage, setStorage] = useState<{ used?: number; quota?: number }>({});
   const [remoteRecent, setRemoteRecent] = useState<Item[] | null>(null);
   const recentItemsRef = useRef<Item[]>([]);
   const favoriteItemsRef = useRef<Item[]>([]);
@@ -217,7 +218,8 @@ function useWorkspaceState() {
     [active, remoteRecent],
   );
   const currentFolder = page === 'folder' ? active.find((i) => i.id === section && i.color) : undefined;
-  const usage = totalBytes(items.filter((i) => i.owner === 'me'));
+  // Only folders opened so far are known locally, so that sum is just a stand-in until the server answers.
+  const usage = storage.used ?? totalBytes(items.filter((i) => i.owner === 'me'));
   const admin = useMemo(() => {
     const quotaBytes = instance.default_quota_bytes ?? 100_000_000_000;
     const uploadBytes = instance.max_upload_bytes ?? 500_000_000;
@@ -231,6 +233,7 @@ function useWorkspaceState() {
       versioning: instance.versioning ?? true,
       sharing: false,
       ai: instance.ai_enabled ?? true,
+      calendar: instance.calendar_enabled ?? true,
       aiDescriptions: instance.ai_descriptions_enabled ?? true,
       autoIndex: instance.index_new_uploads_by_default ?? true,
       reingestOnUpdate: instance.ai_reingest_on_update ?? false,
@@ -245,7 +248,7 @@ function useWorkspaceState() {
       session: '720',
     };
   }, [instance]);
-  const capacity = Number(admin.quota) * GB;
+  const capacity = storage.quota ?? Number(admin.quota) * GB;
   const statusPercent = Math.min(100, Math.round((usage / capacity) * 100));
 
   const refreshInstance = useCallback(async () => {
@@ -348,6 +351,7 @@ function useWorkspaceState() {
       const user = userResult.value;
       const isAdmin = Boolean(user.system_admin);
       setSystemAdmin(isAdmin);
+      setStorage({ used: user.used_bytes, quota: user.quota_bytes });
       setMfaRequired(Boolean(user.mfa_required));
       const role = isAdmin ? 'System admin' : 'Member';
       setMembers((list) =>
@@ -504,6 +508,15 @@ function useWorkspaceState() {
       });
     }
   }, [rememberOwners, setItems, setMembers, setPrefs]);
+
+  const refreshUsage = useCallback(async () => {
+    const user = await getCurrentUser().catch(() => null);
+    if (user) setStorage({ used: user.used_bytes, quota: user.quota_bytes });
+  }, []);
+
+  useEffect(() => {
+    if (directoryVersion > 0) void refreshUsage();
+  }, [directoryVersion, refreshUsage]);
 
   const refreshSession = useCallback(async (): Promise<SessionState> => {
     try {
@@ -722,7 +735,10 @@ function useWorkspaceState() {
     const targets = itemsRef.current.filter((item) => ids.includes(item.id));
     const remoteIds = targets.filter((item) => item.remote).map((item) => item.id);
     try {
-      if (remoteIds.length) await purgeNodes(remoteIds);
+      if (remoteIds.length) {
+        await purgeNodes(remoteIds);
+        void refreshUsage();
+      }
       const removed = nestedItems(ids, itemsRef.current);
       const blobs = removed.filter((item) => item.uploaded).map((item) => item.id);
       if (blobs.length) await delMany(blobs).catch(() => undefined);

@@ -121,3 +121,21 @@ sql:
         emit_pointers_for_null_types: true
         omit_unused_structs: true
         emit_empty_slices: true
+
+- engine: "postgresql"
+  schema: "internal/database/migrations"
+  queries: "internal/database/schema/calendar/query.sql"
+  gen:
+      go:
+        package: "calendar"
+        out: "internal/database/calendar"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        emit_empty_slices: true
+        overrides:
+        - db_type: "jsonb"
+          go_type: "encoding/json.RawMessage"
+        - db_type: "pg_catalog.jsonb"
+          go_type: "encoding/json.RawMessage"

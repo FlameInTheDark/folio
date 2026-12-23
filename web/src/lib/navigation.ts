@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 export const pages = {
   files: 'My files',
+  calendar: 'Calendar',
   ai: 'AI Search',
   shared: 'Shared with me',
   recent: 'Recent',

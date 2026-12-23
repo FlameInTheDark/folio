@@ -1,4 +1,4 @@
-﻿import { ChatApi } from './api/apis/chat-api';
+import { ChatApi } from './api/apis/chat-api';
 import { Configuration } from './api/configuration';
 import type { ChatConversation, ChatConversationDetail, ChatTurn, RequestHistoryTurn, RequestMessage, RequestRename, RequestScope, RequestSearch } from './api/models';
 import type { ResponseChatStatus } from './api/models/response-chat-status';
@@ -28,6 +28,7 @@ export interface ChatStreamStatus {
 export interface ChatStreamToolEvent {
   id?: string;
   name?: string;
+  arguments?: Record<string, string>;
   status?: string;
   summary?: string;
 }
@@ -97,7 +98,10 @@ export function chatApiError(error: unknown, fallback: string): string {
   return fallback;
 }
 
+export class ChatBusyError extends Error {}
+
 async function responseError(response: Response): Promise<Error> {
+  if (response.status === 409) return new ChatBusyError('Another answer is still being written in this chat.');
   try {
     const data = (await response.json()) as { error?: unknown };
     if (typeof data.error === 'string' && data.error.trim()) {

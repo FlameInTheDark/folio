@@ -22,6 +22,8 @@ export default defineConfig({
       "/self-service": { target: proxyTarget, changeOrigin: true },
       "/sessions": { target: proxyTarget, changeOrigin: true },
       "/.well-known/ory": { target: proxyTarget, changeOrigin: true },
+      "/.well-known/caldav": { target: proxyTarget, changeOrigin: true },
+      "/caldav": { target: proxyTarget, changeOrigin: true },
       "/api": { target: proxyTarget, changeOrigin: true },
     },
   },

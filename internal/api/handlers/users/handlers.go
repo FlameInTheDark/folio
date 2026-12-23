@@ -82,6 +82,13 @@ func (e *Entity) GetMe(c fiber.Ctx) error {
 	}
 	resp := responseUser(user)
 	resp.MFARequired = auth.MFARequiredFrom(c)
+	usage, err := e.storage.GetUserStorageUsage(c.Context(), uid)
+	switch {
+	case err == nil:
+		resp.UsedBytes, resp.QuotaBytes = &usage.UsedBytes, usage.QuotaBytes
+	case !errors.Is(err, pgx.ErrNoRows):
+		slog.Warn("unable to get storage usage", slog.String("error", err.Error()))
+	}
 	return c.JSON(resp)
 }
 

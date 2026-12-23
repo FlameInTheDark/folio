@@ -11,6 +11,12 @@
   "dependencies": {
     "@codemirror/lang-markdown": "^6.5.3",
     "@fontsource-variable/geist": "^5.3.1",
+    "@fullcalendar/core": "^6.1.22",
+    "@fullcalendar/daygrid": "^6.1.22",
+    "@fullcalendar/interaction": "^6.1.22",
+    "@fullcalendar/list": "^6.1.22",
+    "@fullcalendar/react": "^6.1.22",
+    "@fullcalendar/timegrid": "^6.1.22",
     "@monaco-editor/react": "^4.7.0",
     "@ory/client-fetch": "^1.22.66",
     "@uiw/react-codemirror": "^4.25.15",

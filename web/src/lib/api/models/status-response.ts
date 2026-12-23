@@ -15,8 +15,11 @@
 
 
 export interface StatusResponse {
+    'caldav_url'?: string;
+    'calendar_enabled'?: boolean;
     'enabled'?: boolean;
     'url'?: string;
     'username'?: string;
+    'webdav_enabled'?: boolean;
 }
 

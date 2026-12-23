@@ -19,6 +19,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
 	adminhandler "github.com/FlameInTheDark/folio/internal/api/handlers/admin"
+	calendarhandler "github.com/FlameInTheDark/folio/internal/api/handlers/calendar"
 	chathandler "github.com/FlameInTheDark/folio/internal/api/handlers/chat"
 	"github.com/FlameInTheDark/folio/internal/api/handlers/files"
 	"github.com/FlameInTheDark/folio/internal/api/handlers/nodes"
@@ -26,6 +27,8 @@ import (
 	"github.com/FlameInTheDark/folio/internal/api/handlers/users"
 	webdavhandler "github.com/FlameInTheDark/folio/internal/api/handlers/webdav"
 	wopihandler "github.com/FlameInTheDark/folio/internal/api/handlers/wopi"
+	caldav "github.com/FlameInTheDark/folio/internal/caldav"
+	calendarservice "github.com/FlameInTheDark/folio/internal/calendar"
 	chatservice "github.com/FlameInTheDark/folio/internal/chat"
 	"github.com/FlameInTheDark/folio/internal/database"
 	"github.com/FlameInTheDark/folio/internal/drive"
@@ -238,9 +241,16 @@ func main() {
 
 	driveService := drive.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
 	webdavHandler := webdavsvc.NewHandler(db.Pool, driveService, adminService, node)
+	calendarService := calendarservice.New(db.Pool, node)
+	caldavHandler := caldav.NewHandler(calendarService, adminService, webdavHandler.Credentials())
+	davMux := http.NewServeMux()
+	davMux.Handle("/caldav", caldavHandler)
+	davMux.Handle("/caldav/", caldavHandler)
+	davMux.Handle("/.well-known/caldav", caldavHandler)
+	davMux.Handle("/", webdavHandler)
 	webdavServer := &http.Server{
 		Addr:              cfg.WebDAV.Address,
-		Handler:           webdavHandler,
+		Handler:           davMux,
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
@@ -270,6 +280,7 @@ func main() {
 		searchhandler.New(db.Pool, searchEngine, searchService),
 		chathandler.New(chatService),
 		webdavhandler.New(db.Pool, adminService, webdavHandler.Credentials()),
+		calendarhandler.New(calendarService, adminService),
 	)
 	if wopiService.Enabled() {
 		server.RegisterRootHandlers(wopihandler.New(db.Pool, storage, wopiService, adminService, node, taskQueue, ingestQueue))

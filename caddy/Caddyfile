@@ -30,6 +30,13 @@
         }
     }
 
+    @caldav path /caldav /caldav/* /.well-known/caldav
+    handle @caldav {
+        reverse_proxy backend:8081 {
+            flush_interval -1
+        }
+    }
+
     handle {
         root * /srv
         try_files {path} /index.html

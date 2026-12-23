@@ -20,6 +20,8 @@ export interface UsersResponseUser {
     'id'?: string;
     'mfa_required'?: boolean;
     'name'?: string;
+    'quota_bytes'?: number;
     'system_admin'?: boolean;
+    'used_bytes'?: number;
 }
 

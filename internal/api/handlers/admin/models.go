@@ -56,6 +56,10 @@ type AdminWebDAVSettings struct {
 	Enabled bool `json:"enabled"`
 }
 
+type AdminCalendarSettings struct {
+	Enabled bool `json:"enabled"`
+}
+
 type AdminSettings struct {
 	Workspace    AdminWorkspaceSettings    `json:"workspace"`
 	Registration AdminRegistrationSettings `json:"registration"`
@@ -63,6 +67,7 @@ type AdminSettings struct {
 	AI           AdminAISettings           `json:"ai"`
 	Security     AdminSecuritySettings     `json:"security"`
 	WebDAV       AdminWebDAVSettings       `json:"webdav"`
+	Calendar     AdminCalendarSettings     `json:"calendar"`
 }
 
 type AdminRequestSettings struct {
@@ -88,6 +93,7 @@ type AdminPublicInstance struct {
 	Versioning               bool   `json:"versioning"`
 	RequireMFA               bool   `json:"require_mfa"`
 	WebDAVEnabled            bool   `json:"webdav_enabled"`
+	CalendarEnabled          bool   `json:"calendar_enabled"`
 }
 
 type AdminInvitation struct {

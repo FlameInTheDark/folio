@@ -1,8 +1,10 @@
 package admin
 
 import (
+	"reflect"
 	"testing"
 
+	adminservice "github.com/FlameInTheDark/folio/internal/admin"
 	"github.com/FlameInTheDark/folio/internal/llm"
 )
 
@@ -49,5 +51,32 @@ func TestModelViewCapabilityClassification(t *testing.T) {
 				t.Fatalf("embedding = %v, want %v", view.Embedding, tc.embedding)
 			}
 		})
+	}
+}
+
+// setEverything gives every field a non-zero value, so a field that a
+// conversion forgets comes back as zero.
+func setEverything(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Struct:
+		for i := range v.NumField() {
+			setEverything(v.Field(i))
+		}
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.String:
+		v.SetString("x")
+	case reflect.Int, reflect.Int32, reflect.Int64:
+		v.SetInt(7)
+	case reflect.Float64:
+		v.SetFloat(0.5)
+	}
+}
+
+func TestSettingsSurviveRoundTrip(t *testing.T) {
+	var settings adminservice.Settings
+	setEverything(reflect.ValueOf(&settings).Elem())
+	if got := convertSettingsToService(convertSettings(settings)); !reflect.DeepEqual(got, settings) {
+		t.Fatalf("settings changed in conversion:\n got %+v\nwant %+v", got, settings)
 	}
 }

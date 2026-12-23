@@ -2,9 +2,11 @@ import { MotionConfig } from 'framer-motion';
 import { Toaster } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppShell } from '@/components/shell';
+import { CalendarReminders } from '@/components/calendar/reminders';
 import { DriveDialogs } from '@/components/drive-dialogs';
 import { Logo } from '@/components/graphics';
 import { Drive } from '@/pages/drive';
+import { CalendarPage } from '@/pages/calendar';
 import { AIPage } from '@/pages/ai';
 import { Login } from '@/pages/login';
 import { Register } from '@/pages/register';
@@ -19,6 +21,8 @@ function Screen() {
   const { page, mfaRequired } = useWorkspace();
   if (mfaRequired) return <UserSettings />;
   switch (page) {
+    case 'calendar':
+      return <CalendarPage />;
     case 'ai':
       return <AIPage />;
     case 'settings':
@@ -62,9 +66,17 @@ function Workspace() {
             <Screen />
           </AppShell>
           <DriveDialogs />
+          <CalendarReminders />
         </>
       )}
-      <Toaster theme={dark ? 'dark' : 'light'} position="bottom-center" closeButton />
+      {/* On the AI page the bottom is where people type. */}
+      <Toaster
+        theme={dark ? 'dark' : 'light'}
+        position={page === 'ai' ? 'top-center' : 'bottom-center'}
+        offset={page === 'ai' ? 88 : undefined}
+        mobileOffset={page === 'ai' ? { top: 76 } : undefined}
+        closeButton
+      />
     </>
   );
 }

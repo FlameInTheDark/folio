@@ -106,15 +106,18 @@ type MetaEvent struct {
 	Persisted      bool   `json:"persisted"`
 }
 
+// StatusEvent reports what a run is waiting for: "queued" while other answers
+// are being generated, then "thinking".
 type StatusEvent struct {
-	Stage string `json:"stage"`
+	Stage string `json:"stage" enums:"queued,thinking"`
 }
 
 type ToolCallEvent struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	Summary string `json:"summary,omitempty"`
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Arguments map[string]string `json:"arguments,omitempty"`
+	Status    string            `json:"status"`
+	Summary   string            `json:"summary,omitempty"`
 }
 
 type ToolResultEvent struct {

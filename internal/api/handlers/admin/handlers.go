@@ -42,7 +42,8 @@ func convertSettings(s adminservice.Settings) AdminSettings {
 			RequireMFA: s.Security.RequireMFA, SessionLifetimeHours: s.Security.SessionLifetimeHours,
 			ActivityRetentionDays: s.Security.ActivityRetentionDays,
 		},
-		WebDAV: AdminWebDAVSettings{Enabled: s.WebDAV.Enabled},
+		WebDAV:   AdminWebDAVSettings{Enabled: s.WebDAV.Enabled},
+		Calendar: AdminCalendarSettings{Enabled: s.Calendar.Enabled},
 	}
 }
 
@@ -72,7 +73,8 @@ func convertSettingsToService(s AdminSettings) adminservice.Settings {
 			RequireMFA: s.Security.RequireMFA, SessionLifetimeHours: s.Security.SessionLifetimeHours,
 			ActivityRetentionDays: s.Security.ActivityRetentionDays,
 		},
-		WebDAV: adminservice.WebDAVSettings{Enabled: s.WebDAV.Enabled},
+		WebDAV:   adminservice.WebDAVSettings{Enabled: s.WebDAV.Enabled},
+		Calendar: adminservice.CalendarSettings{Enabled: s.Calendar.Enabled},
 	}
 }
 
@@ -163,6 +165,7 @@ func (e *PublicEntity) Instance(c fiber.Ctx) error {
 		MaxUploadBytes:    pub.MaxUploadBytes,
 		DefaultQuotaBytes: pub.DefaultQuotaBytes, TrashRetentionDays: pub.TrashRetentionDays,
 		Versioning: pub.Versioning, RequireMFA: pub.RequireMFA, WebDAVEnabled: pub.WebDAVEnabled,
+		CalendarEnabled: pub.CalendarEnabled,
 	})
 }
 

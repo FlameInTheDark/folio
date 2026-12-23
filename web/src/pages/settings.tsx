@@ -1,5 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronRight, Copy, HardDrive, KeyRound, LogOut, Monitor, Plus, Trash2, Upload } from 'lucide-react';
+import {
+  Bell,
+  Copy,
+  HardDrive,
+  KeyRound,
+  LogOut,
+  ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
+  Trash2,
+  Upload,
+  UserRound,
+} from 'lucide-react';
 import type { SettingsFlow } from '@ory/client-fetch';
 import { toast } from 'sonner';
 import {
@@ -9,11 +21,22 @@ import {
   unlinkSettingsTotp,
 } from '@/lib/auth';
 import { useWorkspace } from '@/lib/workspace';
-import { category, fileCount, humanSize, timeZones, totalBytes, type Item } from '@/lib/files';
+import { timeZones } from '@/lib/files';
 import { copyText } from '@/lib/storage';
-import { Row, ConfigTitle, SettingsPage, ToggleRow, SelectRow, SaveRow } from '@/components/settings-layout';
-import { Choice } from '@/components/common';
-import { FileIcon, Portrait } from '@/components/graphics';
+import { TimezoneField } from '@/components/calendar/date-fields';
+import {
+  ConfigAlert,
+  ConfigTitle,
+  Row,
+  SaveBar,
+  SelectRow,
+  SettingsPage,
+  ToggleRow,
+  type Sections,
+} from '@/components/settings-layout';
+import { DeviceSettings } from '@/components/settings/devices';
+import { StorageSettings } from '@/components/settings/storage';
+import { Portrait } from '@/components/graphics';
 import { FormDialog } from '@/components/form-dialog';
 import { AvatarCropDialog } from '@/components/avatar-crop-dialog';
 import {
@@ -29,36 +52,24 @@ import {
   uploadCurrentUserAvatar,
   userApiError,
 } from '@/lib/user';
-import { StorageMeter } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
-import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import {
-  createWebDAVCredential,
-  deleteWebDAVCredential,
-  getWebDAVStatus,
-  listWebDAVCredentials,
-  webdavApiError,
-  type WebDAVCredential,
-  type WebDAVCreateResult,
-  type WebDAVStatus,
-} from '@/lib/webdav';
 import { Label } from '@/components/ui/label';
 
-const sections = {
-  profile: 'Profile',
-  preferences: 'Preferences',
-  notifications: 'Notifications',
-  security: 'Security',
-  storage: 'Storage',
+const sections: Sections = {
+  profile: { label: 'Profile', icon: UserRound },
+  preferences: { label: 'Preferences', icon: SlidersHorizontal },
+  notifications: { label: 'Notifications', icon: Bell },
+  security: { label: 'Sign-in', icon: ShieldCheck },
+  devices: { label: 'Devices', icon: Smartphone },
+  storage: { label: 'Storage', icon: HardDrive },
 };
 
 function Profile() {
   const { currentUser, setMembers, prefs, setPrefs, admin, addLog, session, go } = useWorkspace();
   const { avatar, name, email, role } = currentUser;
-  const initial = { avatar, name, email, timezone: prefs.timezone };
+  const initial = { avatar, name, timezone: timeZones[prefs.timezone] ?? prefs.timezone };
   const [form, setForm] = useState(initial);
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -134,11 +145,11 @@ function Profile() {
     setSaving(true);
     try {
       const user = await updateCurrentUserProfile(nextName);
-      const { email, timezone, avatar } = form;
+      const { timezone, avatar } = form;
       const name = user.name?.trim() || nextName;
       const nextAvatar = user.avatar !== undefined ? avatarImageSrc(user.avatar) : avatar;
       setMembers((list) =>
-        list.map((person) => (person.id === 'me' ? { ...person, avatar: nextAvatar, name, email } : person)),
+        list.map((person) => (person.id === 'me' ? { ...person, avatar: nextAvatar, name } : person)),
       );
       setPrefs((prev) => ({ ...prev, timezone }));
       setForm({ ...form, avatar: nextAvatar, name });
@@ -152,7 +163,7 @@ function Profile() {
   }
   return (
     <form onSubmit={save}>
-      <ConfigTitle title="Your profile" subtitle="Manage how you appear in your workspace." />
+      <ConfigTitle title="Profile" subtitle={`How others see you in ${admin.workspace}.`} />
       <div className="mt-7 flex flex-wrap items-center gap-3 sm:gap-4">
         <Portrait
           person={{ ...currentUser, avatar: form.avatar }}
@@ -185,9 +196,6 @@ function Profile() {
           </button>
         )}
       </div>
-      <p className="mt-3 text-xs text-muted-foreground">
-        PNG, JPEG or WebP up to 256 KB. Cropped to 512 × 512 and exported as WebP.
-      </p>
       <AvatarCropDialog
         file={cropFile}
         onOpenChange={(open) => {
@@ -196,11 +204,8 @@ function Profile() {
         onConfirm={uploadPhoto}
       />
       {needsVerification && emailAddress && (
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/25 bg-primary/5 px-3.5 py-3 text-[13px]">
-          <span className="text-muted-foreground">
-            Confirm <strong className="font-medium text-foreground">{emailAddress.value}</strong> to finish securing
-            your account.
-          </span>
+        <ConfigAlert tone="note">
+          <span>Confirm {emailAddress.value} to finish securing your account.</span>
           <Button
             type="button"
             variant="outline"
@@ -209,7 +214,7 @@ function Profile() {
           >
             Verify email
           </Button>
-        </div>
+        </ConfigAlert>
       )}
       <div className="config-fields">
         <div className="field">
@@ -223,131 +228,148 @@ function Profile() {
           />
         </div>
         <div className="field">
-          <Label htmlFor="profile-email">Email address</Label>
-          <Input
-            id="profile-email"
-            type="email"
-            required
-            value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
-          />
-        </div>
-        <div className="field">
           <Label>Time zone</Label>
-          <Choice
-            label="Time zone"
-            onValueChange={(timezone) => setForm({ ...form, timezone })}
+          <TimezoneField
+            className="w-full"
             value={form.timezone}
-            options={Object.keys(timeZones)}
-          />
-        </div>
-        <div className="field">
-          <Label htmlFor="workspace">Workspace</Label>
-          <Input
-            id="workspace"
-            readOnly
-            className="bg-muted text-muted-foreground"
-            value={`${admin.workspace} (${role})`}
+            onChange={(timezone) => setForm({ ...form, timezone })}
           />
         </div>
       </div>
-      <SaveRow dirty={dirty} saving={saving} reset={() => setForm(initial)} />
+      <h3 className="config-section-label">Account</h3>
+      <Row label="Email address" hint="Used to sign in. It cannot be changed here.">
+        <span className="line-clamp-any">{email}</span>
+      </Row>
+      <Row label="Role" hint={role === 'Member' ? undefined : 'You can manage this workspace in the admin panel.'}>
+        <span>{role}</span>
+      </Row>
+      {dirty && <SaveBar saving={saving} reset={() => setForm(initial)} />}
     </form>
   );
 }
 
 function Preferences() {
-  const { prefs, updatePreferences, admin } = useWorkspace();
+  const { prefs, updatePreferences, admin, go } = useWorkspace();
+  const [forgetting, setForgetting] = useState(false);
   return (
     <section>
-      <ConfigTitle title="Preferences" subtitle="Customize your workspace." />
+      <ConfigTitle title="Preferences" subtitle="Changes are saved as you make them." />
       <SelectRow
         label="Appearance"
-        hint="Use a light or dark theme, or follow your system setting."
-        options={['Light', 'Dark', 'System']}
+        options={[
+          { value: 'Light', label: 'Light' },
+          { value: 'Dark', label: 'Dark' },
+          { value: 'System', label: 'Match my device' },
+        ]}
         value={prefs.theme}
         change={(theme) => updatePreferences({ theme })}
       />
       <SelectRow
-        label="Default file view"
-        hint="Choose how your file list opens."
+        label="Show files as"
         options={['List', 'Grid']}
         value={prefs.view}
         change={(view) => updatePreferences({ view })}
       />
       <ToggleRow
         label="Show recent files"
-        hint="See the files you opened last at the top of My files."
+        hint="The files you opened last, at the top of My files."
         value={prefs.recent}
         change={(recent) => updatePreferences({ recent })}
       />
-      <h3 className="config-section-label">AI Search</h3>
+      <h3 className="config-section-label">Search and AI</h3>
       <ToggleRow
-        label="Include shared files"
-        hint="Use files shared with you when searching across all files."
-        value={prefs.sharedInSearch}
-        change={(sharedInSearch) => updatePreferences({ sharedInSearch })}
-      />
-      <ToggleRow
-        label="Save search and chat history"
-        hint="Turning this off also clears your past searches and conversations from your account."
-        value={prefs.aiHistory}
-        change={(aiHistory) => {
-          updatePreferences({ aiHistory });
-          if (!aiHistory) toast.success('Search and chat history cleared');
-        }}
-      />
-      <ToggleRow
-        label="Index text file contents"
-        hint="Allow file search to look inside plain text documents. File names and metadata are always searchable."
+        label="Search inside text files"
+        hint="File names are always searchable. This adds the words inside plain text documents."
         value={prefs.indexContent}
         change={(indexContent) => updatePreferences({ indexContent })}
       />
-      {admin.ai && admin.aiDescriptions && (
-        <ToggleRow
-          label="Generate AI descriptions on upload"
-          hint="Automatically ask the AI model to describe new files for search and AI answers. You can still generate descriptions manually from a file's menu."
-          value={prefs.generateDescriptions}
-          change={(generateDescriptions) => updatePreferences({ generateDescriptions })}
-        />
+      {admin.ai ? (
+        <>
+          <ToggleRow
+            label="Include files shared with me"
+            hint="Lets AI search and chat use them when you look in all files."
+            value={prefs.sharedInSearch}
+            change={(sharedInSearch) => updatePreferences({ sharedInSearch })}
+          />
+          <ToggleRow
+            label="Keep chat and search history"
+            hint="Turning this off also deletes the history you have now."
+            value={prefs.aiHistory}
+            change={(aiHistory) => (aiHistory ? updatePreferences({ aiHistory }) : setForgetting(true))}
+          />
+          {admin.aiDescriptions && (
+            <ToggleRow
+              label="Describe new files with AI"
+              hint="Writes a short description of each upload so it is easier to find. You can always do this for a single file from its menu."
+              value={prefs.generateDescriptions}
+              change={(generateDescriptions) => updatePreferences({ generateDescriptions })}
+            />
+          )}
+          <ToggleRow
+            label="Index files again when they change"
+            hint={
+              admin.reingestOnUpdate
+                ? 'Otherwise AI keeps using the old version until you choose Reindex in the file menu.'
+                : 'Turned off for this workspace by an administrator. Choose Reindex in a file’s menu after changing it.'
+            }
+            value={prefs.reingestOnUpdate && admin.reingestOnUpdate}
+            change={(reingestOnUpdate) => updatePreferences({ reingestOnUpdate })}
+            disabled={!admin.reingestOnUpdate}
+          />
+        </>
+      ) : (
+        <p className="config-section-note mt-3">AI search and chat are turned off for this workspace.</p>
       )}
-      {admin.ai && (
-        <ToggleRow
-          label="Reingest files after updates"
-          hint={
-            admin.reingestOnUpdate
-              ? 'Automatically reingest a file after it is edited or overwritten. When off, use Reindex for AI Search from the file menu after updating it.'
-              : 'Automatic reingestion on update is disabled by the workspace administrator. Updated files must be reindexed manually.'
-          }
-          value={prefs.reingestOnUpdate}
-          change={(reingestOnUpdate) => updatePreferences({ reingestOnUpdate })}
-          disabled={!admin.reingestOnUpdate}
-        />
+      {admin.calendar && (
+        <>
+          <h3 className="config-section-label">Calendar</h3>
+          <Row label="Week start, time format and more" hint="These live in the calendar itself, under View options.">
+            <Button variant="outline" onClick={() => go('calendar')}>
+              Open calendar
+            </Button>
+          </Row>
+        </>
       )}
+      <Dialog open={forgetting} onOpenChange={setForgetting}>
+        <FormDialog
+          title="Stop keeping history?"
+          description="Your chats and searches are deleted now, and new ones disappear when you leave them. This cannot be undone."
+          submit="Delete history"
+          danger
+          onSubmit={(event) => {
+            event.preventDefault();
+            updatePreferences({ aiHistory: false });
+            setForgetting(false);
+            toast.success('History deleted');
+          }}
+        />
+      </Dialog>
     </section>
   );
 }
 
 function Notifications() {
-  const { prefs, updatePreferences } = useWorkspace();
+  const { prefs, updatePreferences, admin } = useWorkspace();
   return (
     <section>
-      <ConfigTitle title="Notification settings" subtitle="Choose which updates appear in your notifications." />
+      <ConfigTitle title="Notifications" subtitle="What appears under the bell at the top of the page." />
       <ToggleRow
-        label="Sharing activity"
-        hint="When someone shares a file or folder with you."
+        label="Sharing"
+        hint="Someone shares a file or folder with you."
         value={prefs.shareUpdates}
         change={(shareUpdates) => updatePreferences({ shareUpdates })}
       />
+      {admin.ai && (
+        <ToggleRow
+          label="AI indexing"
+          hint="A new file is ready for AI search, or could not be indexed."
+          value={prefs.indexUpdates}
+          change={(indexUpdates) => updatePreferences({ indexUpdates })}
+        />
+      )}
       <ToggleRow
-        label="AI indexing"
-        hint="When your new files are ready for AI Search."
-        value={prefs.indexUpdates}
-        change={(indexUpdates) => updatePreferences({ indexUpdates })}
-      />
-      <ToggleRow
-        label="Storage alerts"
-        hint="When your account passes 90% of its storage limit."
+        label="Storage almost full"
+        hint="You have used 90% of your storage."
         value={prefs.quotaUpdates}
         change={(quotaUpdates) => updatePreferences({ quotaUpdates })}
       />
@@ -393,286 +415,6 @@ function totpInfo(flow: SettingsFlow): TotpInfo {
   }
 
   return { available: nodes.length > 0, enabled, qr, secret };
-}
-
-function formatWebDAVDate(value?: string) {
-  if (!value) return 'Never';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Never';
-  return date.toLocaleString();
-}
-
-function WebDAVAccess() {
-  const [status, setStatus] = useState<WebDAVStatus | null>(null);
-  const [credentials, setCredentials] = useState<WebDAVCredential[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [label, setLabel] = useState('');
-  const [readOnly, setReadOnly] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [created, setCreated] = useState<WebDAVCreateResult | null>(null);
-  const [revoking, setRevoking] = useState<string | null>(null);
-
-  async function load() {
-    try {
-      const [nextStatus, nextCredentials] = await Promise.all([getWebDAVStatus(), listWebDAVCredentials()]);
-      setStatus(nextStatus);
-      setCredentials(nextCredentials);
-      setError(null);
-    } catch (err) {
-      setError(webdavApiError(err, 'Could not load WebDAV access settings.'));
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void load();
-  }, []);
-
-  async function create(event: FormEvent) {
-    event.preventDefault();
-    if (saving) return;
-    const nextLabel = label.trim();
-    if (!nextLabel) {
-      toast.error('Enter a name for this device.');
-      return;
-    }
-    setSaving(true);
-    try {
-      const result = await createWebDAVCredential({ label: nextLabel, read_only: readOnly });
-      setCreated(result);
-      setCreateOpen(false);
-      setLabel('');
-      setReadOnly(false);
-      await load();
-    } catch (err) {
-      toast.error(webdavApiError(err, 'Could not create a WebDAV password.'));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function revoke(id: string) {
-    setRevoking(id);
-    try {
-      await deleteWebDAVCredential(id);
-      setCredentials((list) => list.filter((credential) => credential.id !== id));
-      toast.success('WebDAV password revoked');
-    } catch (err) {
-      toast.error(webdavApiError(err, 'Could not revoke the WebDAV password.'));
-    } finally {
-      setRevoking(null);
-    }
-  }
-
-  if (loading) return null;
-
-  return (
-    <>
-      <div className="mt-10 border-t pt-2" />
-      <ConfigTitle
-        title="WebDAV access"
-        subtitle="Mount your files as a network drive in Windows Explorer, macOS Finder, or a Linux file manager."
-        action={
-          status?.enabled ? (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setLabel('');
-                setReadOnly(false);
-                setCreateOpen(true);
-              }}
-            >
-              <Plus />
-              Add password
-            </Button>
-          ) : undefined
-        }
-      />
-      {error && (
-        <p role="alert" className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
-          {error}
-        </p>
-      )}
-      {!status?.enabled ? (
-        <div className="rounded-md border bg-muted/30 px-4 py-3 text-[13px] leading-5 text-muted-foreground">
-          WebDAV is disabled by an administrator. Enable it in Admin &gt; Security to connect a network drive.
-        </div>
-      ) : (
-        <>
-          <Row label="Connection URL" hint="Use this address in your WebDAV client. HTTPS is strongly recommended.">
-            <div className="flex max-w-full items-center gap-2">
-              <code className="truncate rounded bg-muted px-2 py-1 font-mono text-[12px]">{status.url}</code>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                aria-label="Copy WebDAV URL"
-                onClick={() => void copyText(status.url ?? '', 'WebDAV URL copied')}
-              >
-                <Copy />
-              </Button>
-            </div>
-          </Row>
-          <Row label="Username" hint="Use your Folio email address and an app password below.">
-            <div className="flex max-w-full items-center gap-2">
-              <code className="truncate rounded bg-muted px-2 py-1 font-mono text-[12px]">{status.username}</code>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                aria-label="Copy WebDAV username"
-                onClick={() => void copyText(status.username ?? '', 'WebDAV username copied')}
-              >
-                <Copy />
-              </Button>
-            </div>
-          </Row>
-          <h3 className="config-section-label">App passwords</h3>
-          {credentials.length === 0 ? (
-            <div className="rounded-md border border-dashed px-4 py-4 text-[13px] text-muted-foreground">
-              No WebDAV passwords yet. Create one for each device that connects to your drive.
-            </div>
-          ) : (
-            credentials.map((credential) => (
-              <div className="config-row" key={credential.id}>
-                <HardDrive size={22} />
-                <div className="mr-auto min-w-0">
-                  <div className="flex items-center gap-2">
-                    <strong className="truncate font-[560]">{credential.label}</strong>
-                    {credential.read_only && (
-                      <span className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">Read-only</span>
-                    )}
-                  </div>
-                  <p className="truncate">
-                    Created {formatWebDAVDate(credential.created_at)} &middot; Last used{' '}
-                    {formatWebDAVDate(credential.last_used_at)}
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={revoking === credential.id}
-                  onClick={() => credential.id && void revoke(credential.id)}
-                >
-                  <Trash2 />
-                  Revoke
-                </Button>
-              </div>
-            ))
-          )}
-          <p className="mt-3 text-[12px] leading-5 text-muted-foreground">
-            WebDAV passwords grant access to your files and can be used independently of two-step sign-in. Revoke any
-            password you no longer use. Windows requires HTTPS for Basic authentication.
-          </p>
-        </>
-      )}
-
-      <Dialog open={createOpen} onOpenChange={(open) => !saving && setCreateOpen(open)}>
-        <FormDialog
-          title="Add WebDAV password"
-          description="Create a separate password for a device or file manager. You will see it only once."
-          onSubmit={create}
-          submit={saving ? 'Creating...' : 'Create password'}
-          disabled={saving}
-        >
-          <div className="field">
-            <Label htmlFor="webdav-label">Device name</Label>
-            <Input
-              id="webdav-label"
-              value={label}
-              maxLength={80}
-              placeholder="Work laptop"
-              autoFocus
-              onChange={(event) => setLabel(event.target.value)}
-              required
-            />
-          </div>
-          <label className="flex items-center justify-between gap-3 rounded-md border p-3">
-            <span>
-              <strong className="block text-[13px] font-[560]">Read-only access</strong>
-              <span className="text-[12px] text-muted-foreground">Allow browsing and downloads, but block uploads, edits, moves, and deletes.</span>
-            </span>
-            <Switch aria-label="Read-only access" checked={readOnly} onCheckedChange={setReadOnly} />
-          </label>
-        </FormDialog>
-      </Dialog>
-
-      <Dialog open={Boolean(created)} onOpenChange={(open) => !open && setCreated(null)}>
-        {created && (
-          <DialogContent className="sm:max-w-[500px]">
-            <DialogHeader>
-              <DialogTitle>WebDAV password created</DialogTitle>
-              <DialogDescription>
-                Copy this password now. It is stored securely and cannot be shown again.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-4 pt-1">
-              <div className="rounded-md border bg-muted/40 p-3">
-                <p className="text-xs text-muted-foreground">Password for &ldquo;{created.label}&rdquo;</p>
-                <div className="mt-2 flex items-center gap-2">
-                  <code className="flex-1 break-all font-mono text-[13px]">{created.password}</code>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label="Copy WebDAV password"
-                    onClick={() => void copyText(created.password ?? '', 'WebDAV password copied')}
-                  >
-                    <Copy />
-                  </Button>
-                </div>
-              </div>
-              <div className="grid gap-2 rounded-md border p-3 text-[13px]">
-                <div className="flex items-center gap-2">
-                  <span className="w-20 shrink-0 text-muted-foreground">URL</span>
-                  <code className="min-w-0 flex-1 truncate font-mono text-[12px]">{created.url}</code>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label="Copy WebDAV URL"
-                    onClick={() => void copyText(created.url ?? '', 'WebDAV URL copied')}
-                  >
-                    <Copy />
-                  </Button>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-20 shrink-0 text-muted-foreground">Username</span>
-                  <code className="min-w-0 flex-1 truncate font-mono text-[12px]">{created.username}</code>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label="Copy WebDAV username"
-                    onClick={() => void copyText(created.username ?? '', 'WebDAV username copied')}
-                  >
-                    <Copy />
-                  </Button>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-20 shrink-0 text-muted-foreground">Password</span>
-                  <span className="text-muted-foreground">Shown above</span>
-                </div>
-              </div>
-              <p className="text-[12px] leading-5 text-muted-foreground">
-                In Windows Explorer choose &ldquo;Map network drive&rdquo; and enter {created.url}. On macOS Finder use Go
-                &gt; Connect to Server. On Linux use your file manager&rsquo;s &ldquo;Connect to Server&rdquo; option with
-                davs:// or dav://.
-              </p>
-              <div className="flex justify-end">
-                <Button type="button" onClick={() => setCreated(null)}>
-                  Done
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        )}
-      </Dialog>
-    </>
-  );
 }
 
 function Security() {
@@ -975,16 +717,16 @@ function Security() {
     (totpStatus === 'loading'
       ? 'Checking your two-step verification settings…'
       : totpEnabled
-        ? 'Authenticator app verification is active when you sign in.'
-        : 'Use an authenticator app to request a verification code after entering your password.');
+        ? 'You enter a code from your authenticator app each time you sign in.'
+        : 'Asks for a code from an authenticator app after your password.');
 
   return (
     <section>
       <ConfigTitle
-        title="Sign-in and security"
-        subtitle="Manage your Ory Kratos password, two-step verification, and active session."
+        title="Sign-in"
+        subtitle="Your password and how you confirm it is you."
       />
-      <Row label="Password" hint="Use at least eight characters.">
+      <Row label="Password" hint="At least eight characters.">
         <Button variant="outline" aria-label="Change password" onClick={() => void openPassword()}>
           <KeyRound />
           <span>
@@ -993,25 +735,18 @@ function Security() {
         </Button>
       </Row>
       <ToggleRow
-        label="Two-step sign-in"
-        hint={admin.requireMfa && !totpEnabled ? `Required by your administrator. ${totpHint}` : totpHint}
+        label="Two-step verification"
+        hint={admin.requireMfa && !totpEnabled ? `An administrator requires this. ${totpHint}` : totpHint}
         disabled={totpBusy || loadingFlow || totpStatus === 'loading' || (admin.requireMfa && totpEnabled)}
         value={totpEnabled}
         change={(next) => void toggleTotp(next)}
       />
-      <h3 className="config-section-label">Active session</h3>
-      <div className="config-row">
-        <Monitor size={23} />
-        <div className="mr-auto">
-          <strong className="font-[560]">Current browser</strong>
-          <p>This device</p>
-        </div>
+      <Row label="This device" hint="Signs you out of Folio in this browser.">
         <Button variant="outline" onClick={signOut}>
           <LogOut />
           Sign out
         </Button>
-      </div>
-      <WebDAVAccess />
+      </Row>
       <Dialog
         open={password}
         onOpenChange={(open) => {
@@ -1024,19 +759,12 @@ function Security() {
       >
         <FormDialog
           title="Change password"
-          description="Choose a new password for your Ory Kratos account."
+          description="You will use it the next time you sign in."
           onSubmit={submit}
           submit={saving ? 'Saving…' : loadingFlow ? 'Loading…' : 'Change password'}
           disabled={saving || loadingFlow}
         >
-          {error && (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] leading-5 text-destructive"
-            >
-              {error}
-            </p>
-          )}
+          {error && <ConfigAlert>{error}</ConfigAlert>}
           <div className="field">
             <Label htmlFor="password">New password</Label>
             <Input
@@ -1080,14 +808,7 @@ function Security() {
           submit={totpBusy ? 'Verifying…' : 'Verify and enable'}
           disabled={totpBusy}
         >
-          {totpError && (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] leading-5 text-destructive"
-            >
-              {totpError}
-            </p>
-          )}
+          {totpError && <ConfigAlert>{totpError}</ConfigAlert>}
           <div className="flex flex-col items-center gap-3">
             {totpSetup?.qr && (
               <img
@@ -1145,83 +866,16 @@ function Security() {
         }}
       >
         <FormDialog
-          title="Disable two-step verification?"
-          description="You will no longer be asked for an authenticator app code when signing in. Your current authenticator setup will be removed."
+          title="Turn off two-step verification?"
+          description="Your password alone will be enough to sign in. To use it again you will have to set up your authenticator app from the start."
           onSubmit={submitTotpDisable}
-          submit={totpBusy ? 'Disabling…' : 'Disable two-step verification'}
+          submit={totpBusy ? 'Turning off…' : 'Turn off'}
           disabled={totpBusy}
           danger
         >
-          {totpError && (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] leading-5 text-destructive"
-            >
-              {totpError}
-            </p>
-          )}
+          {totpError && <ConfigAlert>{totpError}</ConfigAlert>}
         </FormDialog>
       </Dialog>
-    </section>
-  );
-}
-
-function Storage() {
-  const { items, active, go, openItem } = useWorkspace();
-  const owned = items.filter((item) => item.owner === 'me' && !item.color);
-  const groups = new Map<string, Item[]>();
-  for (const item of owned) {
-    const type = category(item);
-    const name = !active.includes(item)
-      ? 'Trash'
-      : type === 'Archive'
-        ? 'Archives'
-        : ['Audio', 'Video', 'Image'].includes(type)
-          ? 'Photos and media'
-          : type === 'Design'
-            ? 'Design files'
-            : 'Documents and other files';
-    groups.set(name, [...(groups.get(name) ?? []), item]);
-  }
-  const largest = owned
-    .filter((item) => active.includes(item))
-    .sort((a, b) => b.size - a.size)
-    .slice(0, 5);
-  return (
-    <section>
-      <ConfigTitle
-        title="Your storage"
-        subtitle="Files you own count toward your limit, including items in Trash."
-        action={
-          <Button variant="outline" onClick={() => go('trash')}>
-            <Trash2 />
-            Manage trash
-          </Button>
-        }
-      />
-      <StorageMeter detailed />
-      {[...groups.entries()]
-        .sort((a, b) => totalBytes(b[1]) - totalBytes(a[1]))
-        .map(([key, files]) => (
-          <div className="flex items-center gap-3 border-b py-3.5" key={key}>
-            <span className="font-medium">{key}</span>
-            <span className="text-[13px] text-muted-foreground">{fileCount(files.length)}</span>
-            <span className="ml-auto">{humanSize(totalBytes(files))}</span>
-          </div>
-        ))}
-      {largest.length > 0 && <h3 className="config-section-label">Largest files</h3>}
-      {largest.map((item) => (
-        <button
-          key={item.id}
-          className="flex w-full items-center gap-3 border-b py-3.5 text-left hover:bg-muted"
-          onClick={() => openItem(item)}
-        >
-          <FileIcon item={item} size={22} />
-          <span className="flex-1 truncate font-medium">{item.name}</span>
-          <span className="text-[13px] text-muted-foreground">{humanSize(item.size)}</span>
-          <ChevronRight size={16} />
-        </button>
-      ))}
     </section>
   );
 }
@@ -1235,7 +889,8 @@ export function UserSettings() {
       {selected === 'preferences' && <Preferences />}
       {selected === 'notifications' && <Notifications />}
       {selected === 'security' && <Security />}
-      {selected === 'storage' && <Storage />}
+      {selected === 'devices' && <DeviceSettings />}
+      {selected === 'storage' && <StorageSettings />}
     </SettingsPage>
   );
 }

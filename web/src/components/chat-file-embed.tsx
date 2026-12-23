@@ -1,11 +1,11 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Components } from 'react-markdown';
-import { ArrowUpRight, ChevronRight, FileText } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, Copy, FileText } from 'lucide-react';
 import { FileIcon } from './graphics';
 import { FileContextMenu } from './file-menu';
 import { category, humanSize, type Item } from '@/lib/files';
 import { getNodeDetails, listAncestors } from '@/lib/file-api';
-import { usePreviewUrl } from '@/lib/storage';
+import { copyText, usePreviewUrl } from '@/lib/storage';
 import { useWorkspace } from '@/lib/workspace';
 import type { Breadcrumb } from '@/lib/api/models/breadcrumb';
 import type { NodeDetails } from '@/lib/api/models/node-details';
@@ -262,12 +262,30 @@ export function ChatPathBreadcrumb({ id, label = '' }: { id: string; label?: str
   );
 }
 
+function CodeBlock({ children }: { children?: ReactNode }) {
+  return (
+    <div className="chat-code">
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label="Copy code"
+        title="Copy code"
+        onClick={() => void copyText(childrenText(children).replace(/\n$/, ''), 'Code copied')}
+      >
+        <Copy size={14} />
+      </button>
+      <pre>{children}</pre>
+    </div>
+  );
+}
+
 /**
  * Markdown components used in chat answers. Links with the folio:// scheme
  * render file/folder cards, image previews, and clickable breadcrumbs; all
  * other markup behaves like the regular Markdown renderer.
  */
 export const chatMarkdownComponents: Components = {
+  pre: ({ node: _node, children }) => <CodeBlock>{children}</CodeBlock>,
   a: ({ node: _node, href, children, ...props }) => {
     const target = parseFolioUrl(href);
     if (target) {

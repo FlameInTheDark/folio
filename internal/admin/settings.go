@@ -27,6 +27,7 @@ type Settings struct {
 	AI           AISettings           `json:"ai"`
 	Security     SecuritySettings     `json:"security"`
 	WebDAV       WebDAVSettings       `json:"webdav"`
+	Calendar     CalendarSettings     `json:"calendar"`
 }
 
 type WorkspaceSettings struct {
@@ -67,6 +68,10 @@ type SecuritySettings struct {
 }
 
 type WebDAVSettings struct {
+	Enabled bool `json:"enabled"`
+}
+
+type CalendarSettings struct {
 	Enabled bool `json:"enabled"`
 }
 
@@ -128,6 +133,7 @@ func DefaultSettings(d Defaults) Settings {
 			SessionLifetimeHours:  DefaultSessionHours,
 			ActivityRetentionDays: DefaultActivityDays,
 		},
+		Calendar: CalendarSettings{Enabled: true},
 	}
 }
 
@@ -292,6 +298,7 @@ type PublicInstance struct {
 	Versioning               bool   `json:"versioning"`
 	RequireMFA               bool   `json:"require_mfa"`
 	WebDAVEnabled            bool   `json:"webdav_enabled"`
+	CalendarEnabled          bool   `json:"calendar_enabled"`
 }
 
 func (s Settings) Public() PublicInstance {
@@ -308,5 +315,6 @@ func (s Settings) Public() PublicInstance {
 		Versioning:               s.Storage.Versioning,
 		RequireMFA:               s.Security.RequireMFA,
 		WebDAVEnabled:            s.WebDAV.Enabled,
+		CalendarEnabled:          s.Calendar.Enabled,
 	}
 }

@@ -763,11 +763,17 @@ func (r *PreparedChat) Execute(ctx context.Context, emit func(Event) error) erro
 	runCtx := withRequestState(ctx, state)
 	select {
 	case svc.limiter <- struct{}{}:
-		defer func() { <-svc.limiter }()
-	case <-ctx.Done():
-		_, _ = svc.finishRun(r, "cancelled", "", "", nil, nil, Usage{}, ctx)
-		return ctx.Err()
+	default:
+		_ = emit(Event{Name: "status", Data: StatusEvent{Stage: "queued"}})
+		select {
+		case svc.limiter <- struct{}{}:
+		case <-ctx.Done():
+			_, _ = svc.finishRun(r, "cancelled", "", "", nil, nil, Usage{}, ctx)
+			return ctx.Err()
+		}
 	}
+	defer func() { <-svc.limiter }()
+	_ = emit(Event{Name: "status", Data: StatusEvent{Stage: "thinking"}})
 	answer, usage, runErr := svc.runModel(runCtx, r, state, emit)
 	citations := state.citationsList()
 	traces := state.tracesList()

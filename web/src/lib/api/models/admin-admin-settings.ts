@@ -34,6 +34,7 @@ import type { AdminWorkspaceSettings } from './admin-workspace-settings';
 
 export interface AdminAdminSettings {
     'ai'?: AdminAISettings;
+    'calendar'?: { enabled?: boolean };
     'registration'?: AdminRegistrationSettings;
     'security'?: AdminSecuritySettings;
     'storage'?: AdminStorageSettings;

@@ -4,93 +4,27 @@ import (
 	"context"
 	"errors"
 	"strconv"
-	"strings"
-	"time"
 
-	adminservice "github.com/FlameInTheDark/folio/internal/admin"
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
-	"github.com/FlameInTheDark/folio/internal/database/users"
 	webdavsvc "github.com/FlameInTheDark/folio/internal/webdav"
 	"github.com/gofiber/fiber/v3"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Entity struct {
-	pool    *pgxpool.Pool
-	admin   *adminservice.Service
-	creds   *webdavsvc.CredentialStore
-	users   *users.Queries
-	baseURL string
-}
-
-func New(pool *pgxpool.Pool, adminService *adminservice.Service, creds *webdavsvc.CredentialStore) *Entity {
-	baseURL := ""
-	if adminService != nil {
-		baseURL = strings.TrimRight(adminService.PublicURL(), "/")
-	}
-	return &Entity{pool: pool, admin: adminService, creds: creds, users: users.New(pool), baseURL: baseURL}
-}
-
-func (e *Entity) Name() string { return "webdav" }
-
-func (e *Entity) Register(r fiber.Router) {
-	r.Get("/status", e.Status)
-	r.Get("/credentials", e.ListCredentials)
-	r.Post("/credentials", e.CreateCredential)
-	r.Delete("/credentials/:id<int>", e.DeleteCredential)
-}
-
-type StatusResponse struct {
-	Enabled  bool   `json:"enabled"`
-	URL      string `json:"url"`
-	Username string `json:"username"`
-}
-
-type CredentialItem struct {
-	ID         string     `json:"id" example:"7284105190000001024"`
-	Label      string     `json:"label" example:"Work laptop"`
-	ReadOnly   bool       `json:"read_only"`
-	CreatedAt  time.Time  `json:"created_at" swaggertype:"string" format:"date-time"`
-	LastUsedAt *time.Time `json:"last_used_at,omitempty" swaggertype:"string" format:"date-time"`
-}
-
-type CredentialListResponse struct {
-	Items []CredentialItem `json:"items"`
-}
-
-type CreateCredentialRequest struct {
-	Label    string `json:"label" example:"Work laptop"`
-	ReadOnly bool   `json:"read_only" example:"false"`
-}
-
-type CreateCredentialResponse struct {
-	ID         string     `json:"id" example:"7284105190000001024"`
-	Label      string     `json:"label" example:"Work laptop"`
-	ReadOnly   bool       `json:"read_only"`
-	CreatedAt  time.Time  `json:"created_at" swaggertype:"string" format:"date-time"`
-	LastUsedAt *time.Time `json:"last_used_at,omitempty" swaggertype:"string" format:"date-time"`
-	Password   string     `json:"password" example:"folio_dav_..."`
-	URL        string     `json:"url" example:"https://folio.example.com/dav/"`
-	Username   string     `json:"username" example:"user@example.com"`
-}
-
-func (e *Entity) enabled(ctx context.Context) bool {
+func (e *Entity) featureStatus(ctx context.Context) (webdavEnabled, calendarEnabled bool) {
 	if e.admin == nil {
-		return false
+		return false, false
 	}
 	settings, err := e.admin.GetSettings(ctx)
 	if err != nil {
-		return false
+		return false, false
 	}
-	return settings.WebDAV.Enabled
+	return settings.WebDAV.Enabled, settings.Calendar.Enabled
 }
 
-func toCredentialItem(c webdavsvc.Credential) CredentialItem {
-	return CredentialItem{
-		ID: strconv.FormatInt(c.ID, 10), Label: c.Label, ReadOnly: c.ReadOnly,
-		CreatedAt: c.CreatedAt, LastUsedAt: c.LastUsedAt,
-	}
+func (e *Entity) enabled(ctx context.Context) bool {
+	webdavEnabled, calendarEnabled := e.featureStatus(ctx)
+	return webdavEnabled || calendarEnabled
 }
 
 // Status returns WebDAV availability and connection details
@@ -107,10 +41,16 @@ func (e *Entity) Status(c fiber.Ctx) error {
 	uid := auth.UserIDFrom(c)
 	user, err := e.users.GetUserByID(c.Context(), uid)
 	if err != nil {
-		return api.Error(c, fiber.StatusInternalServerError, "unable to load user")
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToLoadUser)
 	}
+	webdavEnabled, calendarEnabled := e.featureStatus(c.Context())
 	return c.JSON(StatusResponse{
-		Enabled: e.enabled(c.Context()), URL: e.baseURL + "/dav/", Username: user.Email,
+		Enabled:         webdavEnabled || calendarEnabled,
+		WebDAVEnabled:   webdavEnabled,
+		CalendarEnabled: calendarEnabled,
+		URL:             e.baseURL + "/dav/",
+		CalDAVURL:       e.baseURL + "/caldav/",
+		Username:        user.Email,
 	})
 }
 
@@ -128,7 +68,7 @@ func (e *Entity) ListCredentials(c fiber.Ctx) error {
 	uid := auth.UserIDFrom(c)
 	rows, err := e.creds.List(c.Context(), uid)
 	if err != nil {
-		return api.Error(c, fiber.StatusInternalServerError, "unable to list WebDAV passwords")
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToListCredentials)
 	}
 	items := make([]CredentialItem, 0, len(rows))
 	for _, row := range rows {
@@ -154,28 +94,34 @@ func (e *Entity) ListCredentials(c fiber.Ctx) error {
 func (e *Entity) CreateCredential(c fiber.Ctx) error {
 	uid := auth.UserIDFrom(c)
 	if !e.enabled(c.Context()) {
-		return api.Error(c, fiber.StatusNotFound, "WebDAV is disabled")
+		return api.Error(c, fiber.StatusNotFound, ErrDisabled)
 	}
 	param := new(CreateCredentialRequest)
 	if err := c.Bind().Body(param); err != nil {
-		return api.Error(c, fiber.StatusBadRequest, "invalid request")
+		return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
 	}
 	cred, password, err := e.creds.Create(c.Context(), uid, param.Label, param.ReadOnly)
 	if err != nil {
 		if errors.Is(err, webdavsvc.ErrCredential) {
-			return api.Error(c, fiber.StatusBadRequest, "enter a label between 1 and 80 characters")
+			return api.Error(c, fiber.StatusBadRequest, ErrInvalidLabel)
 		}
-		return api.Error(c, fiber.StatusInternalServerError, "unable to create WebDAV password")
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToCreateCredential)
 	}
 	user, err := e.users.GetUserByID(c.Context(), uid)
 	if err != nil {
-		return api.Error(c, fiber.StatusInternalServerError, "unable to load user")
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToLoadUser)
 	}
 	item := toCredentialItem(cred)
 	return c.Status(fiber.StatusCreated).JSON(CreateCredentialResponse{
-		ID: item.ID, Label: item.Label, ReadOnly: item.ReadOnly, CreatedAt: item.CreatedAt,
-		LastUsedAt: item.LastUsedAt, Password: password,
-		URL: e.baseURL + "/dav/", Username: user.Email,
+		ID:         item.ID,
+		Label:      item.Label,
+		ReadOnly:   item.ReadOnly,
+		CreatedAt:  item.CreatedAt,
+		LastUsedAt: item.LastUsedAt,
+		Password:   password,
+		URL:        e.baseURL + "/dav/",
+		CalDAVURL:  e.baseURL + "/caldav/",
+		Username:   user.Email,
 	})
 }
 
@@ -195,15 +141,15 @@ func (e *Entity) CreateCredential(c fiber.Ctx) error {
 func (e *Entity) DeleteCredential(c fiber.Ctx) error {
 	uid := auth.UserIDFrom(c)
 	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
-	if err != nil {
-		return api.Error(c, fiber.StatusBadRequest, "invalid id")
+	if err != nil || id <= 0 {
+		return api.Error(c, fiber.StatusBadRequest, ErrInvalidID)
 	}
 	deleted, err := e.creds.Delete(c.Context(), uid, id)
 	if err != nil {
-		return api.Error(c, fiber.StatusInternalServerError, "unable to revoke WebDAV password")
+		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToRevokeCredential)
 	}
 	if !deleted {
-		return api.Error(c, fiber.StatusNotFound, "WebDAV password not found")
+		return api.Error(c, fiber.StatusNotFound, ErrCredentialNotFound)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
 }

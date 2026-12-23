@@ -20,6 +20,10 @@ type ResponseUser struct {
 	SystemAdmin bool      `json:"system_admin"`
 	MFARequired bool      `json:"mfa_required,omitempty"`
 	CreatedAt   time.Time `swaggertype:"string" format:"date-time"`
+
+	// Storage is only filled in for the current user.
+	UsedBytes  *int64 `json:"used_bytes,omitempty"`
+	QuotaBytes *int64 `json:"quota_bytes,omitempty"`
 }
 
 type ResponseUserById struct {

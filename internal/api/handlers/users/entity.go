@@ -4,6 +4,7 @@ import (
 	chatdb "github.com/FlameInTheDark/folio/internal/database/chat"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/settings"
+	storageusage "github.com/FlameInTheDark/folio/internal/database/storageeusage"
 	"github.com/FlameInTheDark/folio/internal/database/users"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,6 +15,7 @@ type Entity struct {
 	settings *settings.Queries
 	files    *dbfiles.Queries
 	chat     *chatdb.Queries
+	storage  *storageusage.Queries
 }
 
 func New(pool *pgxpool.Pool) *Entity {
@@ -22,6 +24,7 @@ func New(pool *pgxpool.Pool) *Entity {
 		settings: settings.New(pool),
 		files:    dbfiles.New(pool),
 		chat:     chatdb.New(pool),
+		storage:  storageusage.New(pool),
 	}
 }
 

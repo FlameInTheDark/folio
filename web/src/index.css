@@ -171,6 +171,36 @@
   .line-clamp-any {
     overflow-wrap: anywhere;
   }
+  .segmented {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--accent);
+  }
+  .segmented button {
+    height: 30px;
+    padding-inline: 11px;
+    border-radius: 7px;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    font-weight: 510;
+    white-space: nowrap;
+    transition:
+      color 0.15s,
+      background-color 0.15s;
+  }
+  .segmented button:hover {
+    color: var(--foreground);
+  }
+  .segmented button[aria-checked='true'] {
+    background: var(--background);
+    color: var(--foreground);
+    box-shadow: 0 1px 3px #1015211f;
+  }
+  .dark .segmented button[aria-checked='true'] {
+    background: #43464f;
+  }
   .scrollbar-hidden {
     scrollbar-width: none;
   }

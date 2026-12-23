@@ -98,7 +98,7 @@ export const timeZones: Record<string, string> = {
 
 export function dateLabel(timestamp: number, zone?: string, includeTime = false) {
   return new Date(timestamp).toLocaleString('en-US', {
-    timeZone: zone ? timeZones[zone] : undefined,
+    timeZone: zone ? (timeZones[zone] ?? zone) : undefined,
     dateStyle: 'medium',
     timeStyle: includeTime ? 'short' : undefined,
   });

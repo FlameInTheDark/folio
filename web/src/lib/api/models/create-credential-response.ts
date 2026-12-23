@@ -15,6 +15,7 @@
 
 
 export interface CreateCredentialResponse {
+    'caldav_url'?: string;
     'created_at'?: string;
     'id'?: string;
     'label'?: string;

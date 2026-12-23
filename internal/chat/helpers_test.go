@@ -71,17 +71,17 @@ func TestSummarizeCategoryTools(t *testing.T) {
 	recent := &ai.MultipartToolResponse{Output: map[string]any{
 		"files": []map[string]any{{"id": "1"}, {"id": "2"}},
 	}}
-	if got := summarizeToolResponse("list_recent_files", recent); got != "Found 2 recent file(s)" {
+	if got := summarizeToolResponse("list_recent_files", recent); got != "2 files" {
 		t.Fatalf("recent summary = %q", got)
 	}
 	starred := &ai.MultipartToolResponse{Output: map[string]any{
 		"files":   []map[string]any{{"id": "1"}},
 		"folders": []map[string]any{{"id": "2"}},
 	}}
-	if got := summarizeToolResponse("list_starred", starred); got != "Found 1 starred file(s) and 1 starred folder(s)" {
+	if got := summarizeToolResponse("list_starred", starred); got != "1 file and 1 folder" {
 		t.Fatalf("starred summary = %q", got)
 	}
-	if got := summarizeToolResponse("list_starred", &ai.MultipartToolResponse{Output: map[string]any{"files": []any{}, "folders": []any{}}}); got != "No starred items found" {
+	if got := summarizeToolResponse("list_starred", &ai.MultipartToolResponse{Output: map[string]any{"files": []any{}, "folders": []any{}}}); got != "Nothing found" {
 		t.Fatalf("empty starred summary = %q", got)
 	}
 }

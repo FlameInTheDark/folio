@@ -146,7 +146,7 @@ func (s *requestState) wrapTool(
 	toolName := params.Request.Name
 	args := argumentsToMap(params.Request.Input)
 	if err := s.emitToolEvent(emit, "tool_call", ToolCallEvent{
-		ID: id, Name: toolName, Status: "running",
+		ID: id, Name: toolName, Arguments: args, Status: "running",
 	}); err != nil {
 		return nil, err
 	}
@@ -217,65 +217,50 @@ func summarizeToolResponse(name string, resp *ai.MultipartToolResponse) string {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return ""
 	}
+	length := func(key string) int {
+		list, _ := out[key].([]any)
+		return len(list)
+	}
 	switch name {
 	case "rag_search":
-		if files, ok := out["files"].([]any); ok {
-			excerpts := 0
-			for _, raw := range files {
-				if item, ok := raw.(map[string]any); ok {
-					if list, ok := item["excerpts"].([]any); ok {
-						excerpts += len(list)
-					}
-				}
+		files, _ := out["files"].([]any)
+		excerpts := 0
+		for _, raw := range files {
+			if item, ok := raw.(map[string]any); ok {
+				list, _ := item["excerpts"].([]any)
+				excerpts += len(list)
 			}
-			return fmt.Sprintf("Retrieved %d passage(s) from %d file(s)", excerpts, len(files))
 		}
-		return "Retrieved passages"
-	case "search_files":
-		files, _ := out["files"].([]any)
-		folders, _ := out["folders"].([]any)
-		if len(folders) > 0 {
-			return fmt.Sprintf("Found %d file(s) and %d folder(s)", len(files), len(folders))
+		if excerpts == 0 {
+			return "Nothing found"
 		}
-		return fmt.Sprintf("Found %d file(s)", len(files))
-	case "list_recent_files":
-		if files, ok := out["files"].([]any); ok {
-			return fmt.Sprintf("Found %d recent file(s)", len(files))
+		return countLabel(excerpts, "passage") + " from " + countLabel(len(files), "file")
+	case "search_files", "list_recent_files", "list_starred":
+		files, folders := length("files"), length("folders")
+		switch {
+		case files+folders == 0:
+			return "Nothing found"
+		case folders == 0:
+			return countLabel(files, "file")
+		case files == 0:
+			return countLabel(folders, "folder")
 		}
-		return "Listed recent files"
-	case "list_starred":
-		files, _ := out["files"].([]any)
-		folders, _ := out["folders"].([]any)
-		if len(files)+len(folders) == 0 {
-			return "No starred items found"
-		}
-		if len(folders) > 0 {
-			return fmt.Sprintf("Found %d starred file(s) and %d starred folder(s)", len(files), len(folders))
-		}
-		return fmt.Sprintf("Found %d starred file(s)", len(files))
+		return countLabel(files, "file") + " and " + countLabel(folders, "folder")
 	case "list_folder":
-		if items, ok := out["items"].([]any); ok {
-			return fmt.Sprintf("Listed %d item(s)", len(items))
-		}
-		return "Listed folder"
+		return countLabel(length("items"), "item")
 	case "read_file":
-		if attached, ok := out["audio_attached"].(bool); ok && attached {
-			return "Loaded audio for listening"
+		if excerpts := length("excerpts"); excerpts > 0 {
+			return countLabel(excerpts, "passage")
 		}
-		if attached, ok := out["image_attached"].(bool); ok && attached {
-			return "Loaded image for vision"
-		}
-		if excerpts, ok := out["excerpts"].([]any); ok {
-			return fmt.Sprintf("Read %d excerpt(s)", len(excerpts))
-		}
-		return "Read file"
-	case "get_file_details":
-		return "Read file details"
-	case "get_storage_usage":
-		return "Read storage usage"
-	default:
-		return "Completed"
 	}
+	return ""
+}
+
+func countLabel(count int, noun string) string {
+	if count == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", count, noun)
 }
 
 func (s *Service) toolMiddleware(state *requestState, emit func(Event) error) ai.Middleware {

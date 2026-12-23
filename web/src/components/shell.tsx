@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import {
   Bell,
   BellOff,
+  CalendarDays,
   CheckCheck,
   ChevronDown,
   Clock3,
@@ -46,6 +47,7 @@ import './shell.css';
 
 const mainNav: [Page, LucideIcon][] = [
   ['files', FolderClosed],
+  ['calendar', CalendarDays],
   ['ai', Sparkles],
   ['recent', Clock3],
   ['starred', Star],
@@ -149,7 +151,9 @@ function Sidebar({ mobile = false }: { mobile?: boolean }) {
       </div>
       <div className="rail-body scrollbar-hidden">
         <nav className="rail-group" aria-label="Workspace">
-          {mainNav.filter(([dest]) => dest !== 'ai' || admin.ai).map(link)}
+          {mainNav
+            .filter(([dest]) => (dest !== 'ai' || admin.ai) && (dest !== 'calendar' || admin.calendar))
+            .map(link)}
         </nav>
         <div className="rail-rule" />
         <div className="rail-group">
@@ -386,8 +390,11 @@ function Topbar() {
   );
 }
 
+/** Pages that manage their own sections: remounting them would drop drafts and running answers. */
+const steadyPages: Page[] = ['ai', 'settings', 'admin'];
+
 export function AppShell({ children }: { children: ReactNode }) {
-  const { route, collapsed, drawer, setDrawer } = useWorkspace();
+  const { page, route, collapsed, drawer, setDrawer } = useWorkspace();
   return (
     <div className={cn('app-shell', collapsed && 'compact')}>
       <aside className="desktop-sidebar">
@@ -409,7 +416,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main className="min-h-0 flex-1 overflow-y-auto" id="workspace">
           <motion.div
             className="h-full"
-            key={route}
+            key={steadyPages.includes(page) ? page : route}
             initial={{ opacity: 0, y: 5 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.24, ease: 'easeOut' }}

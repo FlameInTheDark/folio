@@ -313,7 +313,9 @@ func (e *Entity) StreamMessage(c fiber.Ctx) error {
 			return true
 		}
 
-		ticker := time.NewTicker(15 * time.Second)
+		// Writing is the only way to notice that the client is gone, so ping often
+		// enough that a stopped answer does not keep the conversation busy.
+		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {
