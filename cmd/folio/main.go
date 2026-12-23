@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -22,9 +24,11 @@ import (
 	"github.com/FlameInTheDark/folio/internal/api/handlers/nodes"
 	searchhandler "github.com/FlameInTheDark/folio/internal/api/handlers/search"
 	"github.com/FlameInTheDark/folio/internal/api/handlers/users"
+	webdavhandler "github.com/FlameInTheDark/folio/internal/api/handlers/webdav"
 	wopihandler "github.com/FlameInTheDark/folio/internal/api/handlers/wopi"
 	chatservice "github.com/FlameInTheDark/folio/internal/chat"
 	"github.com/FlameInTheDark/folio/internal/database"
+	"github.com/FlameInTheDark/folio/internal/drive"
 	"github.com/FlameInTheDark/folio/internal/filesearch"
 	"github.com/FlameInTheDark/folio/internal/maintenance"
 	"github.com/FlameInTheDark/folio/internal/queue/keydb"
@@ -33,6 +37,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/storage/s3"
 	"github.com/FlameInTheDark/folio/internal/vector"
 	"github.com/FlameInTheDark/folio/internal/vector/qdrant"
+	webdavsvc "github.com/FlameInTheDark/folio/internal/webdav"
 	wopisvc "github.com/FlameInTheDark/folio/internal/wopi"
 )
 
@@ -231,6 +236,15 @@ func main() {
 	maint := maintenance.New(db.Pool, adminService, storage, taskQueue, ingestQueue)
 	go maint.Run(ctx)
 
+	driveService := drive.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
+	webdavHandler := webdavsvc.NewHandler(db.Pool, driveService, adminService, node)
+	webdavServer := &http.Server{
+		Addr:              cfg.WebDAV.Address,
+		Handler:           webdavHandler,
+		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+
 	server := api.NewServer()
 	server.RegisterMiddlewares(
 		cors.New(cors.Config{
@@ -255,6 +269,7 @@ func main() {
 		filesEntity,
 		searchhandler.New(db.Pool, searchEngine, searchService),
 		chathandler.New(chatService),
+		webdavhandler.New(db.Pool, adminService, webdavHandler.Credentials()),
 	)
 	if wopiService.Enabled() {
 		server.RegisterRootHandlers(wopihandler.New(db.Pool, storage, wopiService, adminService, node, taskQueue, ingestQueue))
@@ -262,10 +277,16 @@ func main() {
 	}
 	server.RegisterAuthHook(kratosCallback)
 
-	serverErr := make(chan error, 1)
+	serverErr := make(chan error, 2)
 	go func() {
 		err := server.Start(cfg.Server.Address)
 		if err != nil {
+			serverErr <- err
+		}
+	}()
+	go func() {
+		slog.Info("webdav server listening", slog.String("address", cfg.WebDAV.Address))
+		if err := webdavServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serverErr <- err
 		}
 	}()
@@ -284,6 +305,10 @@ func main() {
 	shutdownErr := server.StopWithContext(shutdownCtx)
 	if shutdownErr != nil {
 		slog.Error("error during server shutdown", slog.String("error", shutdownErr.Error()))
+		return
+	}
+	if err := webdavServer.Shutdown(shutdownCtx); err != nil {
+		slog.Error("error during webdav shutdown", slog.String("error", err.Error()))
 		return
 	}
 	slog.Info("server stopped")

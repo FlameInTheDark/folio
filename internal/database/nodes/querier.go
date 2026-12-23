@@ -11,6 +11,7 @@ import (
 type Querier interface {
 	AddFavoriteFolder(ctx context.Context, arg AddFavoriteFolderParams) error
 	AddStarredNode(ctx context.Context, arg AddStarredNodeParams) error
+	BumpNodeModified(ctx context.Context, id int64) error
 	CanReadNode(ctx context.Context, arg CanReadNodeParams) (bool, error)
 	CanWriteNode(ctx context.Context, arg CanWriteNodeParams) (bool, error)
 	CreateFileNode(ctx context.Context, arg CreateFileNodeParams) (Node, error)
@@ -39,8 +40,11 @@ type Querier interface {
 	GetReadableNodesByIDs(ctx context.Context, arg GetReadableNodesByIDsParams) ([]GetReadableNodesByIDsRow, error)
 	GetRootNode(ctx context.Context, ownerID int64) (Node, error)
 	GetShareLinkByTokenHash(ctx context.Context, tokenHash string) (ShareLink, error)
+	GetSubtreeFilesForCopy(ctx context.Context, path string) ([]GetSubtreeFilesForCopyRow, error)
 	GetUserProfileByID(ctx context.Context, id int64) (GetUserProfileByIDRow, error)
 	IsNodeInSubtree(ctx context.Context, arg IsNodeInSubtreeParams) (bool, error)
+	ListAllChildren(ctx context.Context, parentID int64) ([]Node, error)
+	ListAllSubtreeNodes(ctx context.Context, path string) ([]Node, error)
 	ListAncestors(ctx context.Context, id int64) ([]ListAncestorsRow, error)
 	ListChildFiles(ctx context.Context, arg ListChildFilesParams) ([]ListChildFilesRow, error)
 	ListChildFolders(ctx context.Context, parentID int64) ([]ListChildFoldersRow, error)
@@ -71,6 +75,7 @@ type Querier interface {
 	RemoveFavoriteFolder(ctx context.Context, arg RemoveFavoriteFolderParams) error
 	RemoveStarredNode(ctx context.Context, arg RemoveStarredNodeParams) error
 	RenameNode(ctx context.Context, arg RenameNodeParams) (Node, error)
+	RenameNodeAndKeepParent(ctx context.Context, arg RenameNodeAndKeepParentParams) (Node, error)
 	RestoreSubtree(ctx context.Context, arg RestoreSubtreeParams) error
 	SetCurrentVersion(ctx context.Context, arg SetCurrentVersionParams) error
 	SetNodeAppearance(ctx context.Context, arg SetNodeAppearanceParams) (Node, error)

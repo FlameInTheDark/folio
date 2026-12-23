@@ -161,6 +161,7 @@ services:
       dockerfile: Dockerfile
     environment:
       SERVER_ADDRESS: ":8080"
+      WEBDAV_ADDRESS: ":8081"
       DB_HOST: postgres
       DB_PASSWORD: "${APP_DB_PASSWORD}"
       DB_USERNAME: app

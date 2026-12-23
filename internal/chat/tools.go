@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
@@ -230,14 +231,28 @@ func summarizeToolResponse(name string, resp *ai.MultipartToolResponse) string {
 			return fmt.Sprintf("Retrieved %d passage(s) from %d file(s)", excerpts, len(files))
 		}
 		return "Retrieved passages"
-	case "search_files", "list_recent_files", "list_starred":
+	case "search_files":
+		files, _ := out["files"].([]any)
+		folders, _ := out["folders"].([]any)
+		if len(folders) > 0 {
+			return fmt.Sprintf("Found %d file(s) and %d folder(s)", len(files), len(folders))
+		}
+		return fmt.Sprintf("Found %d file(s)", len(files))
+	case "list_recent_files":
 		if files, ok := out["files"].([]any); ok {
-			return fmt.Sprintf("Found %d file(s)", len(files))
+			return fmt.Sprintf("Found %d recent file(s)", len(files))
 		}
-		if items, ok := out["items"].([]any); ok {
-			return fmt.Sprintf("Found %d item(s)", len(items))
+		return "Listed recent files"
+	case "list_starred":
+		files, _ := out["files"].([]any)
+		folders, _ := out["folders"].([]any)
+		if len(files)+len(folders) == 0 {
+			return "No starred items found"
 		}
-		return "Searched files"
+		if len(folders) > 0 {
+			return fmt.Sprintf("Found %d starred file(s) and %d starred folder(s)", len(files), len(folders))
+		}
+		return fmt.Sprintf("Found %d starred file(s)", len(files))
 	case "list_folder":
 		if items, ok := out["items"].([]any); ok {
 			return fmt.Sprintf("Listed %d item(s)", len(items))
@@ -286,22 +301,22 @@ func (s *Service) defineTools() {
 			"Retrieve the most relevant indexed passages (RAG) from the user's files to answer content questions. Use this when asked what documents say, to summarize or compare files, or to find facts across file contents. Returns focused excerpts with file IDs, names, excerpts, page numbers, and relevance scores.",
 			s.toolRagSearch),
 		genkit.DefineTool(s.g, "search_files",
-			"Find files by name, topic, or type. Returns matching files with short excerpts and IDs. Use this for file discovery; prefer rag_search when you need document passages to answer a content question.",
+			"Find files by name, topic, or type, and also find folders whose names match the query. Returns matching files (with IDs, short excerpts, readable paths, and breadcrumbs) and matching folders (with IDs, readable paths, and breadcrumbs). Use this to locate a named file or folder; use list_folder to browse or walk directory contents; prefer rag_search when you need document passages to answer a content question.",
 			s.toolSearchFiles),
 		genkit.DefineTool(s.g, "list_folder",
-			"List folders and files directly inside a folder. Use an empty folder_id for the user's root folder. Returns IDs, names, kinds, sizes, MIME types, and AI index status.",
+			"List folders and files directly inside a folder. Use an empty folder_id for the user's root folder, or pass a folder item's numeric id to walk into that directory. Returns IDs, kinds (folder/file), names, sizes, MIME types, AI index status, readable paths, and breadcrumbs for each item, including child folders.",
 			s.toolListFolder),
 		genkit.DefineTool(s.g, "get_file_details",
-			"Get metadata and location details for one file or folder, including breadcrumbs, size, MIME type, modification time, and index status.",
+			"Get metadata and location details for one file or folder, including its readable path, breadcrumb segments with IDs, size, MIME type, modification time, and index status.",
 			s.toolGetFileDetails),
 		genkit.DefineTool(s.g, "read_file",
 			"Read one file by its numeric ID. For text, PDF, and document files returns relevant text excerpts. For image files, attaches the image itself so you can inspect it with vision. For audio files, attaches the audio itself so you can listen and transcribe or describe what you hear. Always pass the numeric id from a listing/search result, never the file name.",
 			s.toolReadFile),
 		genkit.DefineTool(s.g, "list_recent_files",
-			"List files the user recently opened, newest first.",
+			"List or search the user's Recent files: files they recently opened, newest first. Omit query to list all recent files; pass query to filter recent files by name or path. Use this whenever the user asks about recent/recently opened files. Returns files with IDs, opened_at, readable paths, and breadcrumbs.",
 			s.toolListRecentFiles),
 		genkit.DefineTool(s.g, "list_starred",
-			"List files and folders the user has starred.",
+			"List or search the user's Starred files and folders. Omit query to list all starred items; pass query to filter starred items by name or path. Use this whenever the user asks about starred/favorite files or folders. Returns starred files and folders separately, with IDs, readable paths, and breadcrumbs.",
 			s.toolListStarred),
 		genkit.DefineTool(s.g, "get_storage_usage",
 			"Get the current user's storage usage, reserved bytes, and quota.",
@@ -449,6 +464,7 @@ func fileSnapshotMap(file FileSnapshot) map[string]any {
 		"size_bytes":   file.SizeBytes,
 		"index_status": file.IndexStatus,
 		"uploaded_at":  file.UploadedAt.Format(time.RFC3339),
+		"is_image":     isImageMime(file.MimeType),
 	}
 }
 
@@ -492,8 +508,9 @@ type readFileInput struct {
 	MaxChunks int    `json:"max_chunks,omitempty" jsonschema_description:"Maximum number of text excerpts, 1 to 8. Default 4."`
 }
 
-type listLimitInput struct {
-	Limit int `json:"limit,omitempty" jsonschema_description:"Maximum number of items to return."`
+type listCategoryInput struct {
+	Query string `json:"query,omitempty" jsonschema_description:"Optional search terms to filter by file or folder name or path. Omit to list all items in the category."`
+	Limit int    `json:"limit,omitempty" jsonschema_description:"Maximum number of items to return."`
 }
 
 type emptyInput struct{}
@@ -580,7 +597,7 @@ func (s *Service) toolRagSearch(ctx *ai.ToolContext, input ragSearchInput) (map[
 			Limit:    limit,
 		})
 		if err == nil {
-			return s.ragSearchResultPayload(state, result.Items), nil
+			return s.ragSearchResultPayload(ctx, state, result.Items), nil
 		}
 		if !errors.Is(err, filesearch.ErrAIUnavailable) && !errors.Is(err, filesearch.ErrUnableToEmbed) && !errors.Is(err, filesearch.ErrUnableToSearch) {
 			if errors.Is(err, filesearch.ErrBadRequest) || errors.Is(err, filesearch.ErrInvalidFolder) {
@@ -601,7 +618,7 @@ func (s *Service) toolRagSearch(ctx *ai.ToolContext, input ragSearchInput) (map[
 	return map[string]any{"files": files, "mode": "keyword", "kind": "rag"}, nil
 }
 
-func (s *Service) ragSearchResultPayload(state *requestState, items []filesearch.Chunk) map[string]any {
+func (s *Service) ragSearchResultPayload(ctx context.Context, state *requestState, items []filesearch.Chunk) map[string]any {
 	type group struct {
 		file     map[string]any
 		excerpts []map[string]any
@@ -624,6 +641,7 @@ func (s *Service) ragSearchResultPayload(state *requestState, items []filesearch
 		if !ok {
 			state.rememberFile(snapshot)
 			file := fileSnapshotMap(snapshot)
+			s.attachNodeLinks(ctx, state, file, snapshot.ID, string(nodes.NodeKindFile), snapshot.MimeType)
 			file["score"] = item.Score
 			g = &group{file: file, excerpts: []map[string]any{}}
 			byFile[item.FileID] = g
@@ -701,6 +719,7 @@ func (s *Service) toolSearchFiles(ctx *ai.ToolContext, input searchFilesInput) (
 		folderID = &id
 	}
 
+	matchedFolders := s.matchingFolders(ctx, state, query, folderID)
 	if s.search != nil && s.search.Available() {
 		result, err := s.search.Search(ctx, filesearch.Request{
 			UserID:   state.userID,
@@ -710,7 +729,9 @@ func (s *Service) toolSearchFiles(ctx *ai.ToolContext, input searchFilesInput) (
 			Limit:    limit,
 		})
 		if err == nil {
-			return s.searchResultPayload(ctx, state, result.Items, query), nil
+			payload := s.searchResultPayload(ctx, state, result.Items, query)
+			payload["folders"] = matchedFolders
+			return payload, nil
 		}
 		if !errors.Is(err, filesearch.ErrAIUnavailable) && !errors.Is(err, filesearch.ErrUnableToEmbed) && !errors.Is(err, filesearch.ErrUnableToSearch) {
 			if errors.Is(err, filesearch.ErrBadRequest) || errors.Is(err, filesearch.ErrInvalidFolder) {
@@ -728,7 +749,80 @@ func (s *Service) toolSearchFiles(ctx *ai.ToolContext, input searchFilesInput) (
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"files": files, "mode": "keyword"}, nil
+	return map[string]any{"files": files, "folders": matchedFolders, "mode": "keyword"}, nil
+}
+
+func (s *Service) matchingFolders(ctx context.Context, state *requestState, query string, folderID *int64) []map[string]any {
+	out := make([]map[string]any, 0)
+	if state.scope != nil && state.scope.Kind == "file" {
+		return out
+	}
+	var target nodes.Node
+	if folderID != nil {
+		node, err := s.readableNode(ctx, state, *folderID)
+		if err != nil {
+			return out
+		}
+		target = node
+	} else if state.scope != nil {
+		node, err := s.readableNode(ctx, state, state.scope.NodeID)
+		if err != nil {
+			return out
+		}
+		target = node
+	} else {
+		root, err := s.nodes.GetRootNode(ctx, state.userID)
+		if err != nil {
+			return out
+		}
+		target = root
+	}
+	stop := map[string]bool{
+		"folder": true, "folders": true, "directory": true, "directories": true, "dir": true,
+		"show": true, "list": true, "find": true, "me": true, "my": true, "the": true,
+		"a": true, "an": true, "in": true, "of": true, "with": true, "and": true,
+		"or": true, "to": true, "inside": true, "containing": true, "called": true, "named": true,
+	}
+	terms := make([]string, 0, 4)
+	for _, term := range queryTerms(query) {
+		if !stop[term] {
+			terms = append(terms, term)
+		}
+	}
+	if len(terms) == 0 {
+		return out
+	}
+	rows, err := s.nodes.ListAllSubtreeNodes(ctx, target.Path)
+	if err != nil {
+		return out
+	}
+	for _, row := range rows {
+		if row.Kind != nodes.NodeKindFolder || row.ID == target.ID || row.DeletedAt.Valid {
+			continue
+		}
+		name := strings.ToLower(row.Name)
+		matched := true
+		for _, term := range terms {
+			if !strings.Contains(name, term) {
+				matched = false
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		entry := map[string]any{
+			"id":   strconv.FormatInt(row.ID, 10),
+			"kind": string(row.Kind),
+			"name": row.Name,
+		}
+		s.attachNodeLinks(ctx, state, entry, row.ID, string(row.Kind), "")
+		out = append(out, entry)
+		if len(out) >= 10 {
+			break
+		}
+	}
+	return out
 }
 
 func (s *Service) searchResultPayload(ctx context.Context, state *requestState, items []filesearch.File, query string) map[string]any {
@@ -755,6 +849,7 @@ func (s *Service) searchResultPayload(ctx context.Context, state *requestState, 
 		snapshot := snapshotFromSearchFile(item)
 		state.rememberFile(snapshot)
 		file := fileSnapshotMap(snapshot)
+		s.attachNodeLinks(ctx, state, file, snapshot.ID, string(nodes.NodeKindFile), snapshot.MimeType)
 		file["score"] = item.Score
 		excerpts := make([]map[string]any, 0, len(item.ChunkIDs))
 		for _, chunkID := range item.ChunkIDs {
@@ -882,6 +977,7 @@ func (s *Service) keywordSearchFiles(
 		}
 		state.rememberFile(snapshot)
 		entry := fileSnapshotMap(snapshot)
+		s.attachNodeLinks(ctx, state, entry, snapshot.ID, string(nodes.NodeKindFile), snapshot.MimeType)
 		entry["score"] = hit.Score
 		entry["excerpts"] = s.loadFileExcerpts(ctx, doc.FileID, query, 2)
 		s.addMediaNote(entry, snapshot)
@@ -915,15 +1011,29 @@ func slicesSortChunks[T any](items []T, less func(a, b T) bool) {
 
 func queryTerms(query string) []string {
 	fields := strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
-		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 	terms := make([]string, 0, len(fields))
 	for _, field := range fields {
-		if len(field) >= 2 {
+		if len([]rune(field)) >= 2 {
 			terms = append(terms, field)
 		}
 	}
 	return terms
+}
+
+func matchesCategoryQuery(query, name, path string) bool {
+	terms := queryTerms(query)
+	if len(terms) == 0 {
+		return true
+	}
+	haystack := strings.ToLower(name + " " + path)
+	for _, term := range terms {
+		if !strings.Contains(haystack, term) {
+			return false
+		}
+	}
+	return true
 }
 
 func dbfilesGetFileChunksParams(nodeID int64) dbfiles.GetFileChunksParams {
@@ -998,8 +1108,10 @@ func (s *Service) toolListFolder(ctx *ai.ToolContext, input listFolderInput) (ma
 		if row.SizeBytes != nil {
 			item["size_bytes"] = *row.SizeBytes
 		}
+		mimeType := ""
 		if row.MimeType != nil {
-			item["mime_type"] = *row.MimeType
+			mimeType = *row.MimeType
+			item["mime_type"] = mimeType
 		}
 		if row.Icon != nil {
 			item["icon"] = *row.Icon
@@ -1008,15 +1120,11 @@ func (s *Service) toolListFolder(ctx *ai.ToolContext, input listFolderInput) (ma
 			item["color"] = *row.Color
 		}
 		if row.Kind == nodes.NodeKindFile {
-			mimeType := ""
-			if row.MimeType != nil {
-				mimeType = *row.MimeType
-			}
 			size := int64(0)
 			if row.SizeBytes != nil {
 				size = *row.SizeBytes
 			}
-			state.rememberFile(FileSnapshot{
+			snapshot := FileSnapshot{
 				ID:          row.ID,
 				Name:        row.Name,
 				FileType:    searchengine.FileType(mimeType, row.Name),
@@ -1025,18 +1133,30 @@ func (s *Service) toolListFolder(ctx *ai.ToolContext, input listFolderInput) (ma
 				SizeBytes:   size,
 				IndexStatus: row.IndexStatus,
 				UploadedAt:  row.ModifiedAt.Time,
-			})
+			}
+			state.rememberFile(snapshot)
 		}
+		s.attachNodeLinks(ctx, state, item, row.ID, string(row.Kind), mimeType)
 		items = append(items, item)
 	}
+	pathInfo := s.pathInfoForNode(ctx, state.userID, target.ID)
+	folderName := target.Name
+	if target.Kind == nodes.NodeKindRoot {
+		folderName = "My files"
+	}
+	folder := map[string]any{
+		"id":          strconv.FormatInt(target.ID, 10),
+		"kind":        string(target.Kind),
+		"name":        folderName,
+		"path":        pathInfo.Path,
+		"breadcrumbs": pathInfo.Crumbs,
+		"is_folder":   true,
+	}
 	return map[string]any{
-		"folder": map[string]any{
-			"id":   strconv.FormatInt(target.ID, 10),
-			"kind": string(target.Kind),
-			"name": target.Name,
-		},
+		"folder":    folder,
 		"items":     items,
 		"truncated": truncated,
+		"walk_hint": "Pass any folder item's id as folder_id to list_folder to walk into that directory.",
 	}, nil
 }
 
@@ -1052,27 +1172,23 @@ func (s *Service) toolGetFileDetails(ctx *ai.ToolContext, input getFileDetailsIn
 		}
 		return nil, failTool(ctx, err.Error())
 	}
-	breadcrumbs, err := s.nodes.ListAncestors(ctx, node.ID)
-	if err != nil {
-		breadcrumbs = nil
+	pathInfo := s.pathInfoForNode(ctx, state.userID, node.ID)
+	parents := make([]map[string]any, 0, max(0, len(pathInfo.Crumbs)-1))
+	if len(pathInfo.Crumbs) > 0 {
+		parents = append(parents, pathInfo.Crumbs[:len(pathInfo.Crumbs)-1]...)
 	}
-	parents := make([]map[string]any, 0, len(breadcrumbs))
-	for _, crumb := range breadcrumbs {
-		if crumb.ID == node.ID {
-			continue
-		}
-		parents = append(parents, map[string]any{
-			"id":   strconv.FormatInt(crumb.ID, 10),
-			"name": crumb.Name,
-			"kind": string(crumb.Kind),
-		})
+	displayName := node.Name
+	if node.Kind == nodes.NodeKindRoot {
+		displayName = "My files"
 	}
 	out := map[string]any{
 		"id":          strconv.FormatInt(node.ID, 10),
 		"kind":        string(node.Kind),
-		"name":        node.Name,
+		"name":        displayName,
 		"is_owner":    node.OwnerID == state.userID,
 		"modified_at": node.ModifiedAt.Time.Format(time.RFC3339),
+		"path":        pathInfo.Path,
+		"breadcrumbs": pathInfo.Crumbs,
 		"parents":     parents,
 	}
 	if node.MimeType != nil {
@@ -1093,6 +1209,8 @@ func (s *Service) toolGetFileDetails(ctx *ai.ToolContext, input getFileDetailsIn
 		out["index_status"] = snapshot.IndexStatus
 		out["file_type"] = snapshot.FileType
 		out["extension"] = snapshot.Extension
+		out["is_image"] = isImageMime(snapshot.MimeType)
+		out["is_folder"] = false
 		if isImageMime(snapshot.MimeType) {
 			if s.config().VisionEnabled {
 				out["media_note"] = "This is an image. Call read_file with this file's numeric id to attach the image for visual inspection."
@@ -1108,6 +1226,10 @@ func (s *Service) toolGetFileDetails(ctx *ai.ToolContext, input getFileDetailsIn
 		} else if strings.HasPrefix(snapshot.MimeType, "video/") {
 			out["media_note"] = "Video content is not extracted as text. Only metadata is available."
 		}
+	} else {
+		out["is_folder"] = true
+		out["is_image"] = false
+		out["media_note"] = "This is a folder. Call list_folder with this folder's numeric id to see its contents."
 	}
 	return out, nil
 }
@@ -1136,8 +1258,10 @@ func (s *Service) toolReadFile(ctx *ai.ToolContext, input readFileInput) (map[st
 	if maxChunks > 8 {
 		maxChunks = 8
 	}
+	fileMap := fileSnapshotMap(snapshot)
+	s.attachNodeLinks(ctx, state, fileMap, node.ID, string(node.Kind), snapshot.MimeType)
 	result := map[string]any{
-		"file":     fileSnapshotMap(snapshot),
+		"file":     fileMap,
 		"excerpts": []map[string]any{},
 	}
 	if isImageMime(snapshot.MimeType) {
@@ -1256,7 +1380,7 @@ func (s *Service) excerptsFromRows(rows []dbfiles.GetFileChunksRow, query string
 	return out
 }
 
-func (s *Service) toolListRecentFiles(ctx *ai.ToolContext, input listLimitInput) (map[string]any, error) {
+func (s *Service) toolListRecentFiles(ctx *ai.ToolContext, input listCategoryInput) (map[string]any, error) {
 	state, err := toolState(ctx)
 	if err != nil {
 		return nil, err
@@ -1268,16 +1392,27 @@ func (s *Service) toolListRecentFiles(ctx *ai.ToolContext, input listLimitInput)
 	if limit > 20 {
 		limit = 20
 	}
+	query := strings.TrimSpace(input.Query)
+	fetchLimit := limit
+	if query != "" {
+		fetchLimit = 100
+	}
 	rows, err := s.nodes.ListRecentFilesForTool(ctx, nodes.ListRecentFilesForToolParams{
 		UserID:   state.userID,
-		PageSize: int32(limit),
+		PageSize: int32(fetchLimit),
 	})
 	if err != nil {
 		return nil, err
 	}
-	files := make([]map[string]any, 0, len(rows))
+	files := make([]map[string]any, 0, min(len(rows), limit))
 	for _, row := range rows {
+		if len(files) >= limit {
+			break
+		}
 		if !inScope(state.scope, row.Path, row.ID) {
+			continue
+		}
+		if !matchesCategoryQuery(query, row.Name, row.Path) {
 			continue
 		}
 		mimeType := ""
@@ -1300,13 +1435,19 @@ func (s *Service) toolListRecentFiles(ctx *ai.ToolContext, input listLimitInput)
 		}
 		state.rememberFile(snapshot)
 		entry := fileSnapshotMap(snapshot)
+		s.attachNodeLinks(ctx, state, entry, snapshot.ID, string(nodes.NodeKindFile), snapshot.MimeType)
+		entry["kind"] = string(nodes.NodeKindFile)
 		entry["opened_at"] = row.OpenedAt.Time.Format(time.RFC3339)
 		files = append(files, entry)
 	}
-	return map[string]any{"files": files}, nil
+	out := map[string]any{"files": files, "category": "recent"}
+	if query != "" {
+		out["query"] = query
+	}
+	return out, nil
 }
 
-func (s *Service) toolListStarred(ctx *ai.ToolContext, input listLimitInput) (map[string]any, error) {
+func (s *Service) toolListStarred(ctx *ai.ToolContext, input listCategoryInput) (map[string]any, error) {
 	state, err := toolState(ctx)
 	if err != nil {
 		return nil, err
@@ -1318,16 +1459,28 @@ func (s *Service) toolListStarred(ctx *ai.ToolContext, input listLimitInput) (ma
 	if limit > 30 {
 		limit = 30
 	}
+	query := strings.TrimSpace(input.Query)
+	fetchLimit := limit
+	if query != "" {
+		fetchLimit = 100
+	}
 	rows, err := s.nodes.ListStarredNodesForTool(ctx, nodes.ListStarredNodesForToolParams{
 		UserID:   state.userID,
-		PageSize: int32(limit),
+		PageSize: int32(fetchLimit),
 	})
 	if err != nil {
 		return nil, err
 	}
-	items := make([]map[string]any, 0, len(rows))
+	files := make([]map[string]any, 0, min(len(rows), limit))
+	folders := make([]map[string]any, 0)
 	for _, row := range rows {
+		if len(files)+len(folders) >= limit {
+			break
+		}
 		if !inScope(state.scope, row.Path, row.ID) {
+			continue
+		}
+		if !matchesCategoryQuery(query, row.Name, row.Path) {
 			continue
 		}
 		item := map[string]any{
@@ -1340,8 +1493,10 @@ func (s *Service) toolListStarred(ctx *ai.ToolContext, input listLimitInput) (ma
 		if row.SizeBytes != nil {
 			item["size_bytes"] = *row.SizeBytes
 		}
+		mimeType := ""
 		if row.MimeType != nil {
-			item["mime_type"] = *row.MimeType
+			mimeType = *row.MimeType
+			item["mime_type"] = mimeType
 		}
 		if row.Icon != nil {
 			item["icon"] = *row.Icon
@@ -1350,15 +1505,11 @@ func (s *Service) toolListStarred(ctx *ai.ToolContext, input listLimitInput) (ma
 			item["color"] = *row.Color
 		}
 		if row.Kind == nodes.NodeKindFile {
-			mimeType := ""
-			if row.MimeType != nil {
-				mimeType = *row.MimeType
-			}
 			size := int64(0)
 			if row.SizeBytes != nil {
 				size = *row.SizeBytes
 			}
-			state.rememberFile(FileSnapshot{
+			snapshot := FileSnapshot{
 				ID:          row.ID,
 				Name:        row.Name,
 				FileType:    searchengine.FileType(mimeType, row.Name),
@@ -1367,11 +1518,21 @@ func (s *Service) toolListStarred(ctx *ai.ToolContext, input listLimitInput) (ma
 				SizeBytes:   size,
 				IndexStatus: row.IndexStatus,
 				UploadedAt:  row.ModifiedAt.Time,
-			})
+			}
+			state.rememberFile(snapshot)
 		}
-		items = append(items, item)
+		s.attachNodeLinks(ctx, state, item, row.ID, string(row.Kind), mimeType)
+		if row.Kind == nodes.NodeKindFolder {
+			folders = append(folders, item)
+		} else {
+			files = append(files, item)
+		}
 	}
-	return map[string]any{"items": items}, nil
+	out := map[string]any{"files": files, "folders": folders, "category": "starred"}
+	if query != "" {
+		out["query"] = query
+	}
+	return out, nil
 }
 
 func (s *Service) toolGetStorageUsage(ctx *ai.ToolContext, _ emptyInput) (map[string]any, error) {

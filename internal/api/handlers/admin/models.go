@@ -52,12 +52,17 @@ type AdminSecuritySettings struct {
 	ActivityRetentionDays int  `json:"activity_retention_days"`
 }
 
+type AdminWebDAVSettings struct {
+	Enabled bool `json:"enabled"`
+}
+
 type AdminSettings struct {
 	Workspace    AdminWorkspaceSettings    `json:"workspace"`
 	Registration AdminRegistrationSettings `json:"registration"`
 	Storage      AdminStorageSettings      `json:"storage"`
 	AI           AdminAISettings           `json:"ai"`
 	Security     AdminSecuritySettings     `json:"security"`
+	WebDAV       AdminWebDAVSettings       `json:"webdav"`
 }
 
 type AdminRequestSettings struct {
@@ -82,6 +87,7 @@ type AdminPublicInstance struct {
 	TrashRetentionDays       int    `json:"trash_retention_days"`
 	Versioning               bool   `json:"versioning"`
 	RequireMFA               bool   `json:"require_mfa"`
+	WebDAVEnabled            bool   `json:"webdav_enabled"`
 }
 
 type AdminInvitation struct {

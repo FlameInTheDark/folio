@@ -27,6 +27,9 @@ import type { AdminSecuritySettings } from './admin-security-settings';
 import type { AdminStorageSettings } from './admin-storage-settings';
 // May contain unused imports in some cases
 // @ts-ignore
+import type { AdminWebDAVSettings } from './admin-web-davsettings';
+// May contain unused imports in some cases
+// @ts-ignore
 import type { AdminWorkspaceSettings } from './admin-workspace-settings';
 
 export interface AdminAdminSettings {
@@ -34,6 +37,7 @@ export interface AdminAdminSettings {
     'registration'?: AdminRegistrationSettings;
     'security'?: AdminSecuritySettings;
     'storage'?: AdminStorageSettings;
+    'webdav'?: AdminWebDAVSettings;
     'workspace'?: AdminWorkspaceSettings;
 }
 

@@ -12,6 +12,7 @@ apis/search-api.ts
 apis/share-links-api.ts
 apis/uploads-api.ts
 apis/users-api.ts
+apis/webdav-api.ts
 base.ts
 common.ts
 configuration.ts
@@ -46,6 +47,7 @@ models/admin-admin-response-settings.ts
 models/admin-admin-security-settings.ts
 models/admin-admin-settings.ts
 models/admin-admin-storage-settings.ts
+models/admin-admin-web-davsettings.ts
 models/admin-admin-workspace-settings.ts
 models/admin-aisettings.ts
 models/admin-aistatus.ts
@@ -76,6 +78,7 @@ models/admin-response-settings.ts
 models/admin-security-settings.ts
 models/admin-settings.ts
 models/admin-storage-settings.ts
+models/admin-web-davsettings.ts
 models/admin-workspace-settings.ts
 models/api-api-error-response.ts
 models/api-error-response.ts
@@ -97,8 +100,12 @@ models/chat-scope.ts
 models/chat-tool-trace.ts
 models/chat-turn.ts
 models/chat-usage.ts
+models/create-credential-request.ts
+models/create-credential-response.ts
 models/create-file-request.ts
 models/create-folder-request.ts
+models/credential-item.ts
+models/credential-list-response.ts
 models/download-response.ts
 models/editor-capabilities.ts
 models/file-description.ts
@@ -183,6 +190,7 @@ models/share-link-download-response.ts
 models/share-link.ts
 models/start-upload-request.ts
 models/start-upload-response.ts
+models/status-response.ts
 models/text-file-response.ts
 models/tool-trace.ts
 models/trash-item.ts
@@ -199,4 +207,9 @@ models/users-upload-avatar-request.ts
 models/users-user-settings-ai.ts
 models/users-user-settings-notifications.ts
 models/users-user-settings.ts
+models/webdav-create-credential-request.ts
+models/webdav-create-credential-response.ts
+models/webdav-credential-item.ts
+models/webdav-credential-list-response.ts
+models/webdav-status-response.ts
 models/wopi-open-response.ts

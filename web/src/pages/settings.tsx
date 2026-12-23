@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronRight, Copy, KeyRound, LogOut, Monitor, Trash2, Upload } from 'lucide-react';
+import { ChevronRight, Copy, HardDrive, KeyRound, LogOut, Monitor, Plus, Trash2, Upload } from 'lucide-react';
 import type { SettingsFlow } from '@ory/client-fetch';
 import { toast } from 'sonner';
 import {
@@ -33,6 +33,18 @@ import { StorageMeter } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  createWebDAVCredential,
+  deleteWebDAVCredential,
+  getWebDAVStatus,
+  listWebDAVCredentials,
+  webdavApiError,
+  type WebDAVCredential,
+  type WebDAVCreateResult,
+  type WebDAVStatus,
+} from '@/lib/webdav';
 import { Label } from '@/components/ui/label';
 
 const sections = {
@@ -383,6 +395,286 @@ function totpInfo(flow: SettingsFlow): TotpInfo {
   return { available: nodes.length > 0, enabled, qr, secret };
 }
 
+function formatWebDAVDate(value?: string) {
+  if (!value) return 'Never';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Never';
+  return date.toLocaleString();
+}
+
+function WebDAVAccess() {
+  const [status, setStatus] = useState<WebDAVStatus | null>(null);
+  const [credentials, setCredentials] = useState<WebDAVCredential[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [label, setLabel] = useState('');
+  const [readOnly, setReadOnly] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [created, setCreated] = useState<WebDAVCreateResult | null>(null);
+  const [revoking, setRevoking] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      const [nextStatus, nextCredentials] = await Promise.all([getWebDAVStatus(), listWebDAVCredentials()]);
+      setStatus(nextStatus);
+      setCredentials(nextCredentials);
+      setError(null);
+    } catch (err) {
+      setError(webdavApiError(err, 'Could not load WebDAV access settings.'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    if (saving) return;
+    const nextLabel = label.trim();
+    if (!nextLabel) {
+      toast.error('Enter a name for this device.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await createWebDAVCredential({ label: nextLabel, read_only: readOnly });
+      setCreated(result);
+      setCreateOpen(false);
+      setLabel('');
+      setReadOnly(false);
+      await load();
+    } catch (err) {
+      toast.error(webdavApiError(err, 'Could not create a WebDAV password.'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function revoke(id: string) {
+    setRevoking(id);
+    try {
+      await deleteWebDAVCredential(id);
+      setCredentials((list) => list.filter((credential) => credential.id !== id));
+      toast.success('WebDAV password revoked');
+    } catch (err) {
+      toast.error(webdavApiError(err, 'Could not revoke the WebDAV password.'));
+    } finally {
+      setRevoking(null);
+    }
+  }
+
+  if (loading) return null;
+
+  return (
+    <>
+      <div className="mt-10 border-t pt-2" />
+      <ConfigTitle
+        title="WebDAV access"
+        subtitle="Mount your files as a network drive in Windows Explorer, macOS Finder, or a Linux file manager."
+        action={
+          status?.enabled ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setLabel('');
+                setReadOnly(false);
+                setCreateOpen(true);
+              }}
+            >
+              <Plus />
+              Add password
+            </Button>
+          ) : undefined
+        }
+      />
+      {error && (
+        <p role="alert" className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+          {error}
+        </p>
+      )}
+      {!status?.enabled ? (
+        <div className="rounded-md border bg-muted/30 px-4 py-3 text-[13px] leading-5 text-muted-foreground">
+          WebDAV is disabled by an administrator. Enable it in Admin &gt; Security to connect a network drive.
+        </div>
+      ) : (
+        <>
+          <Row label="Connection URL" hint="Use this address in your WebDAV client. HTTPS is strongly recommended.">
+            <div className="flex max-w-full items-center gap-2">
+              <code className="truncate rounded bg-muted px-2 py-1 font-mono text-[12px]">{status.url}</code>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Copy WebDAV URL"
+                onClick={() => void copyText(status.url ?? '', 'WebDAV URL copied')}
+              >
+                <Copy />
+              </Button>
+            </div>
+          </Row>
+          <Row label="Username" hint="Use your Folio email address and an app password below.">
+            <div className="flex max-w-full items-center gap-2">
+              <code className="truncate rounded bg-muted px-2 py-1 font-mono text-[12px]">{status.username}</code>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Copy WebDAV username"
+                onClick={() => void copyText(status.username ?? '', 'WebDAV username copied')}
+              >
+                <Copy />
+              </Button>
+            </div>
+          </Row>
+          <h3 className="config-section-label">App passwords</h3>
+          {credentials.length === 0 ? (
+            <div className="rounded-md border border-dashed px-4 py-4 text-[13px] text-muted-foreground">
+              No WebDAV passwords yet. Create one for each device that connects to your drive.
+            </div>
+          ) : (
+            credentials.map((credential) => (
+              <div className="config-row" key={credential.id}>
+                <HardDrive size={22} />
+                <div className="mr-auto min-w-0">
+                  <div className="flex items-center gap-2">
+                    <strong className="truncate font-[560]">{credential.label}</strong>
+                    {credential.read_only && (
+                      <span className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">Read-only</span>
+                    )}
+                  </div>
+                  <p className="truncate">
+                    Created {formatWebDAVDate(credential.created_at)} &middot; Last used{' '}
+                    {formatWebDAVDate(credential.last_used_at)}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={revoking === credential.id}
+                  onClick={() => credential.id && void revoke(credential.id)}
+                >
+                  <Trash2 />
+                  Revoke
+                </Button>
+              </div>
+            ))
+          )}
+          <p className="mt-3 text-[12px] leading-5 text-muted-foreground">
+            WebDAV passwords grant access to your files and can be used independently of two-step sign-in. Revoke any
+            password you no longer use. Windows requires HTTPS for Basic authentication.
+          </p>
+        </>
+      )}
+
+      <Dialog open={createOpen} onOpenChange={(open) => !saving && setCreateOpen(open)}>
+        <FormDialog
+          title="Add WebDAV password"
+          description="Create a separate password for a device or file manager. You will see it only once."
+          onSubmit={create}
+          submit={saving ? 'Creating...' : 'Create password'}
+          disabled={saving}
+        >
+          <div className="field">
+            <Label htmlFor="webdav-label">Device name</Label>
+            <Input
+              id="webdav-label"
+              value={label}
+              maxLength={80}
+              placeholder="Work laptop"
+              autoFocus
+              onChange={(event) => setLabel(event.target.value)}
+              required
+            />
+          </div>
+          <label className="flex items-center justify-between gap-3 rounded-md border p-3">
+            <span>
+              <strong className="block text-[13px] font-[560]">Read-only access</strong>
+              <span className="text-[12px] text-muted-foreground">Allow browsing and downloads, but block uploads, edits, moves, and deletes.</span>
+            </span>
+            <Switch aria-label="Read-only access" checked={readOnly} onCheckedChange={setReadOnly} />
+          </label>
+        </FormDialog>
+      </Dialog>
+
+      <Dialog open={Boolean(created)} onOpenChange={(open) => !open && setCreated(null)}>
+        {created && (
+          <DialogContent className="sm:max-w-[500px]">
+            <DialogHeader>
+              <DialogTitle>WebDAV password created</DialogTitle>
+              <DialogDescription>
+                Copy this password now. It is stored securely and cannot be shown again.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-4 pt-1">
+              <div className="rounded-md border bg-muted/40 p-3">
+                <p className="text-xs text-muted-foreground">Password for &ldquo;{created.label}&rdquo;</p>
+                <div className="mt-2 flex items-center gap-2">
+                  <code className="flex-1 break-all font-mono text-[13px]">{created.password}</code>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Copy WebDAV password"
+                    onClick={() => void copyText(created.password ?? '', 'WebDAV password copied')}
+                  >
+                    <Copy />
+                  </Button>
+                </div>
+              </div>
+              <div className="grid gap-2 rounded-md border p-3 text-[13px]">
+                <div className="flex items-center gap-2">
+                  <span className="w-20 shrink-0 text-muted-foreground">URL</span>
+                  <code className="min-w-0 flex-1 truncate font-mono text-[12px]">{created.url}</code>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Copy WebDAV URL"
+                    onClick={() => void copyText(created.url ?? '', 'WebDAV URL copied')}
+                  >
+                    <Copy />
+                  </Button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-20 shrink-0 text-muted-foreground">Username</span>
+                  <code className="min-w-0 flex-1 truncate font-mono text-[12px]">{created.username}</code>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Copy WebDAV username"
+                    onClick={() => void copyText(created.username ?? '', 'WebDAV username copied')}
+                  >
+                    <Copy />
+                  </Button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-20 shrink-0 text-muted-foreground">Password</span>
+                  <span className="text-muted-foreground">Shown above</span>
+                </div>
+              </div>
+              <p className="text-[12px] leading-5 text-muted-foreground">
+                In Windows Explorer choose &ldquo;Map network drive&rdquo; and enter {created.url}. On macOS Finder use Go
+                &gt; Connect to Server. On Linux use your file manager&rsquo;s &ldquo;Connect to Server&rdquo; option with
+                davs:// or dav://.
+              </p>
+              <div className="flex justify-end">
+                <Button type="button" onClick={() => setCreated(null)}>
+                  Done
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
+    </>
+  );
+}
+
 function Security() {
   const { signOut, admin, pendingSettingsFlow, setPendingSettingsFlow } = useWorkspace();
   const [password, setPassword] = useState(false);
@@ -719,6 +1011,7 @@ function Security() {
           Sign out
         </Button>
       </div>
+      <WebDAVAccess />
       <Dialog
         open={password}
         onOpenChange={(open) => {

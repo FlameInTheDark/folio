@@ -8,6 +8,7 @@ import (
 
 	chatdb "github.com/FlameInTheDark/folio/internal/database/chat"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
+	"github.com/firebase/genkit/go/ai"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -45,6 +46,43 @@ func TestMakeTitleAndNormalizeHistory(t *testing.T) {
 	}
 	if history[1].Mode != "chat" || history[1].Question != "third" {
 		t.Fatalf("unexpected second history turn: %+v", history[1])
+	}
+}
+
+func TestMatchesCategoryQuery(t *testing.T) {
+	if !matchesCategoryQuery("", "README.md", "1.2.3") {
+		t.Fatal("empty query should match all items")
+	}
+	if !matchesCategoryQuery("readme", "README.md", "1.2.3") {
+		t.Fatal("name search should be case-insensitive")
+	}
+	if !matchesCategoryQuery("Test report", "report.pdf", "My files / Test / report.pdf") {
+		t.Fatal("query should match across name and path terms")
+	}
+	if matchesCategoryQuery("budget", "README.md", "My files / README.md") {
+		t.Fatal("unrelated query should not match")
+	}
+	if terms := queryTerms("Отчёт 2026"); len(terms) != 2 {
+		t.Fatalf("queryTerms() should preserve unicode terms, got %v", terms)
+	}
+}
+
+func TestSummarizeCategoryTools(t *testing.T) {
+	recent := &ai.MultipartToolResponse{Output: map[string]any{
+		"files": []map[string]any{{"id": "1"}, {"id": "2"}},
+	}}
+	if got := summarizeToolResponse("list_recent_files", recent); got != "Found 2 recent file(s)" {
+		t.Fatalf("recent summary = %q", got)
+	}
+	starred := &ai.MultipartToolResponse{Output: map[string]any{
+		"files":   []map[string]any{{"id": "1"}},
+		"folders": []map[string]any{{"id": "2"}},
+	}}
+	if got := summarizeToolResponse("list_starred", starred); got != "Found 1 starred file(s) and 1 starred folder(s)" {
+		t.Fatalf("starred summary = %q", got)
+	}
+	if got := summarizeToolResponse("list_starred", &ai.MultipartToolResponse{Output: map[string]any{"files": []any{}, "folders": []any{}}}); got != "No starred items found" {
+		t.Fatalf("empty starred summary = %q", got)
 	}
 }
 

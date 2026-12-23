@@ -240,6 +240,41 @@ UPDATE nodes
   SET has_acl = EXISTS (SELECT 1 FROM permissions WHERE node_id = @id::bigint)
   WHERE id = @id::bigint;
 
+-- name: ListAllChildren :many
+SELECT * FROM nodes
+  WHERE parent_id = @parent_id::bigint
+  AND deleted_at IS NULL
+  ORDER BY kind, name, id;
+
+-- name: ListAllSubtreeNodes :many
+SELECT * FROM nodes
+  WHERE path <@ @path::ltree
+  AND deleted_at IS NULL
+  ORDER BY nlevel(path), kind, name, id;
+
+-- name: GetSubtreeFilesForCopy :many
+SELECT n.id, n.name, n.path, n.mime_type, n.size_bytes,
+  b.id AS blob_id, b.owner_id AS blob_owner_id, b.s3_key, b.size_bytes AS blob_size, b.mime_type AS blob_mime
+  FROM nodes n
+  JOIN file_versions v ON v.id = n.current_version_id
+  JOIN blobs b ON b.id = v.blob_id
+  WHERE n.path <@ @path::ltree
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+  ORDER BY nlevel(n.path), n.path;
+
+-- name: BumpNodeModified :exec
+UPDATE nodes
+  SET modified_at = now()
+  WHERE id = @id::bigint;
+
+-- name: RenameNodeAndKeepParent :one
+UPDATE nodes
+  SET name = @name::text,
+      modified_at = now()
+  WHERE id = @id::bigint AND kind <> 'root'
+  RETURNING *;
+
 -- name: SetParent :exec
 UPDATE nodes
   SET parent_id = @parent_id::bigint,

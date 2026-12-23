@@ -1,4 +1,4 @@
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
@@ -6,8 +6,14 @@ import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import './markdown.css';
 
+const baseProtocols = defaultSchema.protocols ?? {};
 const schema = {
   ...defaultSchema,
+  protocols: {
+    ...baseProtocols,
+    href: [...(baseProtocols.href ?? []), 'folio'],
+    src: [...(baseProtocols.src ?? []), 'folio'],
+  },
   tagNames: [
     ...(defaultSchema.tagNames ?? []),
     'abbr',
@@ -20,7 +26,7 @@ const schema = {
   ],
 };
 
-const components: Components = {
+const baseComponents: Components = {
   a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
   img: ({ node: _node, ...props }) => <img {...props} loading="lazy" decoding="async" />,
   table: ({ node: _node, ...props }) => (
@@ -30,17 +36,24 @@ const components: Components = {
   ),
 };
 
-function Markdown({ text }: { text: string }) {
+const urlTransform: UrlTransform = (url) => {
+  if (/^folio:\/\/(?:file|folder|breadcrumb|path)\/\d{1,20}$/.test(url.trim())) return url;
+  return defaultUrlTransform(url);
+};
+
+function Markdown({ text, components }: { text: string; components?: Components }) {
+  const merged = components ? { ...baseComponents, ...components } : baseComponents;
   return (
     <div className="markdown-body">
       <ReactMarkdown
+        urlTransform={urlTransform}
         remarkPlugins={[remarkGfm, remarkBreaks]}
         rehypePlugins={[
           rehypeRaw,
           [rehypeSanitize, schema],
           [rehypeHighlight, { detect: true, ignoreMissing: true }],
         ]}
-        components={components}
+        components={merged}
       >
         {text}
       </ReactMarkdown>

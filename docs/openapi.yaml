@@ -3924,6 +3924,141 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
+  /webdav/credentials:
+    get:
+      tags:
+        - webdav
+      summary: List WebDAV app passwords
+      description: Lists the current member's WebDAV app passwords without secret values.
+      operationId: listWebDAVCredentials
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialListResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    post:
+      tags:
+        - webdav
+      summary: Create WebDAV app password
+      description: Creates a per-device WebDAV password. The password is returned only once.
+      operationId: createWebDAVCredential
+      requestBody:
+        description: WebDAV app password details
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCredentialRequest'
+        required: true
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateCredentialResponse'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /webdav/credentials/{id}:
+    delete:
+      tags:
+        - webdav
+      summary: Revoke WebDAV app password
+      description: Permanently revokes one of the current member's WebDAV app passwords.
+      operationId: deleteWebDAVCredential
+      parameters:
+        - name: id
+          in: path
+          description: Credential id
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /webdav/status:
+    get:
+      tags:
+        - webdav
+      summary: Get WebDAV connection status
+      description: Returns whether WebDAV is enabled and the connection URL and username for the signed-in member.
+      operationId: getWebDAVStatus
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
 components:
   schemas:
     AdminAISettings:
@@ -4246,6 +4381,8 @@ components:
           format: int32
         versioning:
           type: boolean
+        webdav_enabled:
+          type: boolean
         workspace_name:
           type: string
     AdminRegistrationSettings:
@@ -4377,6 +4514,8 @@ components:
           $ref: '#/components/schemas/AdminSecuritySettings'
         storage:
           $ref: '#/components/schemas/AdminStorageSettings'
+        webdav:
+          $ref: '#/components/schemas/AdminWebDAVSettings'
         workspace:
           $ref: '#/components/schemas/AdminWorkspaceSettings'
     AdminStorageSettings:
@@ -4392,6 +4531,11 @@ components:
           type: integer
           format: int32
         versioning:
+          type: boolean
+    AdminWebDAVSettings:
+      type: object
+      properties:
+        enabled:
           type: boolean
     AdminWorkspaceSettings:
       type: object
@@ -4497,6 +4641,41 @@ components:
           format: date-time
         usage:
           $ref: '#/components/schemas/Usage'
+    CreateCredentialRequest:
+      type: object
+      properties:
+        label:
+          type: string
+          example: Work laptop
+        read_only:
+          type: boolean
+          example: "false"
+    CreateCredentialResponse:
+      type: object
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          example: "7284105190000001024"
+        label:
+          type: string
+          example: Work laptop
+        last_used_at:
+          type: string
+          format: date-time
+        password:
+          type: string
+          example: folio_dav_...
+        read_only:
+          type: boolean
+        url:
+          type: string
+          example: https://folio.example.com/dav/
+        username:
+          type: string
+          example: user@example.com
     CreateFileRequest:
       type: object
       properties:
@@ -4524,6 +4703,30 @@ components:
           type: string
           format: int64
           example: "7284105132478210048"
+    CredentialItem:
+      type: object
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          example: "7284105190000001024"
+        label:
+          type: string
+          example: Work laptop
+        last_used_at:
+          type: string
+          format: date-time
+        read_only:
+          type: boolean
+    CredentialListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CredentialItem'
     DownloadResponse:
       type: object
       properties:
@@ -5176,6 +5379,15 @@ components:
           example: "7284105300000005120"
         url:
           type: string
+    StatusResponse:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        url:
+          type: string
+        username:
+          type: string
     TextFileResponse:
       type: object
       properties:
@@ -5645,6 +5857,8 @@ components:
           format: int32
         versioning:
           type: boolean
+        webdav_enabled:
+          type: boolean
         workspace_name:
           type: string
     admin.AdminRegistrationSettings:
@@ -5776,6 +5990,8 @@ components:
           $ref: '#/components/schemas/AdminSecuritySettings'
         storage:
           $ref: '#/components/schemas/AdminStorageSettings'
+        webdav:
+          $ref: '#/components/schemas/AdminWebDAVSettings'
         workspace:
           $ref: '#/components/schemas/AdminWorkspaceSettings'
     admin.AdminStorageSettings:
@@ -5791,6 +6007,11 @@ components:
           type: integer
           format: int32
         versioning:
+          type: boolean
+    admin.AdminWebDAVSettings:
+      type: object
+      properties:
+        enabled:
           type: boolean
     admin.AdminWorkspaceSettings:
       type: object
@@ -6749,3 +6970,71 @@ components:
           type: boolean
         storage_alerts:
           type: boolean
+    webdav.CreateCredentialRequest:
+      type: object
+      properties:
+        label:
+          type: string
+          example: Work laptop
+        read_only:
+          type: boolean
+          example: "false"
+    webdav.CreateCredentialResponse:
+      type: object
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          example: "7284105190000001024"
+        label:
+          type: string
+          example: Work laptop
+        last_used_at:
+          type: string
+          format: date-time
+        password:
+          type: string
+          example: folio_dav_...
+        read_only:
+          type: boolean
+        url:
+          type: string
+          example: https://folio.example.com/dav/
+        username:
+          type: string
+          example: user@example.com
+    webdav.CredentialItem:
+      type: object
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          example: "7284105190000001024"
+        label:
+          type: string
+          example: Work laptop
+        last_used_at:
+          type: string
+          format: date-time
+        read_only:
+          type: boolean
+    webdav.CredentialListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CredentialItem'
+    webdav.StatusResponse:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        url:
+          type: string
+        username:
+          type: string

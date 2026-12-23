@@ -2,7 +2,9 @@ package s3
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"net/url"
 	"time"
 
 	"github.com/FlameInTheDark/folio/internal/storage"
@@ -15,7 +17,10 @@ import (
 	"github.com/pkg/errors"
 )
 
-const presignTimeout = 30 * time.Minute
+const (
+	presignTimeout     = 30 * time.Minute
+	maxSingleCopyBytes = 5 * 1024 * 1024 * 1024
+)
 
 type S3Storage struct {
 	client   *s3.Client
@@ -110,6 +115,59 @@ func (s *S3Storage) Get(ctx context.Context, object string) ([]byte, error) {
 		return nil, errors.Wrap(err, "unable to read object data")
 	}
 	return data, nil
+}
+
+func (s *S3Storage) OpenRange(ctx context.Context, object string, offset, length int64) (io.ReadCloser, error) {
+	if length == 0 {
+		return io.NopCloser(io.LimitReader(nilReader{}, 0)), nil
+	}
+	input := &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(object),
+	}
+	if offset > 0 || length > 0 {
+		r := fmt.Sprintf("bytes=%d-", offset)
+		if length > 0 {
+			r = fmt.Sprintf("bytes=%d-%d", offset, offset+length-1)
+		}
+		input.Range = aws.String(r)
+	}
+	out, err := s.client.GetObject(ctx, input)
+	if err != nil {
+		return nil, errors.Wrap(err, "unable to open object range")
+	}
+	return out.Body, nil
+}
+
+type nilReader struct{}
+
+func (nilReader) Read([]byte) (int, error) { return 0, io.EOF }
+
+func (s *S3Storage) Copy(ctx context.Context, from, to string) error {
+	if from == to {
+		return nil
+	}
+	head, err := s.Head(ctx, from)
+	if err != nil {
+		return errors.Wrap(err, "unable to inspect object for copy")
+	}
+	if head.Size <= maxSingleCopyBytes {
+		source := (&url.URL{Path: "/" + s.bucket + "/" + from}).EscapedPath()
+		_, err = s.client.CopyObject(ctx, &s3.CopyObjectInput{
+			Bucket:     aws.String(s.bucket),
+			CopySource: aws.String(source),
+			Key:        aws.String(to),
+		})
+		if err == nil {
+			return nil
+		}
+	}
+	reader, err := s.OpenRange(ctx, from, 0, -1)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	return s.Put(ctx, to, reader)
 }
 
 func (s *S3Storage) Delete(ctx context.Context, object string) error {

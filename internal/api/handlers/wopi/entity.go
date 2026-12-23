@@ -16,6 +16,7 @@ import (
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/ingest"
+	"github.com/FlameInTheDark/folio/internal/nodelocks"
 	"github.com/FlameInTheDark/folio/internal/queue"
 	fs "github.com/FlameInTheDark/folio/internal/storage"
 	wopisvc "github.com/FlameInTheDark/folio/internal/wopi"
@@ -271,28 +272,8 @@ func parseWopiTimestamp(raw string, modified pgtype.Timestamptz) bool {
 	return !parsed.UTC().Truncate(time.Second).Equal(modified.Time.UTC().Truncate(time.Second))
 }
 
-type rowQuerier interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
-
-func activeLock(ctx context.Context, query rowQuerier, nodeID int64, forUpdate bool) (string, bool, error) {
-	sql := `SELECT lock_id, expires_at FROM wopi_locks WHERE node_id = $1`
-	if forUpdate {
-		sql += ` FOR UPDATE`
-	}
-	var lockID string
-	var expires time.Time
-	err := query.QueryRow(ctx, sql, nodeID).Scan(&lockID, &expires)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	if !expires.After(time.Now()) {
-		return "", false, nil
-	}
-	return lockID, true, nil
+func activeLock(ctx context.Context, query nodelocks.Querier, nodeID int64, forUpdate bool) (nodelocks.Lock, bool, error) {
+	return nodelocks.Effective(ctx, query, nodeID, forUpdate)
 }
 
 func writeLockConflict(c fiber.Ctx, current, reason string) error {
@@ -336,8 +317,8 @@ func (h *Handler) PutFile(c fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).SendString("unable to check lock")
 	}
 	if active {
-		if lockHeader == "" || lockHeader != currentLock {
-			return writeLockConflict(c, currentLock, "lock mismatch")
+		if currentLock.Source != nodelocks.SourceWOPI || lockHeader == "" || lockHeader != currentLock.Token {
+			return writeLockConflict(c, currentLock.Token, "lock mismatch")
 		}
 	} else if blob.SizeBytes > 0 {
 		return writeLockConflict(c, "", "file must be locked before saving")
@@ -419,8 +400,8 @@ func (h *Handler) PutFile(c fiber.Ctx) error {
 			return err
 		}
 		if txActive {
-			if lockHeader == "" || lockHeader != txLock {
-				return lockConflictError{current: txLock}
+			if txLock.Source != nodelocks.SourceWOPI || lockHeader == "" || lockHeader != txLock.Token {
+				return lockConflictError{current: txLock.Token}
 			}
 		} else if blob.SizeBytes > 0 {
 			return lockConflictError{current: ""}
@@ -548,7 +529,8 @@ func (h *Handler) CheckFile(c fiber.Ctx) error {
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).SendString("invalid file id")
 	}
-	if _, status, message := h.authenticate(c, nodeID, true); status != 0 {
+	info, status, message := h.authenticate(c, nodeID, true)
+	if status != 0 {
 		return c.Status(status).SendString(message)
 	}
 	override := strings.ToUpper(strings.TrimSpace(c.Get("X-WOPI-Override")))
@@ -564,47 +546,59 @@ func (h *Handler) CheckFile(c fiber.Ctx) error {
 		if err != nil {
 			return err
 		}
-		currentLock = current
+		if active {
+			currentLock = current.Token
+		}
 		switch override {
 		case "GET_LOCK":
 			resultLock = ""
 			if active {
-				resultLock = current
+				resultLock = current.Token
 			}
 			return nil
 		case "LOCK":
 			if lockID == "" {
 				return errors.New("lock id is required")
 			}
-			if active && current != lockID {
-				if oldLock == "" || current != oldLock {
-					conflict = true
-					return nil
+			if active {
+				if current.Source != nodelocks.SourceWOPI || current.Token != lockID {
+					// A WOPI client may replace its own lock using OldLock, but it
+					// must never take over a lock created by WebDAV.
+					if current.Source != nodelocks.SourceWOPI || oldLock == "" || current.Token != oldLock {
+						conflict = true
+						return nil
+					}
 				}
 			}
-			if _, err := tx.Exec(c.Context(), `INSERT INTO wopi_locks (node_id, lock_id, expires_at, created_at)
-				VALUES ($1, $2, $3, now())
-				ON CONFLICT (node_id) DO UPDATE SET lock_id = EXCLUDED.lock_id, expires_at = EXCLUDED.expires_at, created_at = now()`, nodeID, lockID, expires); err != nil {
+			if _, err := tx.Exec(c.Context(), `DELETE FROM node_locks WHERE node_id = $1 AND source = 'wopi'`, nodeID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(c.Context(), `INSERT INTO node_locks
+				(id, node_id, owner_id, created_by, token, source, root_path, shared, recursive, owner_xml, expires_at, created_at)
+				VALUES ($1, $2, $3, $4, $5, 'wopi', '', FALSE, FALSE, '', $6, now())`,
+				h.id.Generate().Int64(), nodeID, info.node.OwnerID, info.claims.UserID, lockID, expires); err != nil {
 				return err
 			}
 			resultLock = lockID
 			return nil
 		case "REFRESH_LOCK":
-			if lockID == "" || !active || current != lockID {
+			if lockID == "" || !active || current.Source != nodelocks.SourceWOPI || current.Token != lockID {
 				conflict = true
 				return nil
 			}
-			if _, err := tx.Exec(c.Context(), `UPDATE wopi_locks SET expires_at = $2 WHERE node_id = $1`, nodeID, expires); err != nil {
+			if _, err := tx.Exec(c.Context(), `UPDATE node_locks SET expires_at = $2
+				WHERE node_id = $1 AND source = 'wopi' AND token = $3`, nodeID, expires, lockID); err != nil {
 				return err
 			}
 			resultLock = lockID
 			return nil
 		case "UNLOCK":
-			if lockID == "" || !active || current != lockID {
+			if lockID == "" || !active || current.Source != nodelocks.SourceWOPI || current.Token != lockID {
 				conflict = true
 				return nil
 			}
-			if _, err := tx.Exec(c.Context(), `DELETE FROM wopi_locks WHERE node_id = $1`, nodeID); err != nil {
+			if _, err := tx.Exec(c.Context(), `DELETE FROM node_locks
+				WHERE node_id = $1 AND source = 'wopi' AND token = $2`, nodeID, lockID); err != nil {
 				return err
 			}
 			resultLock = ""

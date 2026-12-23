@@ -21,6 +21,7 @@ import { FileContextMenu, FileMenu } from '@/components/file-menu';
 import { Empty } from '@/components/common';
 import { FileIcon } from '@/components/graphics';
 import { Markdown } from '@/components/markdown';
+import { ChatFilesContext, chatMarkdownComponents } from '@/components/chat-file-embed';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -400,9 +401,11 @@ function Exchange({
       return lookup.get(file.id) ?? snapshotToItem(file);
     })
     .filter((item): item is Item => Boolean(item?.id));
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const streaming = turn.status === 'streaming';
   const answer = turn.answer ?? '';
   const showCopy = chat && answer.trim() && !streaming;
+  const embedItems = new Map(sources.map((item) => [item.id, item]));
   return (
     <div>
       <div className="user-query">
@@ -437,7 +440,9 @@ function Exchange({
               <ToolActivity turn={turn} />
               {answer ? (
                 <div className="ai-answer">
-                  <Markdown text={answer} />
+                  <ChatFilesContext.Provider value={embedItems}>
+                    <Markdown text={answer} components={chatMarkdownComponents} />
+                  </ChatFilesContext.Provider>
                   {streaming && <span className="ai-stream-cursor" aria-hidden="true" />}
                 </div>
               ) : streaming ? (
@@ -466,9 +471,24 @@ function Exchange({
             </p>
           )}
           {chat && sources.length > 0 && (
-            <div className="mt-5 text-[13px] font-medium text-muted-foreground">Sources</div>
+            <div className="chat-sources">
+              <button
+                type="button"
+                className="chat-sources-toggle"
+                aria-expanded={sourcesOpen}
+                onClick={() => setSourcesOpen((open) => !open)}
+              >
+                <span>Sources</span>
+                <span className="chat-sources-count">{sources.length}</span>
+                <ChevronDown
+                  size={16}
+                  className={sourcesOpen ? 'rotate-180 transition-transform' : 'transition-transform'}
+                />
+              </button>
+              {sourcesOpen && <Sources items={sources} chat={chat} />}
+            </div>
           )}
-          {!!sources.length && <Sources items={sources} chat={chat} />}
+          {!chat && !!sources.length && <Sources items={sources} chat={chat} />}
         </div>
       </motion.div>
     </div>

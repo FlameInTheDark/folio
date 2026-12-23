@@ -23,6 +23,13 @@
         reverse_proxy backend:8080
     }
 
+    @webdav path /dav /dav/*
+    handle @webdav {
+        reverse_proxy backend:8081 {
+            flush_interval -1
+        }
+    }
+
     handle {
         root * /srv
         try_files {path} /index.html

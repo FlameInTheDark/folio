@@ -99,6 +99,9 @@ type FullSettings = {
     session_lifetime_hours: number;
     activity_retention_days: number;
   };
+  webdav: {
+    enabled: boolean;
+  };
 };
 
 function normalizeSettings(raw?: AdminSettings): FullSettings {
@@ -143,6 +146,9 @@ function normalizeSettings(raw?: AdminSettings): FullSettings {
       require_mfa: raw?.security?.require_mfa ?? false,
       session_lifetime_hours: raw?.security?.session_lifetime_hours ?? 720,
       activity_retention_days: raw?.security?.activity_retention_days ?? 90,
+    },
+    webdav: {
+      enabled: raw?.webdav?.enabled ?? false,
     },
   };
 }
@@ -1284,6 +1290,12 @@ function Access({
           numericOptions([30, 60, 90, 180, 365, 730], 'days'),
           String(draft.security.activity_retention_days),
         )}
+      />
+      <ToggleRow
+        label="WebDAV access"
+        hint="Allow members to mount their personal drive as a network drive using per-device app passwords. Off by default."
+        value={draft.webdav.enabled}
+        change={(enabled) => setDraft({ ...draft, webdav: { ...draft.webdav, enabled } })}
       />
       <SaveRow dirty={dirty} reset={reset} saving={saving} />
     </form>

@@ -1155,8 +1155,16 @@ func (q *Queries) NextVersionNo(ctx context.Context, nodeID int64) (int32, error
 
 const nodeHasActiveLock = `-- name: NodeHasActiveLock :one
 SELECT EXISTS(
-    SELECT 1 FROM wopi_locks
-    WHERE node_id = $1::bigint AND expires_at > now()
+    SELECT 1
+    FROM node_locks l
+    JOIN nodes locked_node ON locked_node.id = l.node_id
+    JOIN nodes target ON target.id = $1::bigint
+    WHERE l.expires_at > now()
+      AND l.owner_id = target.owner_id
+      AND (
+          l.node_id = target.id
+          OR (l.recursive AND locked_node.path @> target.path)
+      )
 ) AS locked
 `
 
@@ -1323,11 +1331,16 @@ func (q *Queries) SetFileVersionIndexStatus(ctx context.Context, arg SetFileVers
 const subtreeHasActiveLock = `-- name: SubtreeHasActiveLock :one
 SELECT EXISTS(
     SELECT 1
-    FROM wopi_locks w
-    JOIN nodes locked_node ON locked_node.id = w.node_id
+    FROM node_locks l
+    JOIN nodes locked_node ON locked_node.id = l.node_id
     JOIN nodes target ON target.id = $1::bigint
-    WHERE w.expires_at > now()
-      AND locked_node.path <@ target.path
+    WHERE l.expires_at > now()
+      AND l.owner_id = target.owner_id
+      AND (
+          locked_node.id = target.id
+          OR locked_node.path <@ target.path
+          OR (l.recursive AND locked_node.path @> target.path)
+      )
 ) AS locked
 `
 

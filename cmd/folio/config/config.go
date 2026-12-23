@@ -23,6 +23,7 @@ type Config struct {
 	AISearch      AISearchConfig   `yaml:"ai_search"`
 	Chat          ChatConfig       `yaml:"chat"`
 	WOPI          WOPIConfig       `yaml:"wopi"`
+	WebDAV        WebDAVConfig     `yaml:"webdav"`
 	EncryptionKey string           `yaml:"encryption_key" env:"APP_ENCRYPTION_KEY" env-default:"CHANGE-ME-encryption-key-change-in-production"`
 }
 
@@ -114,6 +115,10 @@ type ChatConfig struct {
 	Temperature           float64 `yaml:"temperature" env:"CHAT_TEMPERATURE" env-default:"0.2"`
 	MaxOutputTokens       int     `yaml:"max_output_tokens" env:"CHAT_MAX_OUTPUT_TOKENS" env-default:"1024"`
 	NumCtx                int     `yaml:"num_ctx" env:"CHAT_NUM_CTX" env-default:"8192"`
+}
+
+type WebDAVConfig struct {
+	Address string `yaml:"address" env:"WEBDAV_ADDRESS" env-default:":8081"`
 }
 
 type WOPIConfig struct {

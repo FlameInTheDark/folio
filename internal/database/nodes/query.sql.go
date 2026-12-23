@@ -43,6 +43,17 @@ func (q *Queries) AddStarredNode(ctx context.Context, arg AddStarredNodeParams) 
 	return err
 }
 
+const bumpNodeModified = `-- name: BumpNodeModified :exec
+UPDATE nodes
+  SET modified_at = now()
+  WHERE id = $1::bigint
+`
+
+func (q *Queries) BumpNodeModified(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, bumpNodeModified, id)
+	return err
+}
+
 const canReadNode = `-- name: CanReadNode :one
 SELECT EXISTS (
   SELECT 1 FROM nodes n
@@ -901,6 +912,62 @@ func (q *Queries) GetShareLinkByTokenHash(ctx context.Context, tokenHash string)
 	return i, err
 }
 
+const getSubtreeFilesForCopy = `-- name: GetSubtreeFilesForCopy :many
+SELECT n.id, n.name, n.path, n.mime_type, n.size_bytes,
+  b.id AS blob_id, b.owner_id AS blob_owner_id, b.s3_key, b.size_bytes AS blob_size, b.mime_type AS blob_mime
+  FROM nodes n
+  JOIN file_versions v ON v.id = n.current_version_id
+  JOIN blobs b ON b.id = v.blob_id
+  WHERE n.path <@ $1::ltree
+  AND n.kind = 'file'
+  AND n.deleted_at IS NULL
+  ORDER BY nlevel(n.path), n.path
+`
+
+type GetSubtreeFilesForCopyRow struct {
+	ID          int64
+	Name        string
+	Path        string
+	MimeType    *string
+	SizeBytes   *int64
+	BlobID      int64
+	BlobOwnerID int64
+	S3Key       string
+	BlobSize    int64
+	BlobMime    string
+}
+
+func (q *Queries) GetSubtreeFilesForCopy(ctx context.Context, path string) ([]GetSubtreeFilesForCopyRow, error) {
+	rows, err := q.db.Query(ctx, getSubtreeFilesForCopy, path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetSubtreeFilesForCopyRow{}
+	for rows.Next() {
+		var i GetSubtreeFilesForCopyRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Path,
+			&i.MimeType,
+			&i.SizeBytes,
+			&i.BlobID,
+			&i.BlobOwnerID,
+			&i.S3Key,
+			&i.BlobSize,
+			&i.BlobMime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getUserProfileByID = `-- name: GetUserProfileByID :one
 SELECT id, name, email, system_admin, disabled_at
 FROM users
@@ -951,6 +1018,94 @@ func (q *Queries) IsNodeInSubtree(ctx context.Context, arg IsNodeInSubtreeParams
 	var allowed bool
 	err := row.Scan(&allowed)
 	return allowed, err
+}
+
+const listAllChildren = `-- name: ListAllChildren :many
+SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at FROM nodes
+  WHERE parent_id = $1::bigint
+  AND deleted_at IS NULL
+  ORDER BY kind, name, id
+`
+
+func (q *Queries) ListAllChildren(ctx context.Context, parentID int64) ([]Node, error) {
+	rows, err := q.db.Query(ctx, listAllChildren, parentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Node{}
+	for rows.Next() {
+		var i Node
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.ParentID,
+			&i.Name,
+			&i.Kind,
+			&i.Path,
+			&i.CurrentVersionID,
+			&i.DeletedAt,
+			&i.Icon,
+			&i.Color,
+			&i.SizeBytes,
+			&i.MimeType,
+			&i.ModifiedAt,
+			&i.HasAcl,
+			&i.PurgeAfter,
+			&i.IndexedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAllSubtreeNodes = `-- name: ListAllSubtreeNodes :many
+SELECT id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at FROM nodes
+  WHERE path <@ $1::ltree
+  AND deleted_at IS NULL
+  ORDER BY nlevel(path), kind, name, id
+`
+
+func (q *Queries) ListAllSubtreeNodes(ctx context.Context, path string) ([]Node, error) {
+	rows, err := q.db.Query(ctx, listAllSubtreeNodes, path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Node{}
+	for rows.Next() {
+		var i Node
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.ParentID,
+			&i.Name,
+			&i.Kind,
+			&i.Path,
+			&i.CurrentVersionID,
+			&i.DeletedAt,
+			&i.Icon,
+			&i.Color,
+			&i.SizeBytes,
+			&i.MimeType,
+			&i.ModifiedAt,
+			&i.HasAcl,
+			&i.PurgeAfter,
+			&i.IndexedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAncestors = `-- name: ListAncestors :many
@@ -2302,6 +2457,43 @@ type RenameNodeParams struct {
 
 func (q *Queries) RenameNode(ctx context.Context, arg RenameNodeParams) (Node, error) {
 	row := q.db.QueryRow(ctx, renameNode, arg.Name, arg.ID)
+	var i Node
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.ParentID,
+		&i.Name,
+		&i.Kind,
+		&i.Path,
+		&i.CurrentVersionID,
+		&i.DeletedAt,
+		&i.Icon,
+		&i.Color,
+		&i.SizeBytes,
+		&i.MimeType,
+		&i.ModifiedAt,
+		&i.HasAcl,
+		&i.PurgeAfter,
+		&i.IndexedAt,
+	)
+	return i, err
+}
+
+const renameNodeAndKeepParent = `-- name: RenameNodeAndKeepParent :one
+UPDATE nodes
+  SET name = $1::text,
+      modified_at = now()
+  WHERE id = $2::bigint AND kind <> 'root'
+  RETURNING id, owner_id, parent_id, name, kind, path, current_version_id, deleted_at, icon, color, size_bytes, mime_type, modified_at, has_acl, purge_after, indexed_at
+`
+
+type RenameNodeAndKeepParentParams struct {
+	Name string
+	ID   int64
+}
+
+func (q *Queries) RenameNodeAndKeepParent(ctx context.Context, arg RenameNodeAndKeepParentParams) (Node, error) {
+	row := q.db.QueryRow(ctx, renameNodeAndKeepParent, arg.Name, arg.ID)
 	var i Node
 	err := row.Scan(
 		&i.ID,

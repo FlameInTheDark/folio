@@ -15,5 +15,5 @@ RUN apk add --no-cache ca-certificates tzdata ffmpeg poppler-utils \
 COPY --from=build /out/folio /usr/local/bin/folio
 
 USER app
-EXPOSE 8080
+EXPOSE 8080 8081
 ENTRYPOINT ["/usr/local/bin/folio"]

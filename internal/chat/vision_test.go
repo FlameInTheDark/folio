@@ -1,6 +1,7 @@
 package chatservice
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -81,7 +82,9 @@ func TestInjectPendingImages(t *testing.T) {
 }
 
 func TestReferencedFilesNote(t *testing.T) {
-	note := referencedFilesNote([]FileSnapshot{
+	svc := &Service{}
+	state := newRequestState(1, nil)
+	note := svc.referencedFilesNote(context.Background(), state, []FileSnapshot{
 		{ID: 42, Name: "photo.jpg"},
 		{ID: 42, Name: "photo.jpg"},
 		{ID: 43, Name: "README.md"},
@@ -92,7 +95,7 @@ func TestReferencedFilesNote(t *testing.T) {
 	if strings.Count(note, "photo.jpg") != 1 {
 		t.Fatalf("duplicate file in note: %q", note)
 	}
-	if got := referencedFilesNote(nil); got != "" {
+	if got := svc.referencedFilesNote(context.Background(), state, nil); got != "" {
 		t.Fatalf("referencedFilesNote(nil) = %q, want empty", got)
 	}
 }

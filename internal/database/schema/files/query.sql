@@ -429,18 +429,31 @@ RETURNING id;
 
 -- name: NodeHasActiveLock :one
 SELECT EXISTS(
-    SELECT 1 FROM wopi_locks
-    WHERE node_id = @node_id::bigint AND expires_at > now()
+    SELECT 1
+    FROM node_locks l
+    JOIN nodes locked_node ON locked_node.id = l.node_id
+    JOIN nodes target ON target.id = @node_id::bigint
+    WHERE l.expires_at > now()
+      AND l.owner_id = target.owner_id
+      AND (
+          l.node_id = target.id
+          OR (l.recursive AND locked_node.path @> target.path)
+      )
 ) AS locked;
 
 -- name: SubtreeHasActiveLock :one
 SELECT EXISTS(
     SELECT 1
-    FROM wopi_locks w
-    JOIN nodes locked_node ON locked_node.id = w.node_id
+    FROM node_locks l
+    JOIN nodes locked_node ON locked_node.id = l.node_id
     JOIN nodes target ON target.id = @node_id::bigint
-    WHERE w.expires_at > now()
-      AND locked_node.path <@ target.path
+    WHERE l.expires_at > now()
+      AND l.owner_id = target.owner_id
+      AND (
+          locked_node.id = target.id
+          OR locked_node.path <@ target.path
+          OR (l.recursive AND locked_node.path @> target.path)
+      )
 ) AS locked;
 
 -- name: AdjustStorageUsage :execrows

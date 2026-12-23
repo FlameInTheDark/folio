@@ -65,6 +65,8 @@ chat:
   temperature: 0.2
   max_output_tokens: 1024
   num_ctx: 8192
+webdav:
+  address: ":8081"
 wopi:
   editor_internal_url: ""
   editor_public_url: ""

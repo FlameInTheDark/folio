@@ -25,6 +25,7 @@ export interface AdminPublicInstance {
     'require_mfa'?: boolean;
     'trash_retention_days'?: number;
     'versioning'?: boolean;
+    'webdav_enabled'?: boolean;
     'workspace_name'?: string;
 }
 

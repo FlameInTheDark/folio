@@ -26,6 +26,7 @@ type Settings struct {
 	Storage      StorageSettings      `json:"storage"`
 	AI           AISettings           `json:"ai"`
 	Security     SecuritySettings     `json:"security"`
+	WebDAV       WebDAVSettings       `json:"webdav"`
 }
 
 type WorkspaceSettings struct {
@@ -63,6 +64,10 @@ type SecuritySettings struct {
 	RequireMFA            bool `json:"require_mfa"`
 	SessionLifetimeHours  int  `json:"session_lifetime_hours"`
 	ActivityRetentionDays int  `json:"activity_retention_days"`
+}
+
+type WebDAVSettings struct {
+	Enabled bool `json:"enabled"`
 }
 
 type Defaults struct {
@@ -286,6 +291,7 @@ type PublicInstance struct {
 	TrashRetentionDays       int    `json:"trash_retention_days"`
 	Versioning               bool   `json:"versioning"`
 	RequireMFA               bool   `json:"require_mfa"`
+	WebDAVEnabled            bool   `json:"webdav_enabled"`
 }
 
 func (s Settings) Public() PublicInstance {
@@ -301,5 +307,6 @@ func (s Settings) Public() PublicInstance {
 		TrashRetentionDays:       s.Storage.TrashRetentionDays,
 		Versioning:               s.Storage.Versioning,
 		RequireMFA:               s.Security.RequireMFA,
+		WebDAVEnabled:            s.WebDAV.Enabled,
 	}
 }

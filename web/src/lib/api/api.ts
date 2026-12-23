@@ -25,4 +25,5 @@ export * from './apis/search-api';
 export * from './apis/share-links-api';
 export * from './apis/uploads-api';
 export * from './apis/users-api';
+export * from './apis/webdav-api';
 
