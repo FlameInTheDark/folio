@@ -108,3 +108,16 @@ sql:
         emit_pointers_for_null_types: true
         omit_unused_structs: true
         emit_empty_slices: true
+
+- engine: "postgresql"
+  schema: "internal/database/migrations"
+  queries: "internal/database/schema/webdav/query.sql"
+  gen:
+      go:
+        package: "webdav"
+        out: "internal/database/webdav"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        emit_empty_slices: true

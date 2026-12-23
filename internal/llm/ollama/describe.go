@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/FlameInTheDark/folio/internal/llm"
+	"github.com/FlameInTheDark/folio/internal/mediautil"
 	"github.com/ollama/ollama/api"
 	"github.com/pkg/errors"
 )
@@ -49,6 +50,7 @@ func (d *Describer) Describe(ctx context.Context, input llm.DescriptionInput) (s
 	}
 	stream := false
 	think := api.ThinkValue{Value: false}
+	images := prepareDescriptionImages(input.Images)
 	req := &api.ChatRequest{
 		Model:  d.model,
 		Stream: &stream,
@@ -60,7 +62,7 @@ func (d *Describer) Describe(ctx context.Context, input llm.DescriptionInput) (s
 		Messages: []api.Message{{
 			Role:    "user",
 			Content: descriptionPrompt(input),
-			Images:  descriptionMedia(input),
+			Images:  descriptionMedia(images, input.Audio),
 		}},
 	}
 	var content strings.Builder
@@ -106,16 +108,28 @@ func descriptionPrompt(input llm.DescriptionInput) string {
 	return b.String()
 }
 
-func descriptionMedia(input llm.DescriptionInput) []api.ImageData {
-	media := make([]api.ImageData, 0, len(input.Images)+1)
-	for _, img := range input.Images {
+func prepareDescriptionImages(images [][]byte) [][]byte {
+	prepared := make([][]byte, 0, len(images))
+	for _, img := range images {
+		if len(img) == 0 {
+			continue
+		}
+		item := mediautil.PrepareVisionImage(img, "")
+		prepared = append(prepared, item.Data)
+	}
+	return prepared
+}
+
+func descriptionMedia(images [][]byte, audio []byte) []api.ImageData {
+	media := make([]api.ImageData, 0, len(images)+1)
+	for _, img := range images {
 		if len(img) == 0 {
 			continue
 		}
 		media = append(media, api.ImageData(append([]byte(nil), img...)))
 	}
-	if len(input.Audio) > 0 {
-		media = append(media, api.ImageData(append([]byte(nil), input.Audio...)))
+	if len(audio) > 0 {
+		media = append(media, api.ImageData(append([]byte(nil), audio...)))
 	}
 	return media
 }

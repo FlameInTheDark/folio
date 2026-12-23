@@ -13,12 +13,10 @@ func TestSystemPromptTemplate(t *testing.T) {
 		"folio://breadcrumb/ID",
 		"folio://folder/ID",
 		"folio://file/ID",
-		"list_starred",
-		"list_recent_files",
-		"Omit query to list all recent files",
-		"Omit query to list all starred items",
+		"list_starred (no query = all)",
+		"list_recent_files (no query = all)",
+		"<scope_data>",
 		"notes.txt",
-		"Selected scope context",
 		"Selected file: notes (id 42)",
 	} {
 		if !strings.Contains(scoped, needle) {
@@ -29,7 +27,7 @@ func TestSystemPromptTemplate(t *testing.T) {
 		t.Fatalf("system prompt still contains template markers:\n%s", scoped)
 	}
 	unscoped := svc.systemPrompt(&PreparedChat{}, "")
-	if !strings.Contains(unscoped, "No folder or file scope is set") {
+	if !strings.Contains(unscoped, "Scope: all files the user can access.") {
 		t.Fatalf("unscoped prompt missing fallback scope rule:\n%s", unscoped)
 	}
 }

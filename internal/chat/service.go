@@ -1077,10 +1077,10 @@ func (s *Service) scopeContextBlock(ctx context.Context, r *PreparedChat, state 
 	return b.String()
 }
 
-//go:embed prompts/system.md.tmpl
+//go:embed prompts/system.tmpl
 var systemPromptSource string
 
-var parsedSystemPrompt = template.Must(template.New("system.md.tmpl").Parse(systemPromptSource))
+var parsedSystemPrompt = template.Must(template.New("system.tmpl").Parse(systemPromptSource))
 
 type systemPromptData struct {
 	Today        string

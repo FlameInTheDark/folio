@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/mediautil"
 	"github.com/firebase/genkit/go/ai"
 )
 
@@ -70,6 +71,9 @@ func (s *Service) imageAttachmentForNode(ctx context.Context, node nodes.Node) (
 	if len(data) == 0 {
 		return imageAttachment{}, errors.New("image is empty")
 	}
+	prepared := mediautil.PrepareVisionImage(data, mimeType)
+	data = prepared.Data
+	mimeType = normalizeImageMime(prepared.MimeType)
 	if len(data) > maxVisionImageBytes {
 		return imageAttachment{}, fmt.Errorf("image is too large (%d bytes)", len(data))
 	}
