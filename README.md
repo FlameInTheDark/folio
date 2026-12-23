@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <a href="assets/folio-promo.mp4"><strong>▶ Watch the promo video (26s)</strong></a>
+</p>
+
+<p align="center">
   <strong>Your files, finally in order.</strong><br />
   A calm, private home for your documents, photos, and ideas — with AI search and a calendar that syncs everywhere.
 </p>
