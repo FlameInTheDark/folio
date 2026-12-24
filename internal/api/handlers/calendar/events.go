@@ -87,6 +87,7 @@ func (e *Entity) CreateEvent(c fiber.Ctx) error {
 	if err != nil {
 		return e.respondError(c, err)
 	}
+	e.notifyCalendarChange(c.Context(), auth.UserIDFrom(c), item.CalendarID, item.ID, item.Title, "created")
 	return c.Status(fiber.StatusCreated).JSON(eventDetailFromService(item))
 }
 
@@ -162,6 +163,7 @@ func (e *Entity) UpdateEvent(c fiber.Ctx) error {
 	if err != nil {
 		return e.respondError(c, err)
 	}
+	e.notifyCalendarChange(c.Context(), auth.UserIDFrom(c), item.CalendarID, item.ID, item.Title, "updated")
 	return c.JSON(eventDetailFromService(item))
 }
 
@@ -193,10 +195,15 @@ func (e *Entity) DeleteEvent(c fiber.Ctx) error {
 	if scope == "" {
 		scope = "series"
 	}
+	detail, err := e.svc.GetEvent(c.Context(), auth.UserIDFrom(c), id)
+	if err != nil {
+		return e.respondError(c, err)
+	}
 	recurrenceID := c.Query("recurrence_id")
 	if err := e.svc.DeleteEvent(c.Context(), auth.UserIDFrom(c), id, scope, recurrenceID); err != nil {
 		return e.respondError(c, err)
 	}
+	e.notifyCalendarChange(c.Context(), auth.UserIDFrom(c), detail.CalendarID, detail.ID, detail.Title, "deleted")
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
@@ -226,6 +233,7 @@ func (e *Entity) DuplicateEvent(c fiber.Ctx) error {
 	if err != nil {
 		return e.respondError(c, err)
 	}
+	e.notifyCalendarChange(c.Context(), auth.UserIDFrom(c), item.CalendarID, item.ID, item.Title, "created")
 	return c.Status(fiber.StatusCreated).JSON(eventDetailFromService(item))
 }
 

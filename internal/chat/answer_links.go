@@ -20,7 +20,7 @@ type pathLinkTarget struct {
 
 var (
 	answerFolioIDPattern   = regexp.MustCompile(`folio://(?:file|breadcrumb|path)/(\d{1,20})`)
-	answerFolioLinkPattern = regexp.MustCompile(`\[([^\]\n]+)\]\(folio://[a-z]+/\d{1,20}\)`)
+	answerFolioLinkPattern = regexp.MustCompile(`\[([^\]\n]+)\]\(folio://(?:file|folder|breadcrumb|path)/\d{1,20}\)`)
 )
 
 func (s *Service) normalizeAnswerLinks(ctx context.Context, userID int64, state *requestState, citations []FileSnapshot, scope *Scope, answer string) string {

@@ -205,6 +205,15 @@ DELETE FROM calendar_changes
 WHERE calendar_id = @calendar_id::bigint
   AND seq <= @before_seq::bigint;
 
+-- name: ListCalendarMemberIDs :many
+SELECT owner_id
+FROM calendars
+WHERE id = @calendar_id::bigint
+UNION
+SELECT grantee_user_id
+FROM calendar_shares
+WHERE calendar_id = @calendar_id::bigint;
+
 -- name: ListCalendarShares :many
 SELECT s.id,
        s.calendar_id,

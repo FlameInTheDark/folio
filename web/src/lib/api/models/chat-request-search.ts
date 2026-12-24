@@ -13,13 +13,12 @@
  */
 
 
-// May contain unused imports in some cases
-// @ts-ignore
-import type { RequestScope } from './request-scope';
 
 export interface ChatRequestSearch {
     'conversation_id'?: string;
+    'file_id'?: string;
+    'folder_id'?: string;
     'question'?: string;
-    'scope'?: RequestScope;
+    'reference'?: File;
 }
 

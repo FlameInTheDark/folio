@@ -1,14 +1,42 @@
-import { useEffect, useMemo, useState, type Ref, type RefObject } from 'react';
-import { ArrowUp, Check, ChevronDown, Files, FolderOpen, MessageCircle, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react';
+import { ArrowUp, Check, ChevronDown, Files, FolderOpen, MessageCircle, Paperclip, Search, X } from 'lucide-react';
 import { FileIcon } from '@/components/graphics';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { searchFiles } from '@/lib/file-api';
-import { fileItemToItem, type Item } from '@/lib/files';
+import { fileItemToItem, humanSize, type Item } from '@/lib/files';
 import type { Mode } from '@/lib/conversation';
 import { useWorkspace } from '@/lib/workspace';
 
 const MAX_LENGTH = 4000;
 const LIST_LIMIT = 40;
+
+function clipboardFile(data: DataTransfer | null): File | undefined {
+  if (!data) return undefined;
+  const files = Array.from(data.files ?? []);
+  if (files.length) return files[0];
+  for (const item of Array.from(data.items ?? [])) {
+    if (item.kind !== 'file') continue;
+    const file = item.getAsFile();
+    if (file) return file;
+  }
+  return undefined;
+}
+
+function namedPastedFile(file: File): File {
+  if (file.name.trim()) return file;
+  const type = file.type.toLowerCase();
+  const extension =
+    type === 'image/png'
+      ? 'png'
+      : type === 'image/jpeg'
+        ? 'jpg'
+        : type === 'image/webp'
+          ? 'webp'
+          : type === 'image/gif'
+            ? 'gif'
+            : 'bin';
+  return new File([file], `pasted-${Date.now()}.${extension}`, { type: file.type || 'application/octet-stream' });
+}
 
 function ScopePicker({ scope, onChange }: { scope?: Item; onChange: (scope?: Item) => void }) {
   const { active, recent } = useWorkspace();
@@ -119,6 +147,8 @@ export function Composer({
   onTextChange,
   scope,
   onScopeChange,
+  reference,
+  onReferenceChange,
   busy,
   disabledReason,
   onSubmit,
@@ -131,12 +161,16 @@ export function Composer({
   onTextChange: (text: string) => void;
   scope?: Item;
   onScopeChange: (scope?: Item) => void;
+  reference?: File;
+  onReferenceChange: (file?: File) => void;
   busy: boolean;
   disabledReason?: string;
   onSubmit: () => void;
   onStop: () => void;
 }) {
   const chat = mode === 'chat';
+  const picker = useRef<HTMLInputElement>(null);
+  const canSubmit = Boolean(text.trim() || (!chat && reference));
   useEffect(() => {
     const input = ref.current;
     if (!input) return;
@@ -151,6 +185,13 @@ export function Composer({
         event.preventDefault();
         onSubmit();
       }}
+      onPaste={(event) => {
+        if (chat) return;
+        const file = clipboardFile(event.clipboardData);
+        if (!file) return;
+        event.preventDefault();
+        onReferenceChange(namedPastedFile(file));
+      }}
     >
       <textarea
         ref={ref as Ref<HTMLTextAreaElement>}
@@ -158,7 +199,13 @@ export function Composer({
         rows={1}
         maxLength={MAX_LENGTH}
         aria-label={chat ? 'Ask a question' : 'Describe a file'}
-        placeholder={chat ? 'Ask anything about your files' : 'Describe what you are looking for'}
+        placeholder={
+          chat
+            ? 'Ask anything about your files'
+            : reference
+              ? 'Optional: add words to narrow the search'
+              : 'Describe what you are looking for'
+        }
         onChange={(event) => onTextChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -166,6 +213,23 @@ export function Composer({
           onSubmit();
         }}
       />
+      {!chat && reference && (
+        <div className="composer-attachment">
+          <Paperclip size={15} />
+          <span className="min-w-0 flex-1 truncate" title={reference.name}>
+            {reference.name}
+          </span>
+          <small>{humanSize(reference.size)}</small>
+          <button
+            type="button"
+            className="icon-btn size-6"
+            aria-label={`Remove ${reference.name}`}
+            onClick={() => onReferenceChange(undefined)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
       <div className="composer-actions">
         <div className="segmented" role="radiogroup" aria-label="What to do">
           <button type="button" role="radio" aria-checked={chat} onClick={() => onModeChange('chat')}>
@@ -175,6 +239,30 @@ export function Composer({
             <Search size={15} /> Find files
           </button>
         </div>
+        {!chat && (
+          <>
+            <input
+              ref={picker}
+              className="hidden"
+              type="file"
+              aria-label="Choose a reference file"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                if (file) onReferenceChange(file);
+                event.currentTarget.value = '';
+              }}
+            />
+            <button
+              type="button"
+              className={reference ? 'composer-attach active' : 'composer-attach'}
+              aria-label={reference ? 'Change reference file' : 'Attach a reference file'}
+              title="Attach or paste a reference file to find similar files"
+              onClick={() => picker.current?.click()}
+            >
+              <Paperclip size={16} />
+            </button>
+          </>
+        )}
         <ScopePicker scope={scope} onChange={onScopeChange} />
         {text.length > MAX_LENGTH - 400 && (
           <span className="composer-count">{MAX_LENGTH - text.length} left</span>
@@ -189,7 +277,7 @@ export function Composer({
             className="composer-send"
             aria-label={chat ? 'Send' : 'Search'}
             title={disabledReason}
-            disabled={!text.trim() || busy || Boolean(disabledReason)}
+            disabled={!canSubmit || busy || Boolean(disabledReason)}
           >
             <ArrowUp size={20} />
           </button>

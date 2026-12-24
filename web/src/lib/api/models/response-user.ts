@@ -22,6 +22,9 @@ export interface ResponseUser {
     'name'?: string;
     'quota_bytes'?: number;
     'system_admin'?: boolean;
+    /**
+     * Storage is only filled in for the current user.
+     */
     'used_bytes'?: number;
 }
 

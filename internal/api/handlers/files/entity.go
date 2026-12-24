@@ -4,6 +4,7 @@ import (
 	adminservice "github.com/FlameInTheDark/folio/internal/admin"
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/FlameInTheDark/folio/internal/queue"
 	fs "github.com/FlameInTheDark/folio/internal/storage"
 	wopisvc "github.com/FlameInTheDark/folio/internal/wopi"
@@ -22,6 +23,7 @@ type Entity struct {
 	ingestQueue queue.Queue
 	id          *snowflake.Node
 	wopi        *wopisvc.Service
+	notifier    *notifications.Service
 }
 
 func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service) *Entity {
@@ -39,6 +41,10 @@ func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks 
 
 func (e *Entity) SetWOPI(service *wopisvc.Service) {
 	e.wopi = service
+}
+
+func (e *Entity) SetNotifications(service *notifications.Service) {
+	e.notifier = service
 }
 
 func (e *Entity) Name() string {

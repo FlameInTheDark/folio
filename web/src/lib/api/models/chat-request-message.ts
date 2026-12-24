@@ -25,5 +25,6 @@ export interface ChatRequestMessage {
     'history'?: Array<RequestHistoryTurn>;
     'question'?: string;
     'scope'?: RequestScope;
+    'timezone'?: string;
 }
 

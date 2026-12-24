@@ -16,7 +16,11 @@
 
 export interface UserSettingsNotifications {
     'ai_indexing'?: boolean;
+    'calendar_changes'?: boolean;
+    'calendar_reminders'?: boolean;
+    'enabled'?: boolean;
     'sharing_activity'?: boolean;
     'storage_alerts'?: boolean;
+    'uploads'?: boolean;
 }
 

@@ -2,7 +2,6 @@ import { MotionConfig } from 'framer-motion';
 import { Toaster } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppShell } from '@/components/shell';
-import { CalendarReminders } from '@/components/calendar/reminders';
 import { DriveDialogs } from '@/components/drive-dialogs';
 import { Logo } from '@/components/graphics';
 import { Drive } from '@/pages/drive';
@@ -66,7 +65,6 @@ function Workspace() {
             <Screen />
           </AppShell>
           <DriveDialogs />
-          <CalendarReminders />
         </>
       )}
       {/* On the AI page the bottom is where people type. */}

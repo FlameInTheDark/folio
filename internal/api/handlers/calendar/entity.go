@@ -5,24 +5,27 @@ import (
 
 	adminservice "github.com/FlameInTheDark/folio/internal/admin"
 	calendarservice "github.com/FlameInTheDark/folio/internal/calendar"
+	"github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/gofiber/fiber/v3"
 )
 
 type Entity struct {
-	svc     *calendarservice.Service
-	admin   *adminservice.Service
-	baseURL string
+	svc           *calendarservice.Service
+	admin         *adminservice.Service
+	notifications *notifications.Service
+	baseURL       string
 }
 
-func New(svc *calendarservice.Service, admin *adminservice.Service) *Entity {
+func New(svc *calendarservice.Service, admin *adminservice.Service, notifier *notifications.Service) *Entity {
 	baseURL := ""
 	if admin != nil {
 		baseURL = strings.TrimRight(admin.PublicURL(), "/")
 	}
 	return &Entity{
-		svc:     svc,
-		admin:   admin,
-		baseURL: baseURL,
+		svc:           svc,
+		admin:         admin,
+		notifications: notifier,
+		baseURL:       baseURL,
 	}
 }
 

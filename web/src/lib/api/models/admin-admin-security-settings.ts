@@ -16,6 +16,7 @@
 
 export interface AdminAdminSecuritySettings {
     'activity_retention_days'?: number;
+    'notification_retention_days'?: number;
     'require_mfa'?: boolean;
     'session_lifetime_hours'?: number;
 }

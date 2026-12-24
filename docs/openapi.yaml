@@ -89,7 +89,7 @@ paths:
       tags:
         - admin
       summary: Create an AI provider
-      description: Adds an AI provider. Ollama is supported in this version; additional provider kinds can be added through the Provider adapter interface.
+      description: Adds an AI provider. Supports Ollama, OpenRouter, and custom OpenAI-compatible API providers.
       operationId: createAdminAIProvider
       requestBody:
         description: Provider configuration
@@ -852,6 +852,1155 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AdminInvitationValidation'
+  /calendar/events:
+    get:
+      tags:
+        - calendar
+      summary: List calendar events
+      description: Returns expanded event occurrences in a time range, including recurring instances and RECURRENCE-ID overrides.
+      operationId: listCalendarEvents
+      parameters:
+        - name: start
+          in: query
+          description: Range start (RFC3339 or YYYY-MM-DD)
+          required: true
+          schema:
+            type: string
+        - name: end
+          in: query
+          description: Range end (RFC3339 or YYYY-MM-DD)
+          required: true
+          schema:
+            type: string
+        - name: calendar_ids
+          in: query
+          description: Comma-separated calendar IDs to filter
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEvents'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    post:
+      tags:
+        - calendar
+      summary: Create a calendar event
+      description: Creates an event with optional all-day, timezone, recurrence, reminders, and categories.
+      operationId: createCalendarEvent
+      requestBody:
+        description: Event data
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestEvent'
+        required: true
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventDetail'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendar/events/{id}:
+    get:
+      tags:
+        - calendar
+      summary: Get a calendar event
+      description: Returns the master event and its metadata.
+      operationId: getCalendarEvent
+      parameters:
+        - name: id
+          in: path
+          description: Event ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventDetail'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    delete:
+      tags:
+        - calendar
+      summary: Delete a calendar event
+      description: Deletes an event or recurring occurrence. Requires editor access.
+      operationId: deleteCalendarEvent
+      parameters:
+        - name: id
+          in: path
+          description: Event ID
+          required: true
+          schema:
+            type: string
+        - name: scope
+          in: query
+          description: Recurrence scope
+          schema:
+            type: string
+            enum:
+              - series
+              - occurrence
+              - following
+        - name: recurrence_id
+          in: query
+          description: Occurrence recurrence ID
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    patch:
+      tags:
+        - calendar
+      summary: Update a calendar event
+      description: Updates an event. For recurring events, use scope and recurrence_id to edit the series, one occurrence, or following occurrences.
+      operationId: updateCalendarEvent
+      parameters:
+        - name: id
+          in: path
+          description: Event ID
+          required: true
+          schema:
+            type: string
+        - name: scope
+          in: query
+          description: Recurrence scope
+          schema:
+            type: string
+            enum:
+              - series
+              - occurrence
+              - following
+        - name: recurrence_id
+          in: query
+          description: Occurrence recurrence ID
+          schema:
+            type: string
+      requestBody:
+        description: Event fields to update
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestEvent'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventDetail'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "412":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendar/events/{id}/duplicate:
+    post:
+      tags:
+        - calendar
+      summary: Duplicate a calendar event
+      description: Creates a copy of an event with a new UID and resource name.
+      operationId: duplicateCalendarEvent
+      parameters:
+        - name: id
+          in: path
+          description: Event ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventDetail'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendar/events/{id}/ics:
+    get:
+      tags:
+        - calendar
+      summary: Export a calendar event
+      description: Returns the event as an iCalendar (.ics) file.
+      operationId: exportCalendarEvent
+      parameters:
+        - name: id
+          in: path
+          description: Event ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: iCalendar file
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendar/import:
+    post:
+      tags:
+        - calendar
+      summary: Import iCalendar data
+      description: Imports VEVENT components from an iCalendar file into the selected calendar. Existing UIDs are skipped.
+      operationId: importCalendar
+      parameters:
+        - name: calendar_id
+          in: query
+          description: Target calendar ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: iCalendar file
+        content:
+          application/json:
+            schema:
+              type: string
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "413":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendar/status:
+    get:
+      tags:
+        - calendar
+      summary: Get calendar status
+      description: Reports whether Calendar and CalDAV are enabled and returns the public connection URLs.
+      operationId: getCalendarStatus
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseCalendarStatus'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendars:
+    get:
+      tags:
+        - calendar
+      summary: List calendars
+      description: Returns calendars owned by or shared with the current user, including per-user visibility and color preferences.
+      operationId: listCalendars
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseCalendars'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    post:
+      tags:
+        - calendar
+      summary: Create a calendar
+      description: Creates a new calendar owned by the current user.
+      operationId: createCalendar
+      requestBody:
+        description: Calendar data
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestCalendar'
+        required: true
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarItem'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendars/{id}:
+    get:
+      tags:
+        - calendar
+      summary: Get a calendar
+      description: Returns a calendar owned by or shared with the current user.
+      operationId: getCalendar
+      parameters:
+        - name: id
+          in: path
+          description: Calendar ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarItem'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    delete:
+      tags:
+        - calendar
+      summary: Delete a calendar
+      description: Deletes a calendar and its events. Requires owner access; the default calendar cannot be removed.
+      operationId: deleteCalendar
+      parameters:
+        - name: id
+          in: path
+          description: Calendar ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    patch:
+      tags:
+        - calendar
+      summary: Update a calendar
+      description: Updates calendar name, description, color, timezone, or free/busy transparency. Requires owner access.
+      operationId: updateCalendar
+      parameters:
+        - name: id
+          in: path
+          description: Calendar ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Calendar fields to update
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestCalendar'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarItem'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendars/{id}/export:
+    get:
+      tags:
+        - calendar
+      summary: Export a calendar
+      description: Returns all events in the calendar as an iCalendar (.ics) file.
+      operationId: exportCalendar
+      parameters:
+        - name: id
+          in: path
+          description: Calendar ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: iCalendar file
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendars/{id}/preferences:
+    patch:
+      tags:
+        - calendar
+      summary: Update calendar preferences
+      description: Updates per-user visibility, color override, and sidebar ordering for a calendar.
+      operationId: updateCalendarPreference
+      parameters:
+        - name: id
+          in: path
+          description: Calendar ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Preference fields to update
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestPreference'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarItem'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendars/{id}/shares:
+    get:
+      tags:
+        - calendar
+      summary: List calendar shares
+      description: Returns the users and roles that have access to a calendar. Requires owner access.
+      operationId: listCalendarShares
+      parameters:
+        - name: id
+          in: path
+          description: Calendar ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseShares'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    post:
+      tags:
+        - calendar
+      summary: Share a calendar
+      description: Grants another active user viewer or editor access to a calendar. Requires owner access.
+      operationId: createCalendarShare
+      parameters:
+        - name: id
+          in: path
+          description: Calendar ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: User email and role
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestShare'
+        required: true
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareItem'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "409":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendars/{id}/shares/{shareId}:
+    delete:
+      tags:
+        - calendar
+      summary: Remove a calendar share
+      description: Revokes another user's access to a calendar. Requires owner access.
+      operationId: deleteCalendarShare
+      parameters:
+        - name: id
+          in: path
+          description: Calendar ID
+          required: true
+          schema:
+            type: string
+        - name: shareId
+          in: path
+          description: Share ID
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    patch:
+      tags:
+        - calendar
+      summary: Update a calendar share
+      description: Changes a shared user's role between viewer and editor. Requires owner access.
+      operationId: updateCalendarShare
+      parameters:
+        - name: id
+          in: path
+          description: Calendar ID
+          required: true
+          schema:
+            type: string
+        - name: shareId
+          in: path
+          description: Share ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: New role
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestUpdateShare'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareItem'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /calendars/share-candidates:
+    get:
+      tags:
+        - calendar
+      summary: Find users to share a calendar with
+      description: Searches active users by name or email who do not already have access to the calendar.
+      operationId: listCalendarShareCandidates
+      parameters:
+        - name: calendar_id
+          in: query
+          description: Calendar ID
+          required: true
+          schema:
+            type: string
+        - name: query
+          in: query
+          description: Name or email search query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseShareCandidates'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /chat/confirmations/{id}:
+    post:
+      tags:
+        - chat
+      summary: Confirm or cancel a pending action
+      description: Executes or cancels an action that a chat tool prepared for UI confirmation, such as deleting a calendar event.
+      operationId: resolveChatConfirmation
+      parameters:
+        - name: id
+          in: path
+          description: Confirmation ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: Confirmation decision
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestConfirmation'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseConfirmation'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
   /chat/conversations:
     get:
       tags:
@@ -1113,12 +2262,12 @@ paths:
       tags:
         - chat
       summary: Search files and record history
-      description: Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. If conversation_id is omitted, a new conversation is created when history is enabled.
+      description: Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. Accepts multipart/form-data with an optional reference file part for search-by-reference; question is optional when a reference file is attached. JSON with the same fields or a legacy scope object is also accepted.
       operationId: searchChatFiles
       requestBody:
         description: Files search request
         content:
-          application/json:
+          multipart/form-data:
             schema:
               $ref: '#/components/schemas/RequestSearch'
         required: true
@@ -3292,6 +4441,191 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
+  /notifications:
+    get:
+      tags:
+        - notifications
+      summary: List notifications
+      description: Returns stored notifications newest first, with the unread count.
+      operationId: listNotifications
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of items (default 100, max 200)
+          schema:
+            type: integer
+            format: int32
+        - name: before
+          in: query
+          description: Only return notifications older than this notification id
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseNotifications'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+    delete:
+      tags:
+        - notifications
+      summary: Clear all notifications
+      operationId: clearNotifications
+      responses:
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /notifications/{id}:
+    delete:
+      tags:
+        - notifications
+      summary: Delete a notification
+      operationId: deleteNotification
+      parameters:
+        - name: id
+          in: path
+          description: Notification id
+          required: true
+          schema:
+            type: string
+      responses:
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /notifications/{id}/read:
+    patch:
+      tags:
+        - notifications
+      summary: Mark a notification as read
+      operationId: markNotificationRead
+      parameters:
+        - name: id
+          in: path
+          description: Notification id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /notifications/read-all:
+    post:
+      tags:
+        - notifications
+      summary: Mark all notifications as read
+      operationId: markAllNotificationsRead
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseMarkAllRead'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /notifications/stream:
+    get:
+      tags:
+        - notifications
+      summary: Stream notification changes
+      description: 'Streams notification events as Server-Sent Events: notification, notification_read, notification_deleted, notifications_read, notifications_cleared, ready.'
+      operationId: streamNotifications
+      responses:
+        "200":
+          description: SSE stream
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
   /search/ai:
     get:
       tags:
@@ -4073,6 +5407,9 @@ components:
           format: int32
         embedding_model:
           type: string
+        embedding_provider_id:
+          type: string
+          format: int64
         enabled:
           type: boolean
         index_new_uploads_by_default:
@@ -4155,6 +5492,11 @@ components:
           type: string
         target_type:
           type: string
+    AdminCalendarSettings:
+      type: object
+      properties:
+        enabled:
+          type: boolean
     AdminCounts:
       type: object
       properties:
@@ -4364,6 +5706,8 @@ components:
           type: boolean
         ai_reingest_on_update:
           type: boolean
+        calendar_enabled:
+          type: boolean
         default_quota_bytes:
           type: integer
           format: int64
@@ -4498,6 +5842,9 @@ components:
         activity_retention_days:
           type: integer
           format: int32
+        notification_retention_days:
+          type: integer
+          format: int32
         require_mfa:
           type: boolean
         session_lifetime_hours:
@@ -4508,6 +5855,8 @@ components:
       properties:
         ai:
           $ref: '#/components/schemas/AdminAISettings'
+        calendar:
+          $ref: '#/components/schemas/AdminCalendarSettings'
         registration:
           $ref: '#/components/schemas/AdminRegistrationSettings'
         security:
@@ -4562,6 +5911,63 @@ components:
           type: string
         name:
           type: string
+    CalendarItem:
+      type: object
+      properties:
+        change_seq:
+          type: integer
+          format: int64
+        color:
+          type: string
+          example: '#2563eb'
+        created_at:
+          type: string
+          format: date-time
+        ctag:
+          type: string
+        description:
+          type: string
+        effective_color:
+          type: string
+          example: '#2563eb'
+        hidden:
+          type: boolean
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        is_default:
+          type: boolean
+        is_owner:
+          type: boolean
+        name:
+          type: string
+          example: Personal
+        owner_email:
+          type: string
+        owner_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        owner_name:
+          type: string
+        position:
+          type: integer
+          format: int32
+        role:
+          type: string
+          example: owner
+        timezone:
+          type: string
+          example: Europe/Berlin
+        transparent:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+        uri_name:
+          type: string
+          example: personal
     ChatConversation:
       type: object
       properties:
@@ -4653,6 +6059,9 @@ components:
     CreateCredentialResponse:
       type: object
       properties:
+        caldav_url:
+          type: string
+          example: https://folio.example.com/caldav/
         created_at:
           type: string
           format: date-time
@@ -4746,6 +6155,113 @@ components:
           type: array
           items:
             type: string
+    EventDetail:
+      type: object
+      properties:
+        all_day:
+          type: boolean
+        calendar_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        categories:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+        end:
+          type: string
+        end_local:
+          type: string
+        etag:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        location:
+          type: string
+        recurring:
+          type: boolean
+        reminders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reminder'
+        resource_name:
+          type: string
+        rrule:
+          type: string
+        start:
+          type: string
+        start_local:
+          type: string
+        status:
+          type: string
+        timezone:
+          type: string
+        title:
+          type: string
+        transparency:
+          type: string
+        uid:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+        url:
+          type: string
+        visibility:
+          type: string
+    EventOccurrence:
+      type: object
+      properties:
+        all_day:
+          type: boolean
+        calendar_color:
+          type: string
+        calendar_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        calendar_name:
+          type: string
+        categories:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+        editable:
+          type: boolean
+        end:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        location:
+          type: string
+        recurrence_id:
+          type: string
+        recurring:
+          type: boolean
+        reminders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reminder'
+        start:
+          type: string
+        status:
+          type: string
+        timezone:
+          type: string
+        title:
+          type: string
+        transparency:
+          type: string
+        url:
+          type: string
     FileDescription:
       type: object
       properties:
@@ -4826,6 +6342,9 @@ components:
         size_bytes:
           type: integer
           format: int64
+        timestamp_seconds:
+          type: number
+          format: double
         uploaded_at:
           type: string
           format: date-time
@@ -4847,6 +6366,19 @@ components:
           format: date-time
         name:
           type: string
+    ImportResult:
+      type: object
+      properties:
+        errors:
+          type: array
+          items:
+            type: string
+        imported:
+          type: integer
+          format: int32
+        skipped:
+          type: integer
+          format: int32
     IngestionPolicy:
       type: object
       properties:
@@ -4952,6 +6484,50 @@ components:
           type: string
           format: int64
           example: "7284105190000001024"
+    Notification:
+      type: object
+      properties:
+        body:
+          type: string
+          example: My files / Work
+        created_at:
+          type: string
+          format: date-time
+        data:
+          $ref: '#/components/schemas/NotificationData'
+        id:
+          type: string
+          format: int64
+          example: "2136056033020219392"
+        read_at:
+          type: string
+          format: date-time
+        title:
+          type: string
+          example: Uploaded report.pdf
+        type:
+          type: string
+          example: file_uploaded
+    NotificationData:
+      type: object
+      properties:
+        calendar_id:
+          type: string
+        occurrence_start:
+          type: string
+        role:
+          type: string
+        target:
+          $ref: '#/components/schemas/NotificationTarget'
+    NotificationTarget:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "7284105190000001024"
+        kind:
+          type: string
+          example: file
     PublicShare:
       type: object
       properties:
@@ -5019,10 +6595,91 @@ components:
         size_bytes:
           type: integer
           format: int64
+    Reminder:
+      type: object
+      properties:
+        minutes_before:
+          type: integer
+          format: int32
+          example: "15"
+    RequestCalendar:
+      type: object
+      properties:
+        color:
+          type: string
+          example: '#2563eb'
+        description:
+          type: string
+          example: Team calendar
+        name:
+          type: string
+          example: Work
+        timezone:
+          type: string
+          example: Europe/Berlin
+        transparent:
+          type: boolean
+    RequestConfirmation:
+      type: object
+      properties:
+        action:
+          type: string
+          example: confirm
     RequestDescriptionText:
       type: object
       properties:
         text:
+          type: string
+    RequestEvent:
+      type: object
+      properties:
+        all_day:
+          type: boolean
+        calendar_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        categories:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+        end:
+          type: string
+        end_local:
+          type: string
+          example: 2026-12-23T10:00
+        location:
+          type: string
+        recurrence_id:
+          type: string
+        reminders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reminder'
+        rrule:
+          type: string
+          example: FREQ=WEEKLY;BYDAY=MO,WE,FR
+        scope:
+          type: string
+        start:
+          type: string
+        start_local:
+          type: string
+          example: 2026-12-23T09:00
+        status:
+          type: string
+        timezone:
+          type: string
+          example: Europe/Berlin
+        title:
+          type: string
+        transparency:
+          type: string
+        url:
+          type: string
+        visibility:
           type: string
     RequestHistoryTurn:
       type: object
@@ -5041,6 +6698,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FileSnapshot'
+        tool_calls:
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolTrace'
     RequestMessage:
       type: object
       properties:
@@ -5056,6 +6717,9 @@ components:
           example: Summarize this file
         scope:
           $ref: '#/components/schemas/RequestScope'
+        timezone:
+          type: string
+          example: Europe/Berlin
     RequestNodeIDs:
       type: object
       properties:
@@ -5078,6 +6742,17 @@ components:
       properties:
         mode:
           type: string
+    RequestPreference:
+      type: object
+      properties:
+        color_override:
+          type: string
+          example: '#2563eb'
+        hidden:
+          type: boolean
+        position:
+          type: integer
+          format: int32
     RequestRename:
       type: object
       properties:
@@ -5106,11 +6781,27 @@ components:
         conversation_id:
           type: string
           example: "7284105190000001024"
+        file_id:
+          type: string
+          example: "7284105190000001024"
+        folder_id:
+          type: string
+          example: "7284105190000001024"
         question:
           type: string
           example: files about the project plan
-        scope:
-          $ref: '#/components/schemas/RequestScope'
+        reference:
+          type: string
+          format: binary
+    RequestShare:
+      type: object
+      properties:
+        email:
+          type: string
+          example: colleague@example.com
+        role:
+          type: string
+          example: viewer
     RequestShareLink:
       type: object
       properties:
@@ -5132,6 +6823,12 @@ components:
           type: string
         reingest_on_update:
           type: boolean
+    RequestUpdateShare:
+      type: object
+      properties:
+        role:
+          type: string
+          example: viewer
     RequestUpdateUserProfile:
       type: object
       properties:
@@ -5142,6 +6839,22 @@ components:
       properties:
         settings:
           $ref: '#/components/schemas/UserSettings'
+    ResponseCalendarStatus:
+      type: object
+      properties:
+        base_url:
+          type: string
+        caldav_url:
+          type: string
+        enabled:
+          type: boolean
+    ResponseCalendars:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CalendarItem'
     ResponseChatStatus:
       type: object
       properties:
@@ -5156,6 +6869,15 @@ components:
           type: boolean
         tools_enabled:
           type: boolean
+    ResponseConfirmation:
+      type: object
+      properties:
+        confirmation:
+          $ref: '#/components/schemas/ToolConfirmation'
+        summary:
+          type: string
+        tool_status:
+          type: string
     ResponseConversations:
       type: object
       properties:
@@ -5163,6 +6885,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ChatConversation'
+    ResponseEvents:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventOccurrence'
     ResponseListing:
       type: object
       properties:
@@ -5176,6 +6905,12 @@ components:
             $ref: '#/components/schemas/FolderItem'
         next_cursor:
           type: string
+    ResponseMarkAllRead:
+      type: object
+      properties:
+        updated:
+          type: integer
+          format: int64
     ResponseNodeShares:
       type: object
       properties:
@@ -5189,6 +6924,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NodeShare'
+    ResponseNotifications:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        next_cursor:
+          type: string
+        unread_count:
+          type: integer
+          format: int64
     ResponseSearchFiles:
       type: object
       properties:
@@ -5202,6 +6949,13 @@ components:
         total:
           type: integer
           format: int64
+    ResponseShareCandidates:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShareCandidate'
     ResponseShareLinks:
       type: object
       properties:
@@ -5216,6 +6970,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NodeDetails'
+    ResponseShares:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShareItem'
     ResponseTrashListing:
       type: object
       properties:
@@ -5241,8 +7002,15 @@ components:
           type: boolean
         name:
           type: string
+        quota_bytes:
+          type: integer
+          format: int64
         system_admin:
           type: boolean
+        used_bytes:
+          type: integer
+          format: int64
+          description: Storage is only filled in for the current user.
     ResponseUserById:
       type: object
       allOf:
@@ -5298,6 +7066,49 @@ components:
         uploaded_at:
           type: string
           format: date-time
+    ShareCandidate:
+      type: object
+      properties:
+        avatar:
+          type: string
+        email:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        name:
+          type: string
+    ShareItem:
+      type: object
+      properties:
+        calendar_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        created_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        role:
+          type: string
+          example: viewer
+        updated_at:
+          type: string
+          format: date-time
+        user_avatar:
+          type: string
+        user_email:
+          type: string
+        user_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        user_name:
+          type: string
     ShareLink:
       type: object
       properties:
@@ -5382,12 +7193,18 @@ components:
     StatusResponse:
       type: object
       properties:
+        caldav_url:
+          type: string
+        calendar_enabled:
+          type: boolean
         enabled:
           type: boolean
         url:
           type: string
         username:
           type: string
+        webdav_enabled:
+          type: boolean
     TextFileResponse:
       type: object
       properties:
@@ -5405,6 +7222,23 @@ components:
           type: string
         version:
           type: string
+    ToolConfirmation:
+      type: object
+      properties:
+        action:
+          type: string
+        detail:
+          type: string
+        id:
+          type: string
+        kind:
+          type: string
+        message:
+          type: string
+        status:
+          type: string
+        title:
+          type: string
     ToolTrace:
       type: object
       properties:
@@ -5412,6 +7246,8 @@ components:
           type: object
           additionalProperties:
             type: string
+        confirmation:
+          $ref: '#/components/schemas/ToolConfirmation'
         duration_ms:
           type: integer
           format: int64
@@ -5420,6 +7256,8 @@ components:
         id:
           type: string
         name:
+          type: string
+        result_note:
           type: string
         status:
           type: string
@@ -5488,6 +7326,8 @@ components:
             - dark
             - system
           example: light
+        calendar:
+          $ref: '#/components/schemas/UserSettingsCalendar'
         files_view:
           type: string
           enum:
@@ -5511,14 +7351,38 @@ components:
           type: boolean
         save_search_history:
           type: boolean
+    UserSettingsCalendar:
+      type: object
+      properties:
+        all_day_notification_time:
+          type: string
+          example: "09:00"
+        default_all_day_reminders:
+          type: array
+          items:
+            type: integer
+            format: int32
+        default_timed_reminders:
+          type: array
+          items:
+            type: integer
+            format: int32
     UserSettingsNotifications:
       type: object
       properties:
         ai_indexing:
           type: boolean
+        calendar_changes:
+          type: boolean
+        calendar_reminders:
+          type: boolean
+        enabled:
+          type: boolean
         sharing_activity:
           type: boolean
         storage_alerts:
+          type: boolean
+        uploads:
           type: boolean
     WopiOpenResponse:
       type: object
@@ -5549,6 +7413,9 @@ components:
           format: int32
         embedding_model:
           type: string
+        embedding_provider_id:
+          type: string
+          format: int64
         enabled:
           type: boolean
         index_new_uploads_by_default:
@@ -5631,6 +7498,11 @@ components:
           type: string
         target_type:
           type: string
+    admin.AdminCalendarSettings:
+      type: object
+      properties:
+        enabled:
+          type: boolean
     admin.AdminCounts:
       type: object
       properties:
@@ -5840,6 +7712,8 @@ components:
           type: boolean
         ai_reingest_on_update:
           type: boolean
+        calendar_enabled:
+          type: boolean
         default_quota_bytes:
           type: integer
           format: int64
@@ -5974,6 +7848,9 @@ components:
         activity_retention_days:
           type: integer
           format: int32
+        notification_retention_days:
+          type: integer
+          format: int32
         require_mfa:
           type: boolean
         session_lifetime_hours:
@@ -5984,6 +7861,8 @@ components:
       properties:
         ai:
           $ref: '#/components/schemas/AdminAISettings'
+        calendar:
+          $ref: '#/components/schemas/AdminCalendarSettings'
         registration:
           $ref: '#/components/schemas/AdminRegistrationSettings'
         security:
@@ -6026,6 +7905,364 @@ components:
       type: object
       properties:
         error:
+          type: string
+    calendar.CalendarItem:
+      type: object
+      properties:
+        change_seq:
+          type: integer
+          format: int64
+        color:
+          type: string
+          example: '#2563eb'
+        created_at:
+          type: string
+          format: date-time
+        ctag:
+          type: string
+        description:
+          type: string
+        effective_color:
+          type: string
+          example: '#2563eb'
+        hidden:
+          type: boolean
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        is_default:
+          type: boolean
+        is_owner:
+          type: boolean
+        name:
+          type: string
+          example: Personal
+        owner_email:
+          type: string
+        owner_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        owner_name:
+          type: string
+        position:
+          type: integer
+          format: int32
+        role:
+          type: string
+          example: owner
+        timezone:
+          type: string
+          example: Europe/Berlin
+        transparent:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+        uri_name:
+          type: string
+          example: personal
+    calendar.EventDetail:
+      type: object
+      properties:
+        all_day:
+          type: boolean
+        calendar_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        categories:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+        end:
+          type: string
+        end_local:
+          type: string
+        etag:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        location:
+          type: string
+        recurring:
+          type: boolean
+        reminders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reminder'
+        resource_name:
+          type: string
+        rrule:
+          type: string
+        start:
+          type: string
+        start_local:
+          type: string
+        status:
+          type: string
+        timezone:
+          type: string
+        title:
+          type: string
+        transparency:
+          type: string
+        uid:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+        url:
+          type: string
+        visibility:
+          type: string
+    calendar.EventOccurrence:
+      type: object
+      properties:
+        all_day:
+          type: boolean
+        calendar_color:
+          type: string
+        calendar_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        calendar_name:
+          type: string
+        categories:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+        editable:
+          type: boolean
+        end:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        location:
+          type: string
+        recurrence_id:
+          type: string
+        recurring:
+          type: boolean
+        reminders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reminder'
+        start:
+          type: string
+        status:
+          type: string
+        timezone:
+          type: string
+        title:
+          type: string
+        transparency:
+          type: string
+        url:
+          type: string
+    calendar.ImportResult:
+      type: object
+      properties:
+        errors:
+          type: array
+          items:
+            type: string
+        imported:
+          type: integer
+          format: int32
+        skipped:
+          type: integer
+          format: int32
+    calendar.Reminder:
+      type: object
+      properties:
+        minutes_before:
+          type: integer
+          format: int32
+          example: "15"
+    calendar.RequestCalendar:
+      type: object
+      properties:
+        color:
+          type: string
+          example: '#2563eb'
+        description:
+          type: string
+          example: Team calendar
+        name:
+          type: string
+          example: Work
+        timezone:
+          type: string
+          example: Europe/Berlin
+        transparent:
+          type: boolean
+    calendar.RequestEvent:
+      type: object
+      properties:
+        all_day:
+          type: boolean
+        calendar_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        categories:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+        end:
+          type: string
+        end_local:
+          type: string
+          example: 2026-12-23T10:00
+        location:
+          type: string
+        recurrence_id:
+          type: string
+        reminders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reminder'
+        rrule:
+          type: string
+          example: FREQ=WEEKLY;BYDAY=MO,WE,FR
+        scope:
+          type: string
+        start:
+          type: string
+        start_local:
+          type: string
+          example: 2026-12-23T09:00
+        status:
+          type: string
+        timezone:
+          type: string
+          example: Europe/Berlin
+        title:
+          type: string
+        transparency:
+          type: string
+        url:
+          type: string
+        visibility:
+          type: string
+    calendar.RequestPreference:
+      type: object
+      properties:
+        color_override:
+          type: string
+          example: '#2563eb'
+        hidden:
+          type: boolean
+        position:
+          type: integer
+          format: int32
+    calendar.RequestShare:
+      type: object
+      properties:
+        email:
+          type: string
+          example: colleague@example.com
+        role:
+          type: string
+          example: viewer
+    calendar.RequestUpdateShare:
+      type: object
+      properties:
+        role:
+          type: string
+          example: viewer
+    calendar.ResponseCalendarStatus:
+      type: object
+      properties:
+        base_url:
+          type: string
+        caldav_url:
+          type: string
+        enabled:
+          type: boolean
+    calendar.ResponseCalendars:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CalendarItem'
+    calendar.ResponseEvents:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventOccurrence'
+    calendar.ResponseShareCandidates:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShareCandidate'
+    calendar.ResponseShares:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShareItem'
+    calendar.ShareCandidate:
+      type: object
+      properties:
+        avatar:
+          type: string
+        email:
+          type: string
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        name:
+          type: string
+    calendar.ShareItem:
+      type: object
+      properties:
+        calendar_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        created_at:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        role:
+          type: string
+          example: viewer
+        updated_at:
+          type: string
+          format: date-time
+        user_avatar:
+          type: string
+        user_email:
+          type: string
+        user_id:
+          type: string
+          format: int64
+          example: "7284105190000001024"
+        user_name:
           type: string
     chat.ChatConversation:
       type: object
@@ -6133,9 +8370,18 @@ components:
         size_bytes:
           type: integer
           format: int64
+        timestamp_seconds:
+          type: number
+          format: double
         uploaded_at:
           type: string
           format: date-time
+    chat.RequestConfirmation:
+      type: object
+      properties:
+        action:
+          type: string
+          example: confirm
     chat.RequestHistoryTurn:
       type: object
       properties:
@@ -6153,6 +8399,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FileSnapshot'
+        tool_calls:
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolTrace'
     chat.RequestMessage:
       type: object
       properties:
@@ -6168,6 +8418,9 @@ components:
           example: Summarize this file
         scope:
           $ref: '#/components/schemas/RequestScope'
+        timezone:
+          type: string
+          example: Europe/Berlin
     chat.RequestRename:
       type: object
       properties:
@@ -6189,11 +8442,18 @@ components:
         conversation_id:
           type: string
           example: "7284105190000001024"
+        file_id:
+          type: string
+          example: "7284105190000001024"
+        folder_id:
+          type: string
+          example: "7284105190000001024"
         question:
           type: string
           example: files about the project plan
-        scope:
-          $ref: '#/components/schemas/RequestScope'
+        reference:
+          type: string
+          format: binary
     chat.ResponseChatStatus:
       type: object
       properties:
@@ -6208,6 +8468,15 @@ components:
           type: boolean
         tools_enabled:
           type: boolean
+    chat.ResponseConfirmation:
+      type: object
+      properties:
+        confirmation:
+          $ref: '#/components/schemas/ToolConfirmation'
+        summary:
+          type: string
+        tool_status:
+          type: string
     chat.ResponseConversations:
       type: object
       properties:
@@ -6226,6 +8495,23 @@ components:
           type: string
           format: int64
           example: "7284105190000001024"
+    chat.ToolConfirmation:
+      type: object
+      properties:
+        action:
+          type: string
+        detail:
+          type: string
+        id:
+          type: string
+        kind:
+          type: string
+        message:
+          type: string
+        status:
+          type: string
+        title:
+          type: string
     chat.ToolTrace:
       type: object
       properties:
@@ -6233,6 +8519,8 @@ components:
           type: object
           additionalProperties:
             type: string
+        confirmation:
+          $ref: '#/components/schemas/ToolConfirmation'
         duration_ms:
           type: integer
           format: int64
@@ -6241,6 +8529,8 @@ components:
         id:
           type: string
         name:
+          type: string
+        result_note:
           type: string
         status:
           type: string
@@ -6833,6 +9123,68 @@ components:
         size_bytes:
           type: integer
           format: int64
+    notifications.Notification:
+      type: object
+      properties:
+        body:
+          type: string
+          example: My files / Work
+        created_at:
+          type: string
+          format: date-time
+        data:
+          $ref: '#/components/schemas/NotificationData'
+        id:
+          type: string
+          format: int64
+          example: "2136056033020219392"
+        read_at:
+          type: string
+          format: date-time
+        title:
+          type: string
+          example: Uploaded report.pdf
+        type:
+          type: string
+          example: file_uploaded
+    notifications.NotificationData:
+      type: object
+      properties:
+        calendar_id:
+          type: string
+        occurrence_start:
+          type: string
+        role:
+          type: string
+        target:
+          $ref: '#/components/schemas/NotificationTarget'
+    notifications.NotificationTarget:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "7284105190000001024"
+        kind:
+          type: string
+          example: file
+    notifications.ResponseMarkAllRead:
+      type: object
+      properties:
+        updated:
+          type: integer
+          format: int64
+    notifications.ResponseNotifications:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        next_cursor:
+          type: string
+        unread_count:
+          type: integer
+          format: int64
     search.ResponseSearchFiles:
       type: object
       properties:
@@ -6904,8 +9256,15 @@ components:
           type: boolean
         name:
           type: string
+        quota_bytes:
+          type: integer
+          format: int64
         system_admin:
           type: boolean
+        used_bytes:
+          type: integer
+          format: int64
+          description: Storage is only filled in for the current user.
     users.ResponseUserById:
       type: object
       allOf:
@@ -6938,6 +9297,8 @@ components:
             - dark
             - system
           example: light
+        calendar:
+          $ref: '#/components/schemas/UserSettingsCalendar'
         files_view:
           type: string
           enum:
@@ -6961,14 +9322,38 @@ components:
           type: boolean
         save_search_history:
           type: boolean
+    users.UserSettingsCalendar:
+      type: object
+      properties:
+        all_day_notification_time:
+          type: string
+          example: "09:00"
+        default_all_day_reminders:
+          type: array
+          items:
+            type: integer
+            format: int32
+        default_timed_reminders:
+          type: array
+          items:
+            type: integer
+            format: int32
     users.UserSettingsNotifications:
       type: object
       properties:
         ai_indexing:
           type: boolean
+        calendar_changes:
+          type: boolean
+        calendar_reminders:
+          type: boolean
+        enabled:
+          type: boolean
         sharing_activity:
           type: boolean
         storage_alerts:
+          type: boolean
+        uploads:
           type: boolean
     webdav.CreateCredentialRequest:
       type: object
@@ -6982,6 +9367,9 @@ components:
     webdav.CreateCredentialResponse:
       type: object
       properties:
+        caldav_url:
+          type: string
+          example: https://folio.example.com/caldav/
         created_at:
           type: string
           format: date-time
@@ -7032,9 +9420,15 @@ components:
     webdav.StatusResponse:
       type: object
       properties:
+        caldav_url:
+          type: string
+        calendar_enabled:
+          type: boolean
         enabled:
           type: boolean
         url:
           type: string
         username:
           type: string
+        webdav_enabled:
+          type: boolean

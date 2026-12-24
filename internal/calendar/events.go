@@ -11,6 +11,7 @@ import (
 	"time"
 
 	dbcalendar "github.com/FlameInTheDark/folio/internal/database/calendar"
+	"github.com/FlameInTheDark/folio/internal/userprefs"
 	"github.com/emersion/go-ical"
 	"github.com/google/uuid"
 )
@@ -611,6 +612,9 @@ func (s *Service) CreateEvent(ctx context.Context, userID, calendarID int64, pat
 	if err != nil {
 		return EventDetail{}, err
 	}
+	if patch.Reminders == nil {
+		patch.Reminders = s.defaultReminders(ctx, userID, allDay)
+	}
 	now := time.Now().UTC()
 	uid := uuid.NewString()
 	calData := ical.NewCalendar()
@@ -648,6 +652,26 @@ func (s *Service) CreateEvent(ctx context.Context, userID, calendarID int64, pat
 	// Ensure the event's timezone is retained even for UTC/calendar defaults.
 	_ = tz
 	return s.eventDetailFor(ctx, userID, saved.ID)
+}
+
+func (s *Service) defaultReminders(ctx context.Context, userID int64, allDay bool) *[]Reminder {
+	prefs := userprefs.Defaults()
+	if s.settings != nil {
+		if row, err := s.settings.GetUserSettings(ctx, userID); err == nil {
+			prefs = userprefs.Parse(row.Settings)
+		}
+	}
+	values := prefs.Calendar.DefaultTimedReminders
+	if allDay {
+		values = prefs.Calendar.DefaultAllDayReminders
+	}
+	reminders := make([]Reminder, 0, len(values))
+	for _, minutes := range values {
+		if minutes >= 0 {
+			reminders = append(reminders, Reminder{MinutesBefore: minutes})
+		}
+	}
+	return &reminders
 }
 
 func (s *Service) eventDetailFor(ctx context.Context, userID, eventID int64) (EventDetail, error) {

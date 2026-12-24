@@ -1,17 +1,23 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Components } from 'react-markdown';
-import { ArrowUpRight, ChevronRight, Copy, FileText } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, ChevronRight, Copy, FileText } from 'lucide-react';
 import { FileIcon } from './graphics';
 import { FileContextMenu } from './file-menu';
+import { EventDetails } from './calendar/event-details';
 import { category, humanSize, type Item } from '@/lib/files';
 import { getNodeDetails, listAncestors } from '@/lib/file-api';
+import { getEvent, listCalendars, occurrenceFromDetail, type CalendarItem, type EventDetail } from '@/lib/calendar';
+import { formatWhen } from '@/lib/calendar-dates';
+import { readTimeFormat } from '@/lib/calendar-preferences';
+import { navigate } from '@/lib/navigation';
 import { copyText, usePreviewUrl } from '@/lib/storage';
 import { useWorkspace } from '@/lib/workspace';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { Breadcrumb } from '@/lib/api/models/breadcrumb';
 import type { NodeDetails } from '@/lib/api/models/node-details';
 import { cn } from '@/utils/cn';
 
-type FolioLinkKind = 'file' | 'folder' | 'breadcrumb';
+type FolioLinkKind = 'file' | 'folder' | 'breadcrumb' | 'event';
 
 interface FolioFileLink {
   kind: FolioLinkKind;
@@ -20,7 +26,7 @@ interface FolioFileLink {
 
 function parseFolioUrl(value?: string | null): FolioFileLink | null {
   if (!value) return null;
-  const match = /^folio:\/\/(file|folder|breadcrumb|path)\/(\d{1,20})$/.exec(value.trim());
+  const match = /^folio:\/\/(file|folder|breadcrumb|path|event)\/(\d{1,20})$/.exec(value.trim());
   if (!match) return null;
   const kind = match[1] === 'path' ? 'breadcrumb' : match[1];
   return { kind: kind as FolioLinkKind, id: match[2] };
@@ -279,10 +285,101 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   );
 }
 
+export function ChatCalendarEventEmbed({ id, label = '' }: { id: string; label?: string }) {
+  const [event, setEvent] = useState<EventDetail | null>(null);
+  const [calendar, setCalendar] = useState<CalendarItem | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setEvent(null);
+    setCalendar(undefined);
+    setFailed(false);
+    setOpen(false);
+    getEvent(id)
+      .then(async (detail) => {
+        if (cancelled) return;
+        setEvent(detail);
+        try {
+          const calendars = await listCalendars();
+          if (!cancelled) setCalendar(calendars.find((item) => item.id === detail.calendar_id));
+        } catch {
+          /* The event still renders without its calendar color and name. */
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  if (!event) {
+    return (
+      <button
+        type="button"
+        className={cn('chat-event-card', 'is-loading', failed && 'is-missing')}
+        disabled
+        aria-label={failed ? `Event unavailable: ${label || id}` : `Loading ${label || 'event'}`}
+      >
+        <span className="chat-event-card-icon">
+          <CalendarDays size={18} />
+        </span>
+        <span className="chat-event-card-body">
+          <strong>{label || 'Calendar event'}</strong>
+          <small>{failed ? 'Event unavailable' : 'Loading event...'}</small>
+        </span>
+      </button>
+    );
+  }
+
+  const occurrence = occurrenceFromDetail(event, calendar);
+  const when = formatWhen(occurrence, readTimeFormat());
+  return (
+    <>
+      <button
+        type="button"
+        className="chat-event-card"
+        onClick={() => setOpen(true)}
+        aria-label={`Show calendar event ${event.title}`}
+      >
+        <span className="chat-event-card-icon">
+          <CalendarDays size={18} />
+        </span>
+        <span className="chat-event-card-body">
+          <strong>{event.title || 'Calendar event'}</strong>
+          <small>{[when, event.location].filter(Boolean).join(' · ')}</small>
+        </span>
+        <ArrowUpRight size={15} className="chat-event-card-arrow" />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          className="chat-event-dialog max-w-[calc(100%-2rem)] gap-0 overflow-hidden p-0 sm:max-w-[440px]"
+          showCloseButton={false}
+        >
+          <DialogTitle className="sr-only">{event.title || 'Calendar event'}</DialogTitle>
+          <DialogDescription className="sr-only">Calendar event details</DialogDescription>
+          <EventDetails
+            occurrence={occurrence}
+            timeFormat={readTimeFormat()}
+            onClose={() => setOpen(false)}
+            onOpenCalendar={() => {
+              setOpen(false);
+              navigate('calendar', '', { event: event.id });
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 /**
  * Markdown components used in chat answers. Links with the folio:// scheme
- * render file/folder cards, image previews, and clickable breadcrumbs; all
- * other markup behaves like the regular Markdown renderer.
+ * render file/folder cards, image previews, clickable breadcrumbs, and
+ * calendar event cards; all other markup behaves like the regular Markdown renderer.
  */
 export const chatMarkdownComponents: Components = {
   pre: ({ node: _node, children }) => <CodeBlock>{children}</CodeBlock>,
@@ -290,6 +387,7 @@ export const chatMarkdownComponents: Components = {
     const target = parseFolioUrl(href);
     if (target) {
       const label = childrenText(children).trim();
+      if (target.kind === 'event') return <ChatCalendarEventEmbed id={target.id} label={label} />;
       if (target.kind === 'breadcrumb') return <ChatPathBreadcrumb id={target.id} label={label} />;
       return <ChatFileEmbed id={target.id} label={label} variant={target.kind === 'folder' ? 'folder' : 'card'} />;
     }

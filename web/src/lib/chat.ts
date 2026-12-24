@@ -1,6 +1,17 @@
 import { ChatApi } from './api/apis/chat-api';
 import { Configuration } from './api/configuration';
-import type { ChatConversation, ChatConversationDetail, ChatTurn, RequestHistoryTurn, RequestMessage, RequestRename, RequestScope, RequestSearch } from './api/models';
+import type {
+  ChatConversation,
+  ChatConversationDetail,
+  ChatRequestSearch,
+  ChatTurn,
+  RequestHistoryTurn,
+  RequestMessage,
+  RequestRename,
+  RequestScope,
+  ResponseConfirmation,
+  ToolConfirmation,
+} from './api/models';
 import type { ResponseChatStatus } from './api/models/response-chat-status';
 
 const chatApi = new ChatApi(
@@ -11,7 +22,7 @@ const chatApi = new ChatApi(
 );
 
 export type ChatStatus = ResponseChatStatus;
-export type { ChatConversation, ChatConversationDetail, ChatTurn, RequestHistoryTurn, RequestMessage, RequestScope, RequestSearch };
+export type { ChatConversation, ChatConversationDetail, ChatRequestSearch, ChatTurn, RequestHistoryTurn, RequestMessage, RequestScope, ResponseConfirmation, ToolConfirmation };
 
 export interface ChatStreamMeta {
   conversation_id?: string;
@@ -31,6 +42,7 @@ export interface ChatStreamToolEvent {
   arguments?: Record<string, string>;
   status?: string;
   summary?: string;
+  confirmation?: ToolConfirmation;
 }
 
 export interface ChatStreamDone {
@@ -80,8 +92,14 @@ export async function deleteAllChatConversations(): Promise<void> {
   await chatApi.deleteAllChatConversations();
 }
 
-export async function searchChatFiles(request: RequestSearch): Promise<ChatTurn> {
-  const response = await chatApi.searchChatFiles({ requestSearch: request });
+export async function searchChatFiles(request: ChatRequestSearch): Promise<ChatTurn> {
+  const response = await chatApi.searchChatFiles({
+    conversationId: request.conversation_id,
+    fileId: request.file_id,
+    folderId: request.folder_id,
+    question: request.question,
+    reference: request.reference,
+  });
   return response.data;
 }
 
@@ -164,6 +182,11 @@ function dispatchSSEBlock(
     default:
       break;
   }
+}
+
+export async function resolveChatConfirmation(id: string, action: 'confirm' | 'cancel'): Promise<ResponseConfirmation> {
+  const response = await chatApi.resolveChatConfirmation({ id, requestConfirmation: { action } });
+  return response.data;
 }
 
 export async function streamChatMessage(

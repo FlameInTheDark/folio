@@ -403,7 +403,7 @@ function TextPreview({ item }: { item: Item }) {
   );
 }
 
-function Content({ item }: { item: Item }) {
+function Content({ item, startAt }: { item: Item; startAt?: number }) {
   const url = usePreviewUrl(item, true);
   const type = category(item);
   const [unavailable, setUnavailable] = useState(false);
@@ -413,12 +413,21 @@ function Content({ item }: { item: Item }) {
   if (!unavailable && type === 'Video' && url)
     return (
       <video
+        key={`${url}:${startAt ?? 0}`}
         poster={item.cover}
         src={url}
         controls
         playsInline
         autoPlay
         muted
+        onLoadedMetadata={(event) => {
+          if (startAt === undefined || startAt <= 0) return;
+          const video = event.currentTarget;
+          const target = Number.isFinite(video.duration)
+            ? Math.min(startAt, Math.max(0, video.duration - 0.1))
+            : startAt;
+          video.currentTime = Math.max(0, target);
+        }}
         onError={() => setUnavailable(true)}
         className="max-h-full w-full"
       />
@@ -446,7 +455,7 @@ function Content({ item }: { item: Item }) {
   );
 }
 
-export function FilePreview({ item }: { item: Item }) {
+export function FilePreview({ item, startAt }: { item: Item; startAt?: number }) {
   const { active, members, items, downloadItems, go, toggle, admin, setModal, restore, prefs, editor, route } = useWorkspace();
   const [fullscreen, setFullscreen] = useState(false);
   const owner = members.find((person) => person.id === item.owner);
@@ -531,7 +540,7 @@ export function FilePreview({ item }: { item: Item }) {
               : 'h-[45dvh] flex-1 md:h-[min(70dvh,620px)]',
           )}
         >
-          <Content item={item} />
+          <Content item={item} startAt={startAt} />
         </div>
         <div className="flex w-full shrink-0 flex-col gap-5 overflow-y-auto border-l p-5 md:w-[290px] md:p-6">
           <h3>Details</h3>

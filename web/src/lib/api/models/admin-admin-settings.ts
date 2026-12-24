@@ -18,6 +18,9 @@
 import type { AdminAISettings } from './admin-aisettings';
 // May contain unused imports in some cases
 // @ts-ignore
+import type { AdminCalendarSettings } from './admin-calendar-settings';
+// May contain unused imports in some cases
+// @ts-ignore
 import type { AdminRegistrationSettings } from './admin-registration-settings';
 // May contain unused imports in some cases
 // @ts-ignore
@@ -34,7 +37,7 @@ import type { AdminWorkspaceSettings } from './admin-workspace-settings';
 
 export interface AdminAdminSettings {
     'ai'?: AdminAISettings;
-    'calendar'?: { enabled?: boolean };
+    'calendar'?: AdminCalendarSettings;
     'registration'?: AdminRegistrationSettings;
     'security'?: AdminSecuritySettings;
     'storage'?: AdminStorageSettings;

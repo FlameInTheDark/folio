@@ -20,11 +20,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	calendarservice "github.com/FlameInTheDark/folio/internal/calendar"
 	chatdb "github.com/FlameInTheDark/folio/internal/database/chat"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/database/settings"
 	storageusage "github.com/FlameInTheDark/folio/internal/database/storageeusage"
+	userdb "github.com/FlameInTheDark/folio/internal/database/users"
 	"github.com/FlameInTheDark/folio/internal/filesearch"
 	searchengine "github.com/FlameInTheDark/folio/internal/search"
 	"github.com/FlameInTheDark/folio/internal/storage"
@@ -83,21 +85,27 @@ func normalizeConfig(cfg Config) Config {
 }
 
 type Service struct {
-	mu       sync.RWMutex
-	pool     *pgxpool.Pool
-	chatQ    *chatdb.Queries
-	nodes    *nodes.Queries
-	files    *dbfiles.Queries
-	settings *settings.Queries
-	storage  *storageusage.Queries
-	blobs    storage.Storage
-	search   *filesearch.Service
-	engine   searchengine.Engine
-	g        *genkit.Genkit
-	id       *snowflake.Node
-	cfg      Config
-	tools    []ai.ToolRef
-	limiter  chan struct{}
+	mu            sync.RWMutex
+	pendingMu     sync.Mutex
+	confirmations map[string]*pendingConfirmation
+	pool          *pgxpool.Pool
+	chatQ         *chatdb.Queries
+	nodes         *nodes.Queries
+	files         *dbfiles.Queries
+	settings      *settings.Queries
+	storage       *storageusage.Queries
+	users         *userdb.Queries
+	blobs         storage.Storage
+	search        *filesearch.Service
+	engine        searchengine.Engine
+	g             *genkit.Genkit
+	id            *snowflake.Node
+	cfg           Config
+	tools         []ai.ToolRef
+	limiter       chan struct{}
+	calendar      *calendarservice.Service
+	calendarOn    func(context.Context) bool
+	skills        []skillDefinition
 }
 
 func New(
@@ -105,25 +113,31 @@ func New(
 	search *filesearch.Service,
 	engine searchengine.Engine,
 	objects storage.Storage,
+	calendar *calendarservice.Service,
+	calendarOn func(context.Context) bool,
 	g *genkit.Genkit,
 	id *snowflake.Node,
 	cfg Config,
 ) *Service {
 	cfg = normalizeConfig(cfg)
 	s := &Service{
-		pool:     pool,
-		chatQ:    chatdb.New(pool),
-		nodes:    nodes.New(pool),
-		files:    dbfiles.New(pool),
-		settings: settings.New(pool),
-		storage:  storageusage.New(pool),
-		blobs:    objects,
-		search:   search,
-		engine:   engine,
-		g:        g,
-		id:       id,
-		cfg:      cfg,
-		limiter:  make(chan struct{}, cfg.MaxConcurrent),
+		pool:       pool,
+		chatQ:      chatdb.New(pool),
+		nodes:      nodes.New(pool),
+		files:      dbfiles.New(pool),
+		settings:   settings.New(pool),
+		storage:    storageusage.New(pool),
+		users:      userdb.New(pool),
+		blobs:      objects,
+		search:     search,
+		engine:     engine,
+		g:          g,
+		id:         id,
+		cfg:        cfg,
+		limiter:    make(chan struct{}, cfg.MaxConcurrent),
+		calendar:   calendar,
+		calendarOn: calendarOn,
+		skills:     loadEmbeddedSkills(),
 	}
 	s.defineTools()
 	return s
@@ -366,21 +380,44 @@ type SearchInput struct {
 	Question       string
 	FolderID       *int64
 	FileID         *int64
+	Reference      *ReferenceFile
 }
 
 func (s *Service) SearchTurn(ctx context.Context, uid int64, input SearchInput) (Turn, error) {
 	question := strings.TrimSpace(input.Question)
-	if question == "" || utf8.RuneCountInString(question) > s.config().MaxQuestionChars {
+	if (question == "" && input.Reference == nil) || utf8.RuneCountInString(question) > s.config().MaxQuestionChars {
 		return Turn{}, ErrBadRequest
+	}
+	if input.Reference != nil && len(input.Reference.Data) == 0 {
+		return Turn{}, ErrReferenceInvalid
 	}
 	if s.search == nil {
 		return Turn{}, ErrUnableToSearch
+	}
+	displayQuestion := question
+	if input.Reference != nil {
+		name := strings.TrimSpace(input.Reference.Name)
+		if name == "" {
+			name = "reference file"
+		}
+		if displayQuestion == "" {
+			displayQuestion = "Similar to " + name
+		} else {
+			displayQuestion += " (reference: " + name + ")"
+		}
 	}
 	scopeCtx, scopeSnapshot, err := s.resolveScope(ctx, uid, input.FolderID, input.FileID)
 	if err != nil {
 		return Turn{}, err
 	}
 	req := filesearch.Request{UserID: uid, Query: question, Limit: 20}
+	if input.Reference != nil {
+		req.Reference = &filesearch.ReferenceFile{
+			Name:     input.Reference.Name,
+			MimeType: input.Reference.MimeType,
+			Data:     input.Reference.Data,
+		}
+	}
 	if scopeCtx != nil {
 		if scopeCtx.Kind == "file" {
 			id := scopeCtx.NodeID
@@ -395,11 +432,26 @@ func (s *Service) SearchTurn(ctx context.Context, uid int64, input SearchInput) 
 		if errors.Is(err, filesearch.ErrBadRequest) || errors.Is(err, filesearch.ErrInvalidFolder) {
 			return Turn{}, ErrBadRequest
 		}
+		if errors.Is(err, filesearch.ErrReferenceUnsupported) {
+			return Turn{}, ErrReferenceUnsupported
+		}
+		if errors.Is(err, filesearch.ErrReferenceEmpty) {
+			return Turn{}, ErrReferenceEmpty
+		}
+		if errors.Is(err, filesearch.ErrReferenceInvalid) {
+			return Turn{}, ErrReferenceInvalid
+		}
 		if errors.Is(err, filesearch.ErrFolderNotFound) || errors.Is(err, filesearch.ErrFileNotFound) ||
 			errors.Is(err, filesearch.ErrFolderNotAllowed) || errors.Is(err, filesearch.ErrFileNotAllowed) {
 			return Turn{}, ErrScopeDenied
 		}
-		if errors.Is(err, filesearch.ErrAIUnavailable) || errors.Is(err, filesearch.ErrUnableToEmbed) {
+		if errors.Is(err, filesearch.ErrAIUnavailable) {
+			return Turn{}, ErrSearchUnavailable
+		}
+		if errors.Is(err, filesearch.ErrUnableToEmbed) {
+			if input.Reference != nil {
+				return Turn{}, ErrReferenceEmbedding
+			}
 			return Turn{}, ErrSearchUnavailable
 		}
 		return Turn{}, ErrUnableToSearch
@@ -407,15 +459,16 @@ func (s *Service) SearchTurn(ctx context.Context, uid int64, input SearchInput) 
 	results := make([]FileSnapshot, 0, len(result.Items))
 	for _, item := range result.Items {
 		results = append(results, FileSnapshot{
-			ID:          item.ID,
-			Name:        item.Name,
-			FileType:    item.FileType,
-			Extension:   item.Extension,
-			MimeType:    item.MimeType,
-			SizeBytes:   item.SizeBytes,
-			IndexStatus: item.IndexStatus,
-			UploadedAt:  item.UploadedAt,
-			Score:       item.Score,
+			ID:               item.ID,
+			Name:             item.Name,
+			FileType:         item.FileType,
+			Extension:        item.Extension,
+			MimeType:         item.MimeType,
+			SizeBytes:        item.SizeBytes,
+			IndexStatus:      item.IndexStatus,
+			UploadedAt:       item.UploadedAt,
+			Score:            item.Score,
+			TimestampSeconds: item.TimestampSeconds,
 		})
 	}
 
@@ -428,7 +481,7 @@ func (s *Service) SearchTurn(ctx context.Context, uid int64, input SearchInput) 
 		return Turn{
 			ID:        s.id.Generate().Int64(),
 			Mode:      "files",
-			Question:  question,
+			Question:  displayQuestion,
 			Scope:     scopeSnapshot,
 			Status:    "completed",
 			Results:   results,
@@ -439,7 +492,7 @@ func (s *Service) SearchTurn(ctx context.Context, uid int64, input SearchInput) 
 		}, nil
 	}
 
-	title := makeTitle(question)
+	title := makeTitle(displayQuestion)
 	var turnRow chatdb.AiTurn
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.chatQ.WithTx(tx)
@@ -499,7 +552,7 @@ func (s *Service) SearchTurn(ctx context.Context, uid int64, input SearchInput) 
 			ConversationID: conv.ID,
 			Ordinal:        ordinal,
 			Mode:           "files",
-			Question:       question,
+			Question:       displayQuestion,
 			Scope:          marshalScope(scopeSnapshot),
 			Status:         "completed",
 			Model:          "",
@@ -534,7 +587,19 @@ type ChatInput struct {
 	Question       string
 	FolderID       *int64
 	FileID         *int64
+	Timezone       string
 	History        []HistoryTurn
+}
+
+func (s *Service) isSystemAdmin(ctx context.Context, uid int64) bool {
+	if s == nil || s.users == nil || uid == 0 {
+		return false
+	}
+	user, err := s.users.GetUserByID(ctx, uid)
+	if err != nil {
+		return false
+	}
+	return user.SystemAdmin
 }
 
 func (s *Service) PrepareChat(ctx context.Context, uid int64, input ChatInput) (*PreparedChat, error) {
@@ -553,14 +618,19 @@ func (s *Service) PrepareChat(ctx context.Context, uid int64, input ChatInput) (
 	if err != nil {
 		return nil, err
 	}
+	systemAdmin := s.isSystemAdmin(ctx, uid)
+	timezone, loc := s.resolveChatTimezone(ctx, uid, input.Timezone)
 	run := &PreparedChat{
-		svc:       s,
-		uid:       uid,
-		question:  question,
-		scopeCtx:  scopeCtx,
-		scope:     scopeSnapshot,
-		persisted: save,
-		createdAt: time.Now(),
+		svc:         s,
+		uid:         uid,
+		question:    question,
+		scopeCtx:    scopeCtx,
+		scope:       scopeSnapshot,
+		persisted:   save,
+		timezone:    timezone,
+		loc:         loc,
+		createdAt:   time.Now(),
+		systemAdmin: systemAdmin,
 	}
 	if !save {
 		run.turnID = s.id.Generate().Int64()
@@ -665,12 +735,15 @@ type PreparedChat struct {
 	scopeCtx          *scopeContext
 	scope             *Scope
 	persisted         bool
+	timezone          string
+	loc               *time.Location
 	conversationID    int64
 	conversationTitle string
 	turnID            int64
 	ordinal           int32
 	history           []HistoryTurn
 	createdAt         time.Time
+	systemAdmin       bool
 }
 
 func (r *PreparedChat) Timeout() time.Duration {
@@ -761,6 +834,14 @@ func (r *PreparedChat) Execute(ctx context.Context, emit func(Event) error) erro
 	}
 
 	state := newRequestState(r.uid, r.scopeCtx)
+	state.turnID = r.turnID
+	state.conversationID = r.conversationID
+	state.persisted = r.persisted
+	state.systemAdmin = r.systemAdmin
+	if r.loc != nil {
+		state.loc = r.loc
+		state.timezone = r.timezone
+	}
 	runCtx := withRequestState(ctx, state)
 	select {
 	case svc.limiter <- struct{}{}:
@@ -880,9 +961,9 @@ func modelConfig(cfg Config) any {
 			NumCtx:      &numCtx,
 		}
 	}
-	return ai.GenerationCommonConfig{
-		Temperature:     temp,
-		MaxOutputTokens: maxTokens,
+	return map[string]any{
+		"temperature": temp,
+		"max_tokens":  maxTokens,
 	}
 }
 
@@ -1100,15 +1181,36 @@ var parsedSystemPrompt = template.Must(template.New("system.tmpl").Parse(systemP
 
 type systemPromptData struct {
 	Today        string
+	CurrentTime  string
+	Timezone     string
 	Scope        *Scope
 	ScopeContext string
+	Skills       []skillDefinition
 }
 
 func (s *Service) systemPrompt(r *PreparedChat, scopeContext string) string {
+	loc := time.UTC
+	timezone := "UTC"
+	if r != nil && r.loc != nil {
+		loc = r.loc
+		if strings.TrimSpace(r.timezone) != "" {
+			timezone = r.timezone
+		} else {
+			timezone = loc.String()
+		}
+	}
+	now := time.Now().In(loc)
+	var scope *Scope
+	if r != nil {
+		scope = r.scope
+	}
 	data := systemPromptData{
-		Today:        time.Now().Format("2006-01-02"),
-		Scope:        r.scope,
+		Today:        now.Format("2006-01-02"),
+		CurrentTime:  now.Format("Monday, 2006-01-02 15:04 MST (UTC-07:00)"),
+		Timezone:     timezone,
+		Scope:        scope,
 		ScopeContext: strings.TrimSpace(scopeContext),
+		Skills:       s.visibleSkills(r != nil && r.systemAdmin),
 	}
 	var b strings.Builder
 	if err := parsedSystemPrompt.Execute(&b, data); err != nil {
@@ -1117,13 +1219,32 @@ func (s *Service) systemPrompt(r *PreparedChat, scopeContext string) string {
 	return strings.TrimSpace(b.String()) + "\n"
 }
 
+func toolHistoryNote(traces []ToolTrace) string {
+	parts := make([]string, 0, 4)
+	for _, trace := range traces {
+		note := strings.TrimSpace(trace.ResultNote)
+		if note == "" {
+			continue
+		}
+		parts = append(parts, note)
+		if len(parts) >= 6 {
+			break
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return truncateRunes("Tool result context (reuse these exact IDs for follow-up actions):\n- "+strings.Join(parts, "\n- "), 2400)
+}
+
 func (s *Service) historyMessages(ctx context.Context, r *PreparedChat, state *requestState) ([]*ai.Message, error) {
 	type item struct {
-		mode     string
-		question string
-		answer   string
-		results  []FileSnapshot
-		cites    []FileSnapshot
+		mode      string
+		question  string
+		answer    string
+		results   []FileSnapshot
+		cites     []FileSnapshot
+		toolCalls []ToolTrace
 	}
 	var items []item
 	if r.persisted {
@@ -1137,21 +1258,23 @@ func (s *Service) historyMessages(ctx context.Context, r *PreparedChat, state *r
 			}
 			turn := turnFromRow(row)
 			items = append(items, item{
-				mode:     turn.Mode,
-				question: turn.Question,
-				answer:   turn.Answer,
-				results:  turn.Results,
-				cites:    turn.Citations,
+				mode:      turn.Mode,
+				question:  turn.Question,
+				answer:    turn.Answer,
+				results:   turn.Results,
+				cites:     turn.Citations,
+				toolCalls: turn.ToolCalls,
 			})
 		}
 	} else {
 		for _, h := range r.history {
 			items = append(items, item{
-				mode:     h.Mode,
-				question: h.Question,
-				answer:   h.Answer,
-				results:  h.Results,
-				cites:    h.Citations,
+				mode:      h.Mode,
+				question:  h.Question,
+				answer:    h.Answer,
+				results:   h.Results,
+				cites:     h.Citations,
+				toolCalls: h.ToolCalls,
 			})
 		}
 	}
@@ -1188,11 +1311,21 @@ func (s *Service) historyMessages(ctx context.Context, r *PreparedChat, state *r
 			continue
 		}
 		a := truncateRunes(strings.TrimSpace(it.answer), 4000)
-		if a == "" {
+		notes := toolHistoryNote(it.toolCalls)
+		if a == "" && notes == "" {
 			continue
 		}
 		if refs := s.referencedFilesNote(ctx, state, it.cites); refs != "" {
-			a += "\n\n" + refs
+			if a != "" {
+				a += "\n\n"
+			}
+			a += refs
+		}
+		if notes != "" {
+			if a != "" {
+				a += "\n\n"
+			}
+			a += notes
 		}
 		groups = append(groups, []*ai.Message{
 			ai.NewUserTextMessage(q),
@@ -1358,6 +1491,7 @@ func normalizeHistory(input []HistoryTurn, maxTurns int) []HistoryTurn {
 			Answer:    truncateRunes(strings.TrimSpace(turn.Answer), 4000),
 			Results:   turn.Results,
 			Citations: turn.Citations,
+			ToolCalls: append([]ToolTrace{}, turn.ToolCalls...),
 		})
 	}
 	return out

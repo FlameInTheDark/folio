@@ -23,6 +23,7 @@ export interface ChatFileSnapshot {
     'name'?: string;
     'score'?: number;
     'size_bytes'?: number;
+    'timestamp_seconds'?: number;
     'uploaded_at'?: string;
 }
 

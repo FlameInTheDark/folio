@@ -11,6 +11,7 @@ import (
 	"time"
 
 	dbcalendar "github.com/FlameInTheDark/folio/internal/database/calendar"
+	dbsettings "github.com/FlameInTheDark/folio/internal/database/settings"
 	"github.com/bwmarrin/snowflake"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -18,13 +19,14 @@ import (
 )
 
 type Service struct {
-	pool *pgxpool.Pool
-	q    *dbcalendar.Queries
-	id   *snowflake.Node
+	pool     *pgxpool.Pool
+	q        *dbcalendar.Queries
+	settings *dbsettings.Queries
+	id       *snowflake.Node
 }
 
 func New(pool *pgxpool.Pool, id *snowflake.Node) *Service {
-	return &Service{pool: pool, q: dbcalendar.New(pool), id: id}
+	return &Service{pool: pool, q: dbcalendar.New(pool), settings: dbsettings.New(pool), id: id}
 }
 
 func (s *Service) Pool() *pgxpool.Pool          { return s.pool }
@@ -424,6 +426,10 @@ func shareFromRow(row dbcalendar.ListCalendarSharesRow) ShareItem {
 		UserName: row.UserName, UserEmail: row.UserEmail, UserAvatar: avatar,
 		Role: row.Role, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time,
 	}
+}
+
+func (s *Service) NotificationRecipients(ctx context.Context, calendarID int64) ([]int64, error) {
+	return s.q.ListCalendarMemberIDs(ctx, calendarID)
 }
 
 func (s *Service) ListShares(ctx context.Context, userID, calendarID int64) ([]ShareItem, error) {

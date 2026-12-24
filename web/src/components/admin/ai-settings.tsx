@@ -78,6 +78,19 @@ function IndexProgress({ status }: { status: AdminAIStatus | null }) {
   );
 }
 
+const PROVIDER_KINDS = [
+  { value: 'ollama', label: 'Ollama' },
+  { value: 'openrouter', label: 'OpenRouter' },
+  { value: 'openai-compatible', label: 'OpenAI-compatible API' },
+];
+const DEFAULT_BASE_URL: Record<string, string> = {
+  openrouter: 'https://openrouter.ai/api/v1',
+  'openai-compatible': 'https://api.openai.com/v1',
+};
+const PROVIDER_KIND_LABEL: Record<string, string> = Object.fromEntries(
+  PROVIDER_KINDS.map((item) => [item.value, item.label]),
+);
+
 function ServerDialog({
   server,
   inUse,
@@ -91,6 +104,7 @@ function ServerDialog({
   onClose: () => void;
   onSaved: (server: AdminProvider) => void;
 }) {
+  const [kind, setKind] = useState('ollama');
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [key, setKey] = useState('');
@@ -98,18 +112,21 @@ function ServerDialog({
   const [error, setError] = useState('');
   useEffect(() => {
     if (!open) return;
+    setKind(server?.kind ?? 'ollama');
     setName(server?.name ?? '');
     setAddress(server?.base_url ?? '');
     setKey('');
     setError('');
   }, [open, server]);
+  const needsAddress = kind !== 'openrouter';
+  const needsKey = kind === 'openrouter' && !server?.has_api_key;
 
   async function save(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     try {
       const input = {
-        kind: server?.kind ?? 'ollama',
+        kind,
         name: name.trim(),
         base_url: address.trim(),
         // Left empty, the key that is already stored stays as it is.
@@ -127,27 +144,64 @@ function ServerDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && !next && onClose()}>
       <FormDialog
-        title={server ? 'Edit server' : 'Add a server'}
-        description="A computer running Ollama that Folio can reach."
+        title={server ? 'Edit provider' : 'Add a provider'}
+        description={
+          kind === 'ollama'
+            ? 'A computer running Ollama that Folio can reach.'
+            : kind === 'openrouter'
+              ? 'Connect to OpenRouter using an API key.'
+              : 'Connect to any provider that implements the OpenAI API.'
+        }
         submit={busy ? 'Saving…' : 'Save'}
-        disabled={busy || !name.trim() || !address.trim()}
+        disabled={busy || !name.trim() || (needsAddress && !address.trim()) || (needsKey && !key.trim())}
         onSubmit={save}
       >
         {error && <ConfigAlert>{error}</ConfigAlert>}
         <div className="field">
-          <Label htmlFor="server-name">Name</Label>
-          <Input id="server-name" value={name} maxLength={80} placeholder="Office GPU" onChange={(e) => setName(e.target.value)} />
+          <Label htmlFor="server-kind">Type</Label>
+          <Choice
+            label="Provider type"
+            className="w-full"
+            value={kind}
+            options={PROVIDER_KINDS}
+            disabled={Boolean(server?.id) || busy}
+            onValueChange={(next) => {
+              setKind(next);
+              if (!server?.id && (!address.trim() || address.trim() === DEFAULT_BASE_URL[kind])) {
+                setAddress(DEFAULT_BASE_URL[next] ?? '');
+                if (!name.trim() || name.trim() === PROVIDER_KIND_LABEL[kind]) {
+                  setName(PROVIDER_KIND_LABEL[next] ?? '');
+                }
+              }
+            }}
+          />
         </div>
         <div className="field">
-          <Label htmlFor="server-address">Address</Label>
+          <Label htmlFor="server-name">Name</Label>
+          <Input
+            id="server-name"
+            value={name}
+            maxLength={80}
+            placeholder={kind === 'ollama' ? 'Office GPU' : kind === 'openrouter' ? 'OpenRouter' : 'My API provider'}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <div className="field">
+          <Label htmlFor="server-address">{kind === 'ollama' ? 'Address' : 'Base URL'}</Label>
           <Input
             id="server-address"
             type="url"
             value={address}
-            placeholder="http://ollama:11434"
+            placeholder={
+              kind === 'ollama'
+                ? 'http://ollama:11434'
+                : kind === 'openrouter'
+                  ? 'https://openrouter.ai/api/v1'
+                  : 'https://api.openai.com/v1'
+            }
             onChange={(e) => setAddress(e.target.value)}
           />
-          {inUse && address.trim() !== (server?.base_url ?? '') && (
+          {inUse && kind === 'ollama' && address.trim() !== (server?.base_url ?? '') && (
             <p className="text-[13px] text-muted-foreground">
               Chat keeps using the old address until the Folio backend is restarted.
             </p>
@@ -173,14 +227,18 @@ export function AISettings({ draft, update, saved }: SettingsSectionProps & { sa
   const { ai } = draft;
   const [status, setStatus] = useState<AdminAIStatus | null>(null);
   const [servers, setServers] = useState<AdminProvider[]>([]);
-  const [models, setModels] = useState<AdminModel[] | null>(null);
-  const [modelsError, setModelsError] = useState('');
+  const [chatModelList, setChatModelList] = useState<AdminModel[] | null>(null);
+  const [chatModelsError, setChatModelsError] = useState('');
+  const [searchModelList, setSearchModelList] = useState<AdminModel[] | null>(null);
+  const [searchModelsError, setSearchModelsError] = useState('');
   const [testing, setTesting] = useState('');
   const [editing, setEditing] = useState<AdminProvider | 'new' | null>(null);
   const [removing, setRemoving] = useState<AdminProvider | null>(null);
   const [rebuilding, setRebuilding] = useState(false);
   const [busy, setBusy] = useState(false);
   const serverId = ai.provider_id || servers[0]?.id || '';
+  const embeddingServerId =
+    ai.embedding_provider_id && ai.embedding_provider_id !== '0' ? ai.embedding_provider_id : serverId;
   const waiting = (status?.counts?.pending ?? 0) + (status?.counts?.processing ?? 0);
 
   const loadStatus = useCallback(
@@ -208,37 +266,63 @@ export function AISettings({ draft, update, saved }: SettingsSectionProps & { sa
     return () => window.clearInterval(timer);
   }, [loadStatus, waiting]);
 
-  const loadModels = useCallback((id: string) => {
-    if (!id) return () => undefined;
+  const loadChatModels = useCallback((id: string) => {
+    if (!id) {
+      setChatModelList([]);
+      return () => undefined;
+    }
     let active = true;
-    setModels(null);
-    setModelsError('');
+    setChatModelList(null);
+    setChatModelsError('');
     listAdminModels(id)
-      .then((items) => active && setModels(items))
+      .then((items) => active && setChatModelList(items))
       .catch((failure) => {
         if (!active) return;
-        setModels([]);
-        setModelsError(adminApiError(failure, 'Could not load the models on this server.'));
+        setChatModelList([]);
+        setChatModelsError(adminApiError(failure, 'Could not load the chat models from this provider.'));
       });
     return () => {
       active = false;
     };
   }, []);
-  useEffect(() => loadModels(serverId), [loadModels, serverId]);
+  const loadSearchModels = useCallback((id: string) => {
+    if (!id) {
+      setSearchModelList([]);
+      return () => undefined;
+    }
+    let active = true;
+    setSearchModelList(null);
+    setSearchModelsError('');
+    listAdminModels(id)
+      .then((items) => active && setSearchModelList(items))
+      .catch((failure) => {
+        if (!active) return;
+        setSearchModelList([]);
+        setSearchModelsError(adminApiError(failure, 'Could not load the file search models from this provider.'));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => loadChatModels(serverId), [loadChatModels, serverId]);
+  useEffect(() => loadSearchModels(embeddingServerId), [loadSearchModels, embeddingServerId]);
 
   const [chatModels, searchModels] = useMemo(() => {
-    const names = (list: AdminModel[], current: string) => {
-      const options = list.map((model) => ({ value: model.name ?? '', label: model.name ?? '' }));
+    const names = (list: AdminModel[] | null, current: string, filter: (model: AdminModel) => boolean) => {
+      const options = (list ?? [])
+        .filter(filter)
+        .map((model) => ({ value: model.name ?? '', label: model.name ?? '' }))
+        .filter((option) => option.value);
       if (current && !options.some((option) => option.value === current))
-        options.push({ value: current, label: models ? `${current} (not installed)` : current });
-      return options.filter((option) => option.value);
+        options.push({ value: current, label: list ? `${current} (not available)` : current });
+      return options;
     };
     return [
-      names((models ?? []).filter((model) => model.chat), ai.chat_model),
-      names((models ?? []).filter((model) => model.embedding), ai.embedding_model),
+      names(chatModelList, ai.chat_model, (model) => Boolean(model.chat)),
+      names(searchModelList, ai.embedding_model, (model) => Boolean(model.embedding)),
     ];
-  }, [models, ai.chat_model, ai.embedding_model]);
-  const chosen = models?.find((model) => model.name === ai.chat_model);
+  }, [chatModelList, searchModelList, ai.chat_model, ai.embedding_model]);
+  const chosen = chatModelList?.find((model) => model.name === ai.chat_model);
 
   async function test(server: AdminProvider) {
     if (!server.id) return;
@@ -248,7 +332,8 @@ export function AISettings({ draft, update, saved }: SettingsSectionProps & { sa
       if (result.ok) toast.success(`${server.name} is reachable`);
       else toast.error(`${server.name} did not answer`, { description: result.error });
       void loadStatus();
-      if (server.id === serverId) loadModels(serverId);
+      if (server.id === serverId) loadChatModels(serverId);
+      if (server.id === embeddingServerId) loadSearchModels(embeddingServerId);
     } catch (failure) {
       toast.error(adminApiError(failure, 'Could not test this server.'));
     } finally {
@@ -265,7 +350,7 @@ export function AISettings({ draft, update, saved }: SettingsSectionProps & { sa
 
   return (
     <section>
-      <ConfigTitle title="AI" subtitle="Runs on the Ollama servers you add here." />
+      <ConfigTitle title="AI" subtitle="Connect Ollama, OpenRouter, or any OpenAI-compatible API provider." />
       <ToggleRow
         label="AI search and chat"
         hint="Members can find files by describing them and ask questions about what is in them."
@@ -296,24 +381,22 @@ export function AISettings({ draft, update, saved }: SettingsSectionProps & { sa
             </Button>
           </div>
 
-          <h3 className="config-section-label">Servers</h3>
+          <h3 className="config-section-label">Providers</h3>
           {servers.map((server) => {
-            const inUse = server.id === serverId;
+            const chatInUse = server.id === serverId;
+            const searchInUse = server.id === embeddingServerId;
             return (
               <div className="config-list-row" key={server.id}>
                 <Server size={20} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="truncate font-[540]">{server.name}</span>
-                    {inUse && <span className="config-tag warm">In use</span>}
+                    <span className="config-tag">{PROVIDER_KIND_LABEL[server.kind ?? 'ollama'] ?? server.kind}</span>
+                    {chatInUse && <span className="config-tag warm">Chat</span>}
+                    {searchInUse && <span className="config-tag warm">File search</span>}
                   </div>
                   <p className="truncate">{server.base_url}</p>
                 </div>
-                {!inUse && (
-                  <Button type="button" variant="outline" size="sm" onClick={() => update('ai', { provider_id: server.id ?? '' })}>
-                    Use
-                  </Button>
-                )}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button type="button" className="icon-btn" aria-label={`Actions for ${server.name}`} disabled={testing === server.id}>
@@ -327,7 +410,7 @@ export function AISettings({ draft, update, saved }: SettingsSectionProps & { sa
                     <DropdownMenuItem onSelect={() => setEditing(server)}>
                       <Pencil /> Edit
                     </DropdownMenuItem>
-                    {!inUse && server.id !== saved.ai.provider_id && (
+                    {server.id !== saved.ai.provider_id && server.id !== saved.ai.embedding_provider_id && (
                       <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(server)}>
                         <Trash2 /> Remove
                       </DropdownMenuItem>
@@ -338,18 +421,49 @@ export function AISettings({ draft, update, saved }: SettingsSectionProps & { sa
             );
           })}
           <Button type="button" variant="outline" className="mt-4" onClick={() => setEditing('new')}>
-            <Plus /> Add a server
+            <Plus /> Add a provider
           </Button>
 
           <h3 className="config-section-label">Models</h3>
-          {modelsError && (
+          {chatModelsError && (
             <ConfigAlert>
-              {modelsError}
-              <Button type="button" variant="outline" size="sm" onClick={() => loadModels(serverId)}>
+              {chatModelsError}
+              <Button type="button" variant="outline" size="sm" onClick={() => loadChatModels(serverId)}>
                 Try again
               </Button>
             </ConfigAlert>
           )}
+          {searchModelsError && embeddingServerId !== serverId && (
+            <ConfigAlert>
+              {searchModelsError}
+              <Button type="button" variant="outline" size="sm" onClick={() => loadSearchModels(embeddingServerId)}>
+                Try again
+              </Button>
+            </ConfigAlert>
+          )}
+          <Row label="Chat provider" hint="The provider used for chat answers and file descriptions.">
+            <Choice
+              label="Chat provider"
+              className="config-select"
+              value={serverId}
+              options={servers.map((server) => ({ value: server.id ?? '', label: server.name ?? 'Provider' })).filter((option) => option.value)}
+              onValueChange={(provider_id) => update('ai', { provider_id })}
+              disabled={!servers.length}
+            />
+          </Row>
+          <Row label="File search provider" hint="The provider used to create embeddings for AI file search.">
+            <Choice
+              label="File search provider"
+              className="config-select"
+              value={ai.embedding_provider_id || '0'}
+              options={[
+                { value: '0', label: 'Same as chat provider' },
+                ...servers.map((server) => ({ value: server.id ?? '', label: server.name ?? 'Provider' })).filter((option) => option.value),
+              ]}
+              onValueChange={(embedding_provider_id) => update('ai', { embedding_provider_id })}
+              disabled={!servers.length}
+            />
+          </Row>
           <Row
             label="Chat"
             hint={
@@ -364,7 +478,7 @@ export function AISettings({ draft, update, saved }: SettingsSectionProps & { sa
               value={ai.chat_model}
               options={chatModels}
               onValueChange={(chat_model) => update('ai', { chat_model })}
-              disabled={!models}
+              disabled={!chatModelList}
             />
           </Row>
           <Row label="File search" hint="Turns files into something that can be searched by meaning.">
@@ -374,7 +488,7 @@ export function AISettings({ draft, update, saved }: SettingsSectionProps & { sa
               value={ai.embedding_model}
               options={searchModels}
               onValueChange={(embedding_model) => update('ai', { embedding_model })}
-              disabled={!models}
+              disabled={!searchModelList}
             />
           </Row>
 
@@ -502,20 +616,21 @@ export function AISettings({ draft, update, saved }: SettingsSectionProps & { sa
 
       <ServerDialog
         server={editing === 'new' ? null : editing}
-        inUse={editing !== 'new' && editing?.id === saved.ai.provider_id}
+        inUse={editing !== 'new' && (editing?.id === saved.ai.provider_id || editing?.id === saved.ai.embedding_provider_id)}
         open={editing !== null}
         onClose={() => setEditing(null)}
         onSaved={(server) => {
           toast.success(editing === 'new' ? `${server.name} added` : `${server.name} saved`);
           void loadServers();
           void loadStatus();
-          if (server.id === serverId) loadModels(serverId);
+          if (server.id === serverId) loadChatModels(serverId);
+          if (server.id === embeddingServerId) loadSearchModels(embeddingServerId);
         }}
       />
       <Dialog open={Boolean(removing)} onOpenChange={(open) => !busy && !open && setRemoving(null)}>
         <FormDialog
-          title={`Remove ${removing?.name ?? 'this server'}?`}
-          description="Folio forgets its address and key. Nothing changes on the server itself."
+          title={`Remove ${removing?.name ?? 'this provider'}?`}
+          description="Folio forgets its address and key. Nothing changes on the provider itself."
           submit={busy ? 'Removing…' : 'Remove'}
           disabled={busy}
           danger

@@ -46,6 +46,16 @@ func TestRewriteAnswerPathLinksSkipsCodeAndPrefixes(t *testing.T) {
 	}
 }
 
+func TestRewriteAnswerPathLinksKeepsCalendarEventLinks(t *testing.T) {
+	targets := []pathLinkTarget{{ID: 42, Path: "My files / Work / report.pdf"}}
+	answer := "Meeting: [My files / Work / report.pdf](folio://event/99), file: [My files / Work / report.pdf](folio://file/42)."
+	got := rewriteAnswerPathLinks(answer, targets)
+	want := "Meeting: [My files / Work / report.pdf](folio://event/99), file: [My files / Work / report.pdf](folio://breadcrumb/42)."
+	if got != want {
+		t.Fatalf("rewriteAnswerPathLinks() = %q, want %q", got, want)
+	}
+}
+
 func TestRewriteAnswerPathLinksIgnoresFolderPrefixMatch(t *testing.T) {
 	targets := []pathLinkTarget{{ID: 7, Path: "My files / Work"}}
 	answer := "See My files / Work / notes.txt"

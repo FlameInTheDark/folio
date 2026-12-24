@@ -68,6 +68,7 @@ export function AIPage() {
   const [sidebar, setSidebar] = useStored('ai-sidebar', true);
   const [drawer, setDrawer] = useState(false);
   const [scope, setScope] = useState<Item | undefined>();
+  const [reference, setReference] = useState<File | undefined>();
   const [text, setText] = useState('');
   const [status, setStatus] = useState<ChatStatus | null>(null);
   const [conversations, setConversations] = useState<ChatConversation[] | null>(null);
@@ -108,7 +109,7 @@ export function AIPage() {
     onFiles: rememberFiles,
     onChanged: () => void loadHistory(),
   });
-  const { turns, conversationId, idRef, busy, loading, load, reset, send, drop } = thread;
+  const { turns, conversationId, idRef, busy, loading, load, reset, send, drop, updateConfirmation } = thread;
   const chat = mode === 'chat';
   const chatOff = chat && status && !status.available ? status.reason || 'Chat is unavailable right now.' : '';
 
@@ -176,20 +177,23 @@ export function AIPage() {
 
   function ask(question: string, target = scope, as = mode) {
     const trimmed = question.trim();
-    if (!trimmed || busy) return;
+    const attachment = as === 'files' ? reference : undefined;
+    if ((!trimmed && !attachment) || busy) return;
     if (as === 'chat' && chatOff) {
       toast.error(chatOff);
       return;
     }
     setText('');
+    setReference(undefined);
     setFollowing(true);
-    void send(trimmed, { mode: as, scope: target });
+    void send(trimmed, { mode: as, scope: target, reference: attachment });
   }
 
   function startNew(next: Mode = mode) {
     setDrawer(false);
     reset();
     setScope(undefined);
+    setReference(undefined);
     handledRoute.current = `/ai/${next}?`;
     navigate('ai', next);
     requestAnimationFrame(() => input.current?.focus());
@@ -199,6 +203,7 @@ export function AIPage() {
     if (next === mode) return;
     // A conversation is either a chat or a search, so switching starts a new one. What was typed stays.
     reset();
+    setReference(undefined);
     handledRoute.current = `/ai/${next}?`;
     navigate('ai', next);
     requestAnimationFrame(() => input.current?.focus());
@@ -303,6 +308,8 @@ export function AIPage() {
       onTextChange={setText}
       scope={scope}
       onScopeChange={setScope}
+      reference={reference}
+      onReferenceChange={setReference}
       busy={busy}
       disabledReason={chatOff}
       onSubmit={() => ask(text)}
@@ -369,6 +376,7 @@ export function AIPage() {
                     onAskAgain={onAskAgain}
                     onEdit={onEdit}
                     onAskInChat={onAskInChat}
+                    onConfirmationResolved={updateConfirmation}
                   />
                 ))}
               </div>

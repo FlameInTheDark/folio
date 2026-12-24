@@ -16,6 +16,7 @@ export type FullSettings = {
     process_media: boolean;
     descriptions_enabled: boolean;
     provider_id: string;
+    embedding_provider_id: string;
     chat_model: string;
     embedding_model: string;
     embedding_dimensions: number;
@@ -35,6 +36,7 @@ export type FullSettings = {
     require_mfa: boolean;
     session_lifetime_hours: number;
     activity_retention_days: number;
+    notification_retention_days: number;
   };
   webdav: { enabled: boolean };
   calendar: { enabled: boolean };
@@ -68,6 +70,7 @@ export function normalizeSettings(raw?: AdminSettings): FullSettings {
       process_media: ai?.process_media ?? true,
       descriptions_enabled: ai?.descriptions_enabled ?? true,
       provider_id: ai?.provider_id ?? '',
+      embedding_provider_id: ai?.embedding_provider_id ?? '0',
       chat_model: ai?.chat_model ?? '',
       embedding_model: ai?.embedding_model ?? '',
       embedding_dimensions: ai?.embedding_dimensions ?? 768,
@@ -87,6 +90,7 @@ export function normalizeSettings(raw?: AdminSettings): FullSettings {
       require_mfa: raw?.security?.require_mfa ?? false,
       session_lifetime_hours: raw?.security?.session_lifetime_hours ?? 720,
       activity_retention_days: raw?.security?.activity_retention_days ?? 90,
+      notification_retention_days: raw?.security?.notification_retention_days ?? 90,
     },
     webdav: { enabled: raw?.webdav?.enabled ?? false },
     calendar: { enabled: raw?.calendar?.enabled ?? true },
@@ -117,6 +121,7 @@ export function saveEffects(draft: FullSettings, saved: FullSettings): string[] 
     ai.enabled &&
     (!saved.ai.enabled ||
       ai.provider_id !== saved.ai.provider_id ||
+      ai.embedding_provider_id !== saved.ai.embedding_provider_id ||
       ai.embedding_model !== saved.ai.embedding_model ||
       ai.embedding_dimensions !== saved.ai.embedding_dimensions ||
       ai.descriptions_enabled !== saved.ai.descriptions_enabled ||
@@ -135,6 +140,8 @@ export function saveEffects(draft: FullSettings, saved: FullSettings): string[] 
     effects.push('Members who signed in longer ago than the new limit are signed out.');
   if (draft.security.activity_retention_days < saved.security.activity_retention_days)
     effects.push(`Activity older than ${draft.security.activity_retention_days} days is deleted.`);
+  if (draft.security.notification_retention_days < saved.security.notification_retention_days)
+    effects.push(`Notifications older than ${draft.security.notification_retention_days} days are deleted.`);
   if (!draft.calendar.enabled && saved.calendar.enabled)
     effects.push('Members can no longer open their calendars, and calendar apps stop syncing. Events are kept.');
   if (!draft.webdav.enabled && saved.webdav.enabled) effects.push('Network drives connected to Folio stop working.');

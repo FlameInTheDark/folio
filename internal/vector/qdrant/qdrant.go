@@ -180,6 +180,16 @@ func (s *Storage) Query(ctx context.Context, query vector.Query) ([]vector.Query
 		if s3, ok := pl["s3_key"]; ok {
 			res.S3Key = s3.GetStringValue()
 		}
+		if ts, ok := pl["timestamp_seconds"]; ok {
+			value := ts.GetDoubleValue()
+			res.TimestampSeconds = &value
+		} else if res.Source == "video_frame" {
+			// Older indexed video frames stored only the zero-based frame index as `page`.
+			if page, ok := pl["page"]; ok {
+				value := float64(page.GetIntegerValue())
+				res.TimestampSeconds = &value
+			}
+		}
 		if c, ok := pl["content"]; ok {
 			res.Content = c.GetStringValue()
 		}

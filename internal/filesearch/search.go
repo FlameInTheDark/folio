@@ -11,6 +11,7 @@ import (
 
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/ingest"
 	"github.com/FlameInTheDark/folio/internal/llm"
 	searchengine "github.com/FlameInTheDark/folio/internal/search"
 	"github.com/FlameInTheDark/folio/internal/vector"
@@ -19,37 +20,48 @@ import (
 )
 
 var (
-	ErrBadRequest        = errors.New("bad request")
-	ErrFolderNotFound    = errors.New("folder not found")
-	ErrInvalidFolder     = errors.New("invalid folder")
-	ErrFolderNotAllowed  = errors.New("folder is not accessible")
-	ErrUnableToGetFolder = errors.New("unable to get folder")
-	ErrFileNotFound      = errors.New("file not found")
-	ErrFileNotAllowed    = errors.New("file is not accessible")
-	ErrAIUnavailable     = errors.New("AI search is unavailable")
-	ErrUnableToEmbed     = errors.New("unable to embed search query")
-	ErrUnableToSearch    = errors.New("unable to search files")
+	ErrBadRequest           = errors.New("bad request")
+	ErrFolderNotFound       = errors.New("folder not found")
+	ErrInvalidFolder        = errors.New("invalid folder")
+	ErrFolderNotAllowed     = errors.New("folder is not accessible")
+	ErrUnableToGetFolder    = errors.New("unable to get folder")
+	ErrFileNotFound         = errors.New("file not found")
+	ErrFileNotAllowed       = errors.New("file is not accessible")
+	ErrAIUnavailable        = errors.New("AI search is unavailable")
+	ErrUnableToEmbed        = errors.New("unable to embed search query")
+	ErrUnableToSearch       = errors.New("unable to search files")
+	ErrReferenceUnsupported = errors.New("reference file type is not supported")
+	ErrReferenceEmpty       = errors.New("reference file has no embeddable content")
+	ErrReferenceInvalid     = errors.New("reference file could not be read")
 )
 
+type ReferenceFile struct {
+	Name     string
+	MimeType string
+	Data     []byte
+}
+
 type Request struct {
-	UserID   int64
-	Query    string
-	FolderID *int64
-	FileID   *int64
-	Limit    int
+	UserID    int64
+	Query     string
+	Reference *ReferenceFile
+	FolderID  *int64
+	FileID    *int64
+	Limit     int
 }
 
 type File struct {
-	ID          int64
-	Name        string
-	FileType    string
-	Extension   string
-	MimeType    string
-	SizeBytes   int64
-	IndexStatus string
-	UploadedAt  time.Time
-	Score       float64
-	ChunkIDs    []int64
+	ID               int64
+	Name             string
+	FileType         string
+	Extension        string
+	MimeType         string
+	SizeBytes        int64
+	IndexStatus      string
+	UploadedAt       time.Time
+	Score            float64
+	TimestampSeconds *float64
+	ChunkIDs         []int64
 }
 
 type Result struct {
@@ -81,14 +93,15 @@ type RetrieveResult struct {
 }
 
 type Service struct {
-	mu         sync.RWMutex
-	nodes      *nodes.Queries
-	files      *dbfiles.Queries
-	embedder   llm.Embedding
-	vectors    vector.Storage
-	minScore   float64
-	scoreRatio float64
-	enabled    bool
+	mu           sync.RWMutex
+	nodes        *nodes.Queries
+	files        *dbfiles.Queries
+	embedder     llm.Embedding
+	vectors      vector.Storage
+	minScore     float64
+	scoreRatio   float64
+	enabled      bool
+	processMedia bool
 }
 
 func New(
@@ -105,13 +118,14 @@ func New(
 		scoreRatio = 0.94
 	}
 	return &Service{
-		nodes:      nodes.New(pool),
-		files:      dbfiles.New(pool),
-		embedder:   embedder,
-		vectors:    vectors,
-		minScore:   minScore,
-		scoreRatio: scoreRatio,
-		enabled:    true,
+		nodes:        nodes.New(pool),
+		files:        dbfiles.New(pool),
+		embedder:     embedder,
+		vectors:      vectors,
+		minScore:     minScore,
+		scoreRatio:   scoreRatio,
+		enabled:      true,
+		processMedia: true,
 	}
 }
 
@@ -127,6 +141,12 @@ func (s *Service) SetEnabled(enabled bool) {
 	s.enabled = enabled
 }
 
+func (s *Service) SetProcessMedia(processMedia bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.processMedia = processMedia
+}
+
 func (s *Service) SetThresholds(minScore, scoreRatio float64) {
 	if minScore < 0 {
 		minScore = 0
@@ -140,17 +160,17 @@ func (s *Service) SetThresholds(minScore, scoreRatio float64) {
 	s.scoreRatio = scoreRatio
 }
 
-func (s *Service) runtimeConfig() (llm.Embedding, vector.Storage, float64, float64, bool) {
+func (s *Service) runtimeConfig() (llm.Embedding, vector.Storage, float64, float64, bool, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.embedder, s.vectors, s.minScore, s.scoreRatio, s.enabled
+	return s.embedder, s.vectors, s.minScore, s.scoreRatio, s.enabled, s.processMedia
 }
 
 func (s *Service) Available() bool {
 	if s == nil {
 		return false
 	}
-	embedder, vectors, _, _, enabled := s.runtimeConfig()
+	embedder, vectors, _, _, enabled, _ := s.runtimeConfig()
 	return enabled && embedder != nil && vectors != nil
 }
 
@@ -159,12 +179,12 @@ func (s *Service) Search(ctx context.Context, req Request) (Result, error) {
 	if s == nil {
 		return Result{}, ErrAIUnavailable
 	}
-	embedder, vectorsStore, minScore, scoreRatio, enabled := s.runtimeConfig()
+	embedder, vectorsStore, minScore, scoreRatio, enabled, processMedia := s.runtimeConfig()
 	if !enabled || embedder == nil || vectorsStore == nil {
 		return Result{}, ErrAIUnavailable
 	}
 	text := strings.TrimSpace(req.Query)
-	if text == "" {
+	if text == "" && req.Reference == nil {
 		return Result{}, ErrBadRequest
 	}
 	limit := req.Limit
@@ -187,9 +207,37 @@ func (s *Service) Search(ctx context.Context, req Request) (Result, error) {
 	fileID := scope.fileID
 	fileIDs := scope.fileIDs
 
-	queryText := "task: search result | query: " + text
-	queryVectors, err := embedder.Embed(ctx, []llm.EmbedInput{{Text: queryText}})
-	if err != nil || len(queryVectors) == 0 {
+	queryVectors := make([][]float32, 0, 5)
+	if text != "" {
+		queryText := "task: search result | query: " + text
+		vectors, embedErr := embedder.Embed(ctx, []llm.EmbedInput{{Text: queryText}})
+		if embedErr != nil || len(vectors) == 0 {
+			return Result{}, ErrUnableToEmbed
+		}
+		queryVectors = append(queryVectors, vectors[0])
+	}
+	if req.Reference != nil {
+		if len(req.Reference.Data) == 0 {
+			return Result{}, ErrReferenceInvalid
+		}
+		inputs, extractErr := ingest.ReferenceEmbeddingInputs(ctx, req.Reference.Name, req.Reference.MimeType, req.Reference.Data, processMedia)
+		if extractErr != nil {
+			switch {
+			case errors.Is(extractErr, ingest.ErrUnsupportedFile):
+				return Result{}, ErrReferenceUnsupported
+			case errors.Is(extractErr, ingest.ErrEmptyFile):
+				return Result{}, ErrReferenceEmpty
+			default:
+				return Result{}, ErrReferenceInvalid
+			}
+		}
+		vectors, embedErr := embedder.Embed(ctx, inputs)
+		if embedErr != nil || len(vectors) != len(inputs) || len(vectors) == 0 {
+			return Result{}, ErrUnableToEmbed
+		}
+		queryVectors = append(queryVectors, vectors...)
+	}
+	if len(queryVectors) == 0 {
 		return Result{}, ErrUnableToEmbed
 	}
 
@@ -197,19 +245,40 @@ func (s *Service) Search(ctx context.Context, req Request) (Result, error) {
 	if topK > 200 {
 		topK = 200
 	}
-	hits, err := vectorsStore.Query(ctx, vector.Query{
-		OwnerID: ownerID,
-		FileID:  fileID,
-		FileIDs: fileIDs,
-		Vector:  queryVectors[0],
-		Limit:   topK,
-	})
-	if err != nil {
-		return Result{}, ErrUnableToSearch
+	type hitKey struct {
+		fileID    int64
+		versionID int64
+		chunkID   int64
 	}
-	if len(hits) == 0 {
+	merged := make(map[hitKey]vector.QueryResult)
+	for _, queryVector := range queryVectors {
+		hits, queryErr := vectorsStore.Query(ctx, vector.Query{
+			OwnerID: ownerID,
+			FileID:  fileID,
+			FileIDs: fileIDs,
+			Vector:  queryVector,
+			Limit:   topK,
+		})
+		if queryErr != nil {
+			return Result{}, ErrUnableToSearch
+		}
+		for _, hit := range hits {
+			key := hitKey{fileID: hit.FileID, versionID: hit.VersionID, chunkID: hit.ChunkID}
+			if existing, ok := merged[key]; !ok || hit.Score > existing.Score {
+				merged[key] = hit
+			}
+		}
+	}
+	if len(merged) == 0 {
 		return Result{Items: []File{}, Total: 0, TookMS: time.Since(started).Milliseconds()}, nil
 	}
+	hits := make([]vector.QueryResult, 0, len(merged))
+	for _, hit := range merged {
+		hits = append(hits, hit)
+	}
+	sort.SliceStable(hits, func(i, j int) bool {
+		return hits[i].Score > hits[j].Score
+	})
 
 	ids := make([]int64, 0, len(hits))
 	seenIDs := make(map[int64]struct{}, len(hits))
@@ -233,7 +302,8 @@ func (s *Service) Search(ctx context.Context, req Request) (Result, error) {
 	}
 
 	candidates := make([]File, 0, min(len(hits), 100))
-	seenFiles := make(map[int64]struct{}, min(len(hits), 100))
+	candidateIndex := make(map[int64]int, min(len(hits), 100))
+	candidateTimestampPriority := make(map[int64]int, min(len(hits), 100))
 	chunksByFile := make(map[int64][]int64, min(len(hits), 100))
 	for _, hit := range hits {
 		row, ok := byID[hit.FileID]
@@ -252,13 +322,24 @@ func (s *Service) Search(ctx context.Context, req Request) (Result, error) {
 		if hit.ChunkID != 0 {
 			chunks := chunksByFile[hit.FileID]
 			if len(chunks) < 5 && !containsInt64(chunks, hit.ChunkID) {
-				chunksByFile[hit.FileID] = append(chunks, hit.ChunkID)
+				chunksByFile[hit.FileID] = append(chunksByFile[hit.FileID], hit.ChunkID)
 			}
 		}
-		if _, ok := seenFiles[hit.FileID]; ok {
+		timestampPriority := 0
+		if hit.TimestampSeconds != nil {
+			timestampPriority = 1
+			if hit.Source == "video_frame" {
+				timestampPriority = 2
+			}
+		}
+		if index, exists := candidateIndex[hit.FileID]; exists {
+			if timestampPriority > candidateTimestampPriority[hit.FileID] {
+				value := *hit.TimestampSeconds
+				candidates[index].TimestampSeconds = &value
+				candidateTimestampPriority[hit.FileID] = timestampPriority
+			}
 			continue
 		}
-		seenFiles[hit.FileID] = struct{}{}
 		mimeType := ""
 		if row.MimeType != nil {
 			mimeType = *row.MimeType
@@ -267,16 +348,24 @@ func (s *Service) Search(ctx context.Context, req Request) (Result, error) {
 		if row.SizeBytes != nil {
 			size = *row.SizeBytes
 		}
+		var timestamp *float64
+		if hit.TimestampSeconds != nil {
+			value := *hit.TimestampSeconds
+			timestamp = &value
+		}
+		candidateTimestampPriority[hit.FileID] = timestampPriority
+		candidateIndex[hit.FileID] = len(candidates)
 		candidates = append(candidates, File{
-			ID:          row.ID,
-			Name:        row.Name,
-			FileType:    searchengine.FileType(mimeType, row.Name),
-			Extension:   searchengine.Extension(row.Name),
-			MimeType:    mimeType,
-			SizeBytes:   size,
-			IndexStatus: row.IndexStatus,
-			UploadedAt:  row.ModifiedAt.Time,
-			Score:       hit.Score,
+			ID:               row.ID,
+			Name:             row.Name,
+			FileType:         searchengine.FileType(mimeType, row.Name),
+			Extension:        searchengine.Extension(row.Name),
+			MimeType:         mimeType,
+			SizeBytes:        size,
+			IndexStatus:      row.IndexStatus,
+			UploadedAt:       row.ModifiedAt.Time,
+			Score:            hit.Score,
+			TimestampSeconds: timestamp,
 		})
 	}
 	if len(candidates) == 0 {
@@ -393,7 +482,7 @@ func (s *Service) Retrieve(ctx context.Context, req Request) (RetrieveResult, er
 	if s == nil {
 		return RetrieveResult{}, ErrAIUnavailable
 	}
-	embedder, vectorsStore, minScore, _, enabled := s.runtimeConfig()
+	embedder, vectorsStore, minScore, _, enabled, _ := s.runtimeConfig()
 	if !enabled || embedder == nil || vectorsStore == nil {
 		return RetrieveResult{}, ErrAIUnavailable
 	}

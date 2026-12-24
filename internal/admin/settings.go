@@ -9,15 +9,16 @@ import (
 )
 
 const (
-	DefaultMaxUploadBytes  = 500 * 1000 * 1000
-	DefaultQuotaBytes      = 100 * 1000 * 1000 * 1000
-	DefaultTrashDays       = 30
-	DefaultSessionHours    = 720
-	DefaultActivityDays    = 90
-	DefaultMinScore        = 0.55
-	DefaultScoreRatio      = 0.94
-	MaxSettingsJSONBytes   = 256 * 1024
-	maxEmbeddingDimensions = 8192
+	DefaultMaxUploadBytes   = 500 * 1000 * 1000
+	DefaultQuotaBytes       = 100 * 1000 * 1000 * 1000
+	DefaultTrashDays        = 30
+	DefaultSessionHours     = 720
+	DefaultActivityDays     = 90
+	DefaultNotificationDays = 90
+	DefaultMinScore         = 0.55
+	DefaultScoreRatio       = 0.94
+	MaxSettingsJSONBytes    = 256 * 1024
+	maxEmbeddingDimensions  = 8192
 )
 
 type Settings struct {
@@ -53,6 +54,7 @@ type AISettings struct {
 	ProcessMedia             bool                 `json:"process_media"`
 	DescriptionsDisabled     bool                 `json:"descriptions_disabled"`
 	ProviderID               int64                `json:"provider_id,string"`
+	EmbeddingProviderID      int64                `json:"embedding_provider_id,string"`
 	ChatModel                string               `json:"chat_model"`
 	EmbeddingModel           string               `json:"embedding_model"`
 	EmbeddingDimensions      int                  `json:"embedding_dimensions"`
@@ -62,9 +64,10 @@ type AISettings struct {
 }
 
 type SecuritySettings struct {
-	RequireMFA            bool `json:"require_mfa"`
-	SessionLifetimeHours  int  `json:"session_lifetime_hours"`
-	ActivityRetentionDays int  `json:"activity_retention_days"`
+	RequireMFA                bool `json:"require_mfa"`
+	SessionLifetimeHours      int  `json:"session_lifetime_hours"`
+	ActivityRetentionDays     int  `json:"activity_retention_days"`
+	NotificationRetentionDays int  `json:"notification_retention_days"`
 }
 
 type WebDAVSettings struct {
@@ -129,9 +132,10 @@ func DefaultSettings(d Defaults) Settings {
 			RetrievalScoreRatio:      scoreRatio,
 		},
 		Security: SecuritySettings{
-			RequireMFA:            false,
-			SessionLifetimeHours:  DefaultSessionHours,
-			ActivityRetentionDays: DefaultActivityDays,
+			RequireMFA:                false,
+			SessionLifetimeHours:      DefaultSessionHours,
+			ActivityRetentionDays:     DefaultActivityDays,
+			NotificationRetentionDays: DefaultNotificationDays,
 		},
 		Calendar: CalendarSettings{Enabled: true},
 	}
@@ -198,6 +202,9 @@ func (s Settings) Normalize(d Defaults) Settings {
 	if s.Security.ActivityRetentionDays <= 0 {
 		s.Security.ActivityRetentionDays = def.Security.ActivityRetentionDays
 	}
+	if s.Security.NotificationRetentionDays <= 0 {
+		s.Security.NotificationRetentionDays = def.Security.NotificationRetentionDays
+	}
 	return s
 }
 
@@ -224,6 +231,9 @@ func (s Settings) Validate() error {
 	if s.AI.ProviderID < 0 {
 		return fmt.Errorf("invalid AI provider")
 	}
+	if s.AI.EmbeddingProviderID < 0 {
+		return fmt.Errorf("invalid file search AI provider")
+	}
 	if model := strings.TrimSpace(s.AI.ChatModel); model == "" || len(model) > 200 {
 		return fmt.Errorf("chat model is required")
 	}
@@ -247,6 +257,9 @@ func (s Settings) Validate() error {
 	}
 	if s.Security.ActivityRetentionDays < 1 || s.Security.ActivityRetentionDays > 3650 {
 		return fmt.Errorf("activity retention must be between 1 and 3650 days")
+	}
+	if s.Security.NotificationRetentionDays < 1 || s.Security.NotificationRetentionDays > 3650 {
+		return fmt.Errorf("notification retention must be between 1 and 3650 days")
 	}
 	return nil
 }

@@ -1,15 +1,20 @@
 package files
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/database/storageeusage"
+	"github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 )
@@ -310,7 +315,59 @@ func (e *Entity) CompleteUpload(c fiber.Ctx) error {
 		slog.Warn("unable to load file index status", slog.Int64("node_id", node.ID), slog.String("error", err.Error()))
 	}
 	item := toFileItem(node, indexStatus)
+	if e.notifier != nil {
+		body := "Uploaded to My files"
+		if sess.ParentID != 0 {
+			if parent, err := e.nodes.GetNode(c.Context(), sess.ParentID); err == nil && strings.TrimSpace(parent.Name) != "" {
+				body = "Uploaded to " + parent.Name
+			}
+		}
+		if _, _, err := e.notifier.Create(c.Context(), notifications.Input{
+			UserID:   uid,
+			Type:     "file_uploaded",
+			Category: "uploads",
+			Title:    "Uploaded " + node.Name,
+			Body:     body,
+			Data:     notifications.TargetData("file", node.ID, nil),
+		}); err != nil {
+			slog.Warn("unable to create upload notification", slog.Int64("file_id", node.ID), slog.String("error", err.Error()))
+		}
+		e.checkStorageAlert(c.Context(), node.OwnerID)
+	}
 	return c.JSON(item)
+}
+
+func (e *Entity) checkStorageAlert(ctx context.Context, ownerID int64) {
+	if e.notifier == nil || ownerID == 0 {
+		return
+	}
+	usage, err := storageusage.New(e.pool).GetUserStorageUsage(ctx, ownerID)
+	if err != nil {
+		return
+	}
+	quota := int64(0)
+	if usage.QuotaBytes != nil && *usage.QuotaBytes > 0 {
+		quota = *usage.QuotaBytes
+	} else if e.admin != nil {
+		if settings, err := e.admin.GetSettings(ctx); err == nil {
+			quota = settings.Storage.DefaultQuotaBytes
+		}
+	}
+	if quota <= 0 || usage.UsedBytes+usage.ReservedBytes <= quota*9/10 {
+		return
+	}
+	_, _, err = e.notifier.Create(ctx, notifications.Input{
+		UserID:   ownerID,
+		Type:     "storage_almost_full",
+		Category: "storage",
+		Title:    "Storage almost full",
+		Body:     "You have used over 90% of your storage.",
+		Dedupe:   fmt.Sprintf("storage_alert:%d", ownerID),
+		Data:     notifications.TargetData("storage", ownerID, nil),
+	})
+	if err != nil {
+		slog.Warn("unable to create storage notification", slog.Int64("user_id", ownerID), slog.String("error", err.Error()))
+	}
 }
 
 // AbortUpload

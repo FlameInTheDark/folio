@@ -23,6 +23,7 @@ import (
 	chathandler "github.com/FlameInTheDark/folio/internal/api/handlers/chat"
 	"github.com/FlameInTheDark/folio/internal/api/handlers/files"
 	"github.com/FlameInTheDark/folio/internal/api/handlers/nodes"
+	notificationhandler "github.com/FlameInTheDark/folio/internal/api/handlers/notifications"
 	searchhandler "github.com/FlameInTheDark/folio/internal/api/handlers/search"
 	"github.com/FlameInTheDark/folio/internal/api/handlers/users"
 	webdavhandler "github.com/FlameInTheDark/folio/internal/api/handlers/webdav"
@@ -34,6 +35,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/drive"
 	"github.com/FlameInTheDark/folio/internal/filesearch"
 	"github.com/FlameInTheDark/folio/internal/maintenance"
+	notificationservice "github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/FlameInTheDark/folio/internal/queue/keydb"
 	"github.com/FlameInTheDark/folio/internal/search/indexer"
 	searchopensearch "github.com/FlameInTheDark/folio/internal/search/opensearch"
@@ -189,19 +191,23 @@ func main() {
 	})
 
 	searchService := filesearch.New(db.Pool, nil, vectors, cfg.AISearch.MinScore, cfg.AISearch.ScoreRatio)
+	calendarService := calendarservice.New(db.Pool, node)
+	notificationService := notificationservice.NewService(db.Pool, node)
 	chatTimeout := time.Duration(cfg.Chat.RequestTimeoutSeconds) * time.Second
 	if chatTimeout <= 0 {
 		chatTimeout = 5 * time.Minute
 	}
 	aiRuntime, err := adminservice.NewRuntime(ctx, adminService, adminservice.RuntimeDeps{
-		Pool:         db.Pool,
-		Node:         node,
-		Search:       searchService,
-		SearchEngine: searchEngine,
-		Storage:      storage,
-		Vectors:      vectors,
-		IngestQueue:  ingestQueue,
-		SearchQueue:  taskQueue,
+		Pool:          db.Pool,
+		Node:          node,
+		Search:        searchService,
+		SearchEngine:  searchEngine,
+		Storage:       storage,
+		Vectors:       vectors,
+		Calendar:      calendarService,
+		IngestQueue:   ingestQueue,
+		SearchQueue:   taskQueue,
+		Notifications: notificationService,
 		ChatConfig: chatservice.Config{
 			MaxToolRounds:    cfg.Chat.MaxToolRounds,
 			HistoryTurns:     cfg.Chat.HistoryTurns,
@@ -237,11 +243,12 @@ func main() {
 	kratosCallback := auth.NewKratosHook(db.Pool, node, cfg.Auth.KratosWebhookSecret, adminService, kratosAdmin)
 
 	maint := maintenance.New(db.Pool, adminService, storage, taskQueue, ingestQueue)
+	maint.SetNotifications(notificationService)
 	go maint.Run(ctx)
+	go notificationservice.NewScheduler(notificationService, calendarService).Run(ctx)
 
 	driveService := drive.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
 	webdavHandler := webdavsvc.NewHandler(db.Pool, driveService, adminService, node)
-	calendarService := calendarservice.New(db.Pool, node)
 	caldavHandler := caldav.NewHandler(calendarService, adminService, webdavHandler.Credentials())
 	davMux := http.NewServeMux()
 	davMux.Handle("/caldav", caldavHandler)
@@ -268,8 +275,10 @@ func main() {
 		auth.RequireMFA(),
 	)
 	nodesEntity := nodes.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
+	nodesEntity.SetNotifications(notificationService)
 	filesEntity := files.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
 	filesEntity.SetWOPI(wopiService)
+	filesEntity.SetNotifications(notificationService)
 	server.RegisterHandlers(
 		adminhandler.NewPublic(adminService),
 		adminhandler.New(adminService, kratosAdmin),
@@ -279,8 +288,9 @@ func main() {
 		filesEntity,
 		searchhandler.New(db.Pool, searchEngine, searchService),
 		chathandler.New(chatService),
+		notificationhandler.New(notificationService),
 		webdavhandler.New(db.Pool, adminService, webdavHandler.Credentials()),
-		calendarhandler.New(calendarService, adminService),
+		calendarhandler.New(calendarService, adminService, notificationService),
 	)
 	if wopiService.Enabled() {
 		server.RegisterRootHandlers(wopihandler.New(db.Pool, storage, wopiService, adminService, node, taskQueue, ingestQueue))

@@ -18,11 +18,15 @@
 import type { UserSettingsAI } from './user-settings-ai';
 // May contain unused imports in some cases
 // @ts-ignore
+import type { UserSettingsCalendar } from './user-settings-calendar';
+// May contain unused imports in some cases
+// @ts-ignore
 import type { UserSettingsNotifications } from './user-settings-notifications';
 
 export interface UserSettings {
     'ai'?: UserSettingsAI;
     'appearance'?: UserSettingsAppearanceEnum;
+    'calendar'?: UserSettingsCalendar;
     'files_view'?: UserSettingsFilesViewEnum;
     'notifications'?: UserSettingsNotifications;
     'recent_files'?: boolean;

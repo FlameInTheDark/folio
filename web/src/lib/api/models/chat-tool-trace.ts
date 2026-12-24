@@ -13,13 +13,18 @@
  */
 
 
+// May contain unused imports in some cases
+// @ts-ignore
+import type { ToolConfirmation } from './tool-confirmation';
 
 export interface ChatToolTrace {
     'arguments'?: { [key: string]: string; };
+    'confirmation'?: ToolConfirmation;
     'duration_ms'?: number;
     'error'?: string;
     'id'?: string;
     'name'?: string;
+    'result_note'?: string;
     'status'?: string;
     'summary'?: string;
 }

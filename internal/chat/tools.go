@@ -25,13 +25,19 @@ import (
 type requestStateKey struct{}
 
 type requestState struct {
-	userID int64
-	scope  *scopeContext
+	userID         int64
+	scope          *scopeContext
+	timezone       string
+	loc            *time.Location
+	turnID         int64
+	conversationID int64
+	persisted      bool
 
 	mu             sync.Mutex
 	citations      map[int64]FileSnapshot
 	citationOrder  []int64
 	knownFiles     map[int64]FileSnapshot
+	systemAdmin    bool
 	traces         []ToolTrace
 	attachedImages map[int64]bool
 	pendingImages  []imageAttachment
@@ -44,6 +50,8 @@ func newRequestState(userID int64, scope *scopeContext) *requestState {
 	return &requestState{
 		userID:         userID,
 		scope:          scope,
+		timezone:       "UTC",
+		loc:            time.UTC,
 		citations:      map[int64]FileSnapshot{},
 		knownFiles:     map[int64]FileSnapshot{},
 		attachedImages: map[int64]bool{},
@@ -162,21 +170,50 @@ func (s *requestState) wrapTool(
 	if status == "error" {
 		summary = truncateRunes(errText, 160)
 	}
+	confirmation, resultNote := toolResponseMetadata(resp)
 	s.appendTrace(ToolTrace{
-		ID:         id,
-		Name:       toolName,
-		Arguments:  args,
-		Status:     status,
-		DurationMS: time.Since(started).Milliseconds(),
-		Error:      truncateRunes(errText, 500),
-		Summary:    summary,
+		ID:           id,
+		Name:         toolName,
+		Arguments:    args,
+		Status:       status,
+		DurationMS:   time.Since(started).Milliseconds(),
+		Error:        truncateRunes(errText, 500),
+		Summary:      summary,
+		ResultNote:   resultNote,
+		Confirmation: confirmation,
 	})
 	if emitErr := s.emitToolEvent(emit, "tool_result", ToolResultEvent{
-		ID: id, Name: toolName, Status: status, Summary: summary,
+		ID: id, Name: toolName, Status: status, Summary: summary, Confirmation: confirmation,
 	}); emitErr != nil {
 		return resp, emitErr
 	}
 	return resp, err
+}
+
+func toolResponseMetadata(resp *ai.MultipartToolResponse) (*ToolConfirmation, string) {
+	if resp == nil || resp.Output == nil {
+		return nil, ""
+	}
+	raw, err := json.Marshal(resp.Output)
+	if err != nil {
+		return nil, ""
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, ""
+	}
+	var confirmation *ToolConfirmation
+	if rawConfirmation, ok := out["confirmation"]; ok {
+		if data, err := json.Marshal(rawConfirmation); err == nil {
+			var parsed ToolConfirmation
+			if err := json.Unmarshal(data, &parsed); err == nil && parsed.ID != "" {
+				confirmation = &parsed
+			}
+		}
+	}
+	resultNote, _ := out["result_note"].(string)
+	resultNote = truncateRunes(strings.TrimSpace(resultNote), 1600)
+	return confirmation, resultNote
 }
 
 func argumentsToMap(input any) map[string]string {
@@ -252,8 +289,67 @@ func summarizeToolResponse(name string, resp *ai.MultipartToolResponse) string {
 		if excerpts := length("excerpts"); excerpts > 0 {
 			return countLabel(excerpts, "passage")
 		}
+	case "load_skill":
+		if name, ok := out["name"].(string); ok && name != "" {
+			return "Loaded " + name + " skill"
+		}
+		return "Loaded skill"
+	case "load_skill_file":
+		return "Loaded skill file"
+	case "list_calendars":
+		return countLabel(length("items"), "calendar")
+	case "list_calendar_events", "search_calendar_events":
+		if count := length("items"); count > 0 {
+			return countLabel(count, "event")
+		}
+		return "Nothing found"
+	case "get_calendar_event":
+		return "Event details"
+	case "create_calendar_event":
+		return eventToolSummary(out, "Created")
+	case "update_calendar_event":
+		return eventToolSummary(out, "Updated")
+	case "duplicate_calendar_event":
+		return eventToolSummary(out, "Duplicated")
+	case "delete_calendar_event", "delete_calendar":
+		if required, _ := out["confirmation_required"].(bool); required {
+			return "Waiting for confirmation"
+		}
+		if name, ok := out["title"].(string); ok && strings.TrimSpace(name) != "" {
+			return "Deleted \"" + truncateRunes(name, 60) + "\""
+		}
+		if name, ok := out["name"].(string); ok && strings.TrimSpace(name) != "" {
+			return "Deleted \"" + truncateRunes(name, 60) + "\""
+		}
+		if name == "delete_calendar_event" {
+			return "Event deleted"
+		}
+		return "Calendar deleted"
+	case "create_calendar":
+		return calendarToolSummary(out, "Created")
+	case "update_calendar":
+		return calendarToolSummary(out, "Updated")
+	case "find_free_time":
+		if count := length("slots"); count > 0 {
+			return countLabel(count, "free slot")
+		}
+		return "No free time found"
 	}
 	return ""
+}
+
+func eventToolSummary(out map[string]any, verb string) string {
+	if title, ok := out["title"].(string); ok && strings.TrimSpace(title) != "" {
+		return verb + " \"" + truncateRunes(title, 60) + "\""
+	}
+	return verb + " event"
+}
+
+func calendarToolSummary(out map[string]any, verb string) string {
+	if name, ok := out["name"].(string); ok && strings.TrimSpace(name) != "" {
+		return verb + " \"" + truncateRunes(name, 60) + "\""
+	}
+	return verb + " calendar"
 }
 
 func countLabel(count int, noun string) string {
@@ -306,6 +402,48 @@ func (s *Service) defineTools() {
 		genkit.DefineTool(s.g, "get_storage_usage",
 			"Get the current user's storage usage, reserved bytes, and quota.",
 			s.toolGetStorageUsage),
+		genkit.DefineTool(s.g, "load_skill",
+			"Load the full instructions for a named skill. Call this when the user's request matches a skill description from the system prompt, then follow the returned instructions together with the normal rules. Returns the skill instructions and supporting file names.",
+			s.toolLoadSkill),
+		genkit.DefineTool(s.g, "load_skill_file",
+			"Read a supporting text file referenced by a loaded skill. Pass the skill name and the relative file path returned by load_skill.",
+			s.toolLoadSkillFile),
+		genkit.DefineTool(s.g, "list_calendars",
+			"List calendars accessible to the current user. Returns IDs, names, descriptions, colors, timezones, roles, and which calendar is default/read-only. Use this before creating an event when the target calendar is unclear.",
+			s.toolListCalendars),
+		genkit.DefineTool(s.g, "list_calendar_events",
+			"List expanded calendar event occurrences in a time range across all accessible calendars or one calendar. Defaults to upcoming events for the next 30 days. Returns event IDs, calendar info, titles, times, timezones, recurrence IDs, and editability. Use search_calendar_events to find events by topic.",
+			s.toolListCalendarEvents),
+		genkit.DefineTool(s.g, "search_calendar_events",
+			"Search calendar event occurrences by keywords in the title, description, location, URL, or categories. Defaults to a window around today (30 days back to 90 days ahead); pass start and end for another period. Returns matching occurrences with event IDs and recurrence IDs for editing.",
+			s.toolSearchCalendarEvents),
+		genkit.DefineTool(s.g, "get_calendar_event",
+			"Get full details for one calendar event by its numeric event ID, including description, location, URL, timezone, reminders, categories, RRULE, visibility, status, and editability.",
+			s.toolGetCalendarEvent),
+		genkit.DefineTool(s.g, "create_calendar_event",
+			"Create a calendar event immediately when the user asks for it. Requires title and start; end defaults to one hour later (or one day for all-day events). Uses the default calendar when calendar_id is omitted and the user's timezone when timezone is omitted. Supports location, URL, reminders, categories, recurrence, status, transparency, and visibility.",
+			s.toolCreateCalendarEvent),
+		genkit.DefineTool(s.g, "update_calendar_event",
+			"Update an existing calendar event immediately. Search or list first to get the numeric event ID; never guess IDs. For recurring events set scope to series, occurrence, or following and include recurrence_id for occurrence/following.",
+			s.toolUpdateCalendarEvent),
+		genkit.DefineTool(s.g, "delete_calendar_event",
+			"Delete a calendar event or recurring occurrence. Call this once with the exact event_id, scope, and recurrence_id when the user asks to delete; it does NOT delete immediately and instead shows an interactive confirmation card with Confirm and Cancel buttons in the chat UI. Do not ask the user for permission in text and do not call this tool again: the user confirms or cancels by clicking the card. Set scope to series, occurrence, or following and include recurrence_id for occurrence/following.",
+			s.toolDeleteCalendarEvent),
+		genkit.DefineTool(s.g, "duplicate_calendar_event",
+			"Duplicate an existing calendar event by its numeric event ID. Returns the new event details.",
+			s.toolDuplicateCalendarEvent),
+		genkit.DefineTool(s.g, "create_calendar",
+			"Create a new calendar owned by the current user. Requires a name; supports description, color, timezone, and transparency.",
+			s.toolCreateCalendar),
+		genkit.DefineTool(s.g, "update_calendar",
+			"Update calendar metadata such as name, description, color, timezone, or transparency. Requires calendar owner access.",
+			s.toolUpdateCalendar),
+		genkit.DefineTool(s.g, "delete_calendar",
+			"Delete a calendar and its events. Call this once with the exact calendar_id when the user asks to delete; it does NOT delete immediately and instead shows an interactive confirmation card with Confirm and Cancel buttons in the chat UI. Do not ask the user for permission in text and do not call this tool again: the user confirms or cancels by clicking the card. Requires owner access.",
+			s.toolDeleteCalendar),
+		genkit.DefineTool(s.g, "find_free_time",
+			"Find free time intervals in a date range for a requested duration, considering busy/opaque events across accessible calendars or one calendar. Optionally restrict to daily working hours such as 09:00 to 18:00.",
+			s.toolFindFreeTime),
 	}
 }
 
@@ -427,20 +565,21 @@ func (s *Service) addMediaNote(out map[string]any, snapshot FileSnapshot) {
 
 func snapshotFromSearchFile(file filesearch.File) FileSnapshot {
 	return FileSnapshot{
-		ID:          file.ID,
-		Name:        file.Name,
-		FileType:    file.FileType,
-		Extension:   file.Extension,
-		MimeType:    file.MimeType,
-		SizeBytes:   file.SizeBytes,
-		IndexStatus: file.IndexStatus,
-		UploadedAt:  file.UploadedAt,
-		Score:       file.Score,
+		ID:               file.ID,
+		Name:             file.Name,
+		FileType:         file.FileType,
+		Extension:        file.Extension,
+		MimeType:         file.MimeType,
+		SizeBytes:        file.SizeBytes,
+		IndexStatus:      file.IndexStatus,
+		UploadedAt:       file.UploadedAt,
+		Score:            file.Score,
+		TimestampSeconds: file.TimestampSeconds,
 	}
 }
 
 func fileSnapshotMap(file FileSnapshot) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"id":           strconv.FormatInt(file.ID, 10),
 		"name":         file.Name,
 		"file_type":    file.FileType,
@@ -451,6 +590,10 @@ func fileSnapshotMap(file FileSnapshot) map[string]any {
 		"uploaded_at":  file.UploadedAt.Format(time.RFC3339),
 		"is_image":     isImageMime(file.MimeType),
 	}
+	if file.TimestampSeconds != nil {
+		out["timestamp_seconds"] = *file.TimestampSeconds
+	}
+	return out
 }
 
 func inScope(scope *scopeContext, path string, nodeID int64) bool {

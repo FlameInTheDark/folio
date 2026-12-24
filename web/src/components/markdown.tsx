@@ -37,7 +37,7 @@ const baseComponents: Components = {
 };
 
 const urlTransform: UrlTransform = (url) => {
-  if (/^folio:\/\/(?:file|folder|breadcrumb|path)\/\d{1,20}$/.test(url.trim())) return url;
+  if (/^folio:\/\/(?:file|folder|breadcrumb|path|event)\/\d{1,20}$/.test(url.trim())) return url;
   return defaultUrlTransform(url);
 };
 

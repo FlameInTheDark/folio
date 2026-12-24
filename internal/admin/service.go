@@ -221,6 +221,14 @@ func (s *Service) SaveSettings(ctx context.Context, actorID int64, expectedVersi
 	} else {
 		next = s.resolveProviderID(ctx, next)
 	}
+	if next.AI.EmbeddingProviderID > 0 {
+		if _, err := s.q.GetAIProvider(ctx, next.AI.EmbeddingProviderID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return Settings{}, 0, fmt.Errorf("%w: file search provider not found", ErrInvalidProvider)
+			}
+			return Settings{}, 0, err
+		}
+	}
 	data, err := json.Marshal(next)
 	if err != nil {
 		return Settings{}, 0, err
@@ -814,7 +822,7 @@ func (s *Service) ListAudit(ctx context.Context, limit, offset int) (AuditPage, 
 
 type ProviderView struct {
 	ID          int64     `json:"id,string" swaggertype:"string"`
-	Kind        string    `json:"kind" enums:"ollama"`
+	Kind        string    `json:"kind" enums:"ollama,openrouter,openai-compatible"`
 	Name        string    `json:"name"`
 	BaseURL     string    `json:"base_url"`
 	Enabled     bool      `json:"enabled"`
@@ -857,14 +865,22 @@ func validateProviderInput(kind, name, baseURL string) (string, string, string, 
 	if kind == "" {
 		kind = "ollama"
 	}
-	if kind != "ollama" {
-		return "", "", "", fmt.Errorf("%w: provider kind %q is not supported yet", ErrInvalidInput, kind)
+	if kind == "openai" {
+		kind = "openai-compatible"
+	}
+	switch kind {
+	case "ollama", "openrouter", "openai-compatible":
+	default:
+		return "", "", "", fmt.Errorf("%w: provider kind %q is not supported", ErrInvalidInput, kind)
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 80 {
 		return "", "", "", fmt.Errorf("%w: provider name is required and must be at most 80 characters", ErrInvalidInput)
 	}
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if baseURL == "" && kind == "openrouter" {
+		baseURL = "https://openrouter.ai/api/v1"
+	}
 	if baseURL == "" {
 		return "", "", "", fmt.Errorf("%w: provider base URL is required", ErrInvalidInput)
 	}
@@ -898,6 +914,9 @@ func (s *Service) CreateProvider(ctx context.Context, actorID int64, input Provi
 		} else {
 			last4 = key
 		}
+	}
+	if kind == "openrouter" && ciphertext == nil {
+		return ProviderView{}, fmt.Errorf("%w: API key is required for OpenRouter", ErrInvalidInput)
 	}
 	var row admindb.AiProvider
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -934,6 +953,9 @@ func (s *Service) UpdateProvider(ctx context.Context, actorID, id int64, input P
 	}
 	if existing.Kind != kind {
 		return ProviderView{}, fmt.Errorf("%w: provider kind cannot be changed", ErrInvalidProvider)
+	}
+	if kind == "openrouter" && (existing.ApiKeyCiphertext == nil || *existing.ApiKeyCiphertext == "") && (input.APIKey == nil || strings.TrimSpace(*input.APIKey) == "") {
+		return ProviderView{}, fmt.Errorf("%w: API key is required for OpenRouter", ErrInvalidInput)
 	}
 	enabled := existing.Enabled
 	if input.Enabled != nil {
@@ -982,8 +1004,8 @@ func (s *Service) UpdateProvider(ctx context.Context, actorID, id int64, input P
 
 func (s *Service) DeleteProvider(ctx context.Context, actorID, id int64) error {
 	settings, _ := s.GetSettings(ctx)
-	if settings.AI.ProviderID == id {
-		return fmt.Errorf("cannot delete the provider selected in AI settings")
+	if settings.AI.ProviderID == id || settings.AI.EmbeddingProviderID == id {
+		return fmt.Errorf("cannot delete a provider selected in AI settings")
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := admindb.New(tx)
@@ -1053,6 +1075,19 @@ func (s *Service) ActiveProvider(ctx context.Context, settings Settings) (admind
 		return rows[0], nil
 	}
 	return admindb.AiProvider{}, ErrInvalidProvider
+}
+
+func (s *Service) ActiveEmbeddingProvider(ctx context.Context, settings Settings) (admindb.AiProvider, error) {
+	if settings.AI.EmbeddingProviderID > 0 {
+		row, err := s.q.GetAIProvider(ctx, settings.AI.EmbeddingProviderID)
+		if err == nil {
+			return row, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return admindb.AiProvider{}, err
+		}
+	}
+	return s.ActiveProvider(ctx, settings)
 }
 
 func (s *Service) encryptionKey() []byte {

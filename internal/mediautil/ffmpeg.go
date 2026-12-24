@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -63,15 +65,45 @@ func TranscodeAudioWAV(ctx context.Context, data []byte, maxSeconds int) ([]byte
 	return wav, nil
 }
 
+type VideoFrame struct {
+	Data             []byte
+	TimestampSeconds float64
+}
+
+var showinfoTimePattern = regexp.MustCompile(`pts_time:([0-9]+(?:\.[0-9]+)?)`)
+
 // ExtractVideoFrames samples up to maxFrames JPEG frames using a pipe-only
-// ffmpeg pipeline.
+// ffmpeg pipeline and returns only the frame bytes.
 func ExtractVideoFrames(ctx context.Context, data []byte, maxFrames int) ([][]byte, error) {
+	frames, err := ExtractVideoFramesWithTimestamps(ctx, data, maxFrames)
+	if err != nil {
+		return nil, err
+	}
+	out := make([][]byte, len(frames))
+	for i := range frames {
+		out[i] = frames[i].Data
+	}
+	return out, nil
+}
+
+// ExtractVideoFramesWithTimestamps samples up to maxFrames JPEG frames across
+// the video and returns each frame's actual timestamp in seconds.
+func ExtractVideoFramesWithTimestamps(ctx context.Context, data []byte, maxFrames int) ([]VideoFrame, error) {
 	if len(data) == 0 {
 		return nil, errors.New("video input is empty")
 	}
 	if maxFrames <= 0 {
 		maxFrames = 1
 	}
+	duration := 0.0
+	if probed, err := probeVideoDuration(ctx, data); err == nil && probed > 0 {
+		duration = probed
+	}
+	fps := 1.0
+	if duration > float64(maxFrames) {
+		fps = float64(maxFrames) / duration
+	}
+	fpsValue := strconv.FormatFloat(fps, 'f', 6, 64)
 	input := ffmpeg.Input("pipe:")
 	input.Context = ctx
 	kwargs := ffmpeg.KwArgs{
@@ -79,7 +111,7 @@ func ExtractVideoFrames(ctx context.Context, data []byte, maxFrames int) ([][]by
 		"vcodec":   "mjpeg",
 		"q:v":      "3",
 		"frames:v": strconv.Itoa(maxFrames),
-		"vf":       "fps=1,scale='min(768,iw)':-2",
+		"vf":       fmt.Sprintf("fps=%s,scale='min(768,iw)':-2,showinfo", fpsValue),
 	}
 	var stdout, stderr bytes.Buffer
 	output := input.
@@ -90,14 +122,70 @@ func ExtractVideoFrames(ctx context.Context, data []byte, maxFrames int) ([][]by
 	if err := output.Run(); err != nil {
 		return nil, ffmpegError(stderr, err)
 	}
-	frames := splitJPEGFrames(stdout.Bytes())
-	if len(frames) == 0 {
+	jpegs := splitJPEGFrames(stdout.Bytes())
+	if len(jpegs) == 0 {
 		return nil, errors.New("ffmpeg produced no video frames")
 	}
-	if len(frames) > maxFrames {
-		frames = frames[:maxFrames]
+	if len(jpegs) > maxFrames {
+		jpegs = jpegs[:maxFrames]
+	}
+	timestamps := parseShowinfoTimestamps(stderr.String())
+	frames := make([]VideoFrame, 0, len(jpegs))
+	for index, jpeg := range jpegs {
+		timestamp := float64(index) / fps
+		if index < len(timestamps) {
+			timestamp = timestamps[index]
+		}
+		if timestamp < 0 {
+			timestamp = 0
+		}
+		frames = append(frames, VideoFrame{Data: jpeg, TimestampSeconds: timestamp})
 	}
 	return frames, nil
+}
+
+func probeVideoDuration(ctx context.Context, data []byte) (float64, error) {
+	cmd := exec.CommandContext(ctx, "ffprobe",
+		"-v", "error",
+		"-show_entries", "format=duration:stream=duration",
+		"-of", "default=noprint_wrappers=1:nokey=1",
+		"pipe:0",
+	)
+	cmd.Stdin = bytes.NewReader(data)
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, err
+	}
+	longest := 0.0
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.EqualFold(line, "N/A") {
+			continue
+		}
+		value, parseErr := strconv.ParseFloat(line, 64)
+		if parseErr == nil && value > longest {
+			longest = value
+		}
+	}
+	if longest <= 0 {
+		return 0, errors.New("video duration unavailable")
+	}
+	return longest, nil
+}
+
+func parseShowinfoTimestamps(stderr string) []float64 {
+	matches := showinfoTimePattern.FindAllStringSubmatch(stderr, -1)
+	out := make([]float64, 0, len(matches))
+	for _, match := range matches {
+		if len(match) < 2 {
+			continue
+		}
+		value, err := strconv.ParseFloat(match[1], 64)
+		if err == nil {
+			out = append(out, value)
+		}
+	}
+	return out
 }
 
 func splitJPEGFrames(data []byte) [][]byte {

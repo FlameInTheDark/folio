@@ -235,12 +235,9 @@ function Sidebar({ mobile = false }: { mobile?: boolean }) {
 
 function Notifications() {
   const [show, setShow] = useState(false);
-  const { activity, setActivity, active, openItem, go } = useWorkspace();
-  const messages = activity.filter((a) => a.notification);
-  const unread = messages.some((m) => !m.read);
-  function markRead(id?: string) {
-    setActivity((list) => list.map((entry) => (!id || entry.id === id ? { ...entry, read: true } : entry)));
-  }
+  const { notifications, openNotification, markAllNotificationsRead, clearNotifications, go } = useWorkspace();
+  const messages = notifications;
+  const unread = messages.some((m) => !m.read_at);
   return (
     <Popover open={show} onOpenChange={setShow}>
       <PopoverTrigger asChild>
@@ -257,13 +254,21 @@ function Notifications() {
         collisionPadding={12}
         className="w-[min(370px,calc(100vw-24px))] p-0"
       >
-        <div className="flex items-center justify-between p-4">
+        <div className="flex items-center justify-between gap-2 p-4">
           <h3>Notifications</h3>
-          {unread && (
-            <button className="text-btn text-xs" onClick={() => markRead()}>
-              <CheckCheck size={15} />
-              Mark all read
-            </button>
+          {messages.length > 0 && (
+            <div className="flex items-center gap-3">
+              {unread && (
+                <button className="text-btn text-xs" onClick={() => void markAllNotificationsRead()}>
+                  <CheckCheck size={15} />
+                  Mark all read
+                </button>
+              )}
+              <button className="text-btn text-xs" onClick={() => void clearNotifications()}>
+                <Trash2 size={14} />
+                Clear all
+              </button>
+            </div>
           )}
         </div>
         <div className="max-h-[50vh] overflow-y-auto border-y">
@@ -273,26 +278,28 @@ function Notifications() {
               All caught up
             </div>
           )}
-          {messages.map((msg) => (
-            <button
-              key={msg.id}
-              className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted"
-              onClick={() => {
-                const item = active.find((i) => i.id === msg.fileId);
-                markRead(msg.id);
-                if (item) {
+          {messages.map((msg) => {
+            const when = Date.parse(msg.created_at);
+            return (
+              <button
+                key={msg.id}
+                className="flex w-full items-start gap-3 p-4 text-left transition-colors hover:bg-muted"
+                onClick={() => {
                   setShow(false);
-                  openItem(item);
-                }
-              }}
-            >
-              <span className={cn('size-2 shrink-0 rounded-full', msg.read ? 'bg-input' : 'bg-primary')} />
-              <span className="min-w-0">
-                <span className="line-clamp-any block text-[13px] font-medium">{msg.text}</span>
-                <span className="mt-1 block text-xs text-muted-foreground">{timeAgo(msg.when)}</span>
-              </span>
-            </button>
-          ))}
+                  void openNotification(msg);
+                }}
+              >
+                <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', msg.read_at ? 'bg-input' : 'bg-primary')} />
+                <span className="min-w-0">
+                  <span className="line-clamp-any block text-[13px] font-medium">{msg.title}</span>
+                  {msg.body && <span className="mt-0.5 block text-xs text-muted-foreground">{msg.body}</span>}
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    {Number.isFinite(when) ? timeAgo(when) : ''}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
         </div>
         <button
           className="text-btn w-full justify-center p-3.5 text-[13px]"

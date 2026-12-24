@@ -8,6 +8,7 @@ import (
 
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	notifdb "github.com/FlameInTheDark/folio/internal/database/notifications"
 	"github.com/FlameInTheDark/folio/internal/database/settings"
 	storageusage "github.com/FlameInTheDark/folio/internal/database/storageeusage"
 	"github.com/FlameInTheDark/folio/internal/database/users"
@@ -16,11 +17,12 @@ import (
 type DB struct {
 	Pool *pgxpool.Pool
 
-	Users        *users.Queries
-	Nodes        *nodes.Queries
-	Settings     *settings.Queries
-	Files        *files.Queries
-	StorageUsage *storageusage.Queries
+	Users         *users.Queries
+	Nodes         *nodes.Queries
+	Settings      *settings.Queries
+	Files         *files.Queries
+	StorageUsage  *storageusage.Queries
+	Notifications *notifdb.Queries
 }
 
 func NewDatabase(ctx context.Context, dsn string) (*DB, error) {
@@ -35,11 +37,12 @@ func NewDatabase(ctx context.Context, dsn string) (*DB, error) {
 	}
 
 	return &DB{
-		Pool:         pool,
-		Users:        users.New(pool),
-		Nodes:        nodes.New(pool),
-		Settings:     settings.New(pool),
-		StorageUsage: storageusage.New(pool),
+		Pool:          pool,
+		Users:         users.New(pool),
+		Nodes:         nodes.New(pool),
+		Settings:      settings.New(pool),
+		StorageUsage:  storageusage.New(pool),
+		Notifications: notifdb.New(pool),
 	}, nil
 }
 

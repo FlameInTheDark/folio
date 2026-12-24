@@ -26,4 +26,5 @@ func (e *Entity) Register(r fiber.Router) {
 	r.Delete("/conversations", e.DeleteAllConversations)
 	r.Post("/messages", e.StreamMessage)
 	r.Post("/searches", e.SearchFiles)
+	r.Post("/confirmations/:id", e.ResolveConfirmation)
 }

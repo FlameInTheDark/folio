@@ -20,6 +20,7 @@ import (
 
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/llm"
+	"github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/FlameInTheDark/folio/internal/queue"
 	"github.com/FlameInTheDark/folio/internal/search"
 	"github.com/FlameInTheDark/folio/internal/storage"
@@ -67,6 +68,7 @@ type Ingester struct {
 	pollInterval   time.Duration
 	batchSize      int
 	maxAttempts    int
+	notifier       *notifications.Service
 }
 
 func New(
@@ -92,6 +94,44 @@ func New(
 		pollInterval: defaultPollInterval,
 		batchSize:    defaultBatchSize,
 		maxAttempts:  defaultMaxAttempts,
+	}
+}
+
+func (i *Ingester) SetNotifier(service *notifications.Service) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.notifier = service
+}
+
+func (i *Ingester) notifyIndexResult(ctx context.Context, data dbfiles.GetFileIngestDataRow, status string) {
+	i.mu.RLock()
+	notifier := i.notifier
+	i.mu.RUnlock()
+	if notifier == nil {
+		return
+	}
+	title := data.Name + " is ready for AI Search"
+	typ := "file_indexed"
+	switch status {
+	case "failed":
+		title = data.Name + " failed AI indexing"
+		typ = "file_index_failed"
+	case "skipped":
+		title = data.Name + " was skipped for AI Search"
+		typ = "file_index_skipped"
+	}
+	dedupe := fmt.Sprintf("file_index:%d:%d:%s", data.ID, data.VersionID, status)
+	_, _, err := notifier.Create(ctx, notifications.Input{
+		UserID:   data.OwnerID,
+		Type:     typ,
+		Category: "ai_indexing",
+		Title:    title,
+		Body:     "AI Search",
+		Dedupe:   dedupe,
+		Data:     notifications.TargetData("file", data.ID, nil),
+	})
+	if err != nil {
+		slog.Warn("unable to create index notification", slog.Int64("file_id", data.ID), slog.String("error", err.Error()))
 	}
 }
 
@@ -286,35 +326,40 @@ func (i *Ingester) processEvent(ctx context.Context, event dbfiles.Outbox) error
 				return i.failEvent(ctx, event, err)
 			}
 			_ = i.files.MarkFileVersionSkipped(ctx, data.VersionID)
+			i.notifyIndexResult(ctx, data, "skipped")
 			return i.completeEvent(ctx, event)
 		default:
 			_ = i.files.SetFileVersionIndexStatus(ctx, dbfiles.SetFileVersionIndexStatusParams{
 				ID:     data.VersionID,
 				Status: dbfiles.IndexStatusFailed,
 			})
+			i.notifyIndexResult(ctx, data, "failed")
 			return i.failEvent(ctx, event, err)
 		}
 	}
 	if count == 0 {
 		_ = i.files.MarkFileVersionSkipped(ctx, data.VersionID)
+		i.notifyIndexResult(ctx, data, "skipped")
 		return i.completeEvent(ctx, event)
 	}
 	if err := i.files.MarkFileVersionIndexed(ctx, data.VersionID); err != nil {
 		return i.failEvent(ctx, event, err)
 	}
+	i.notifyIndexResult(ctx, data, "indexed")
 	return i.completeEvent(ctx, event)
 }
 
 type pendingChunk struct {
-	Input       llm.EmbedInput
-	Source      string
-	Page        *int32
-	StartOffset int32
-	EndOffset   int32
-	Content     string
-	HashContent []byte
-	Vector      []float32
-	ChunkID     int64
+	Input            llm.EmbedInput
+	Source           string
+	Page             *int32
+	TimestampSeconds *float64
+	StartOffset      int32
+	EndOffset        int32
+	Content          string
+	HashContent      []byte
+	Vector           []float32
+	ChunkID          int64
 }
 
 type ingestFolderPolicy struct {
@@ -417,11 +462,12 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		}
 		for _, item := range media {
 			chunks = append(chunks, pendingChunk{
-				Input:       llm.EmbedInput{Text: item.Text, MediaKind: item.Kind, Media: item.Data},
-				Source:      item.Source,
-				Page:        item.Page,
-				Content:     item.Content,
-				HashContent: item.HashContent,
+				Input:            llm.EmbedInput{Text: item.Text, MediaKind: item.Kind, Media: item.Data},
+				Source:           item.Source,
+				Page:             item.Page,
+				TimestampSeconds: item.TimestampSeconds,
+				Content:          item.Content,
+				HashContent:      item.HashContent,
 			})
 		}
 	case fileType == "video":
@@ -434,11 +480,12 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		}
 		for _, item := range media {
 			chunks = append(chunks, pendingChunk{
-				Input:       llm.EmbedInput{Text: item.Text, MediaKind: item.Kind, Media: item.Data},
-				Source:      item.Source,
-				Page:        item.Page,
-				Content:     item.Content,
-				HashContent: item.HashContent,
+				Input:            llm.EmbedInput{Text: item.Text, MediaKind: item.Kind, Media: item.Data},
+				Source:           item.Source,
+				Page:             item.Page,
+				TimestampSeconds: item.TimestampSeconds,
+				Content:          item.Content,
+				HashContent:      item.HashContent,
 			})
 		}
 	case fileType == "pdf":
@@ -567,6 +614,9 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		}
 		if chunk.Page != nil {
 			payload["page"] = int64(*chunk.Page)
+		}
+		if chunk.TimestampSeconds != nil {
+			payload["timestamp_seconds"] = *chunk.TimestampSeconds
 		}
 		points = append(points, vector.Points{
 			ID:      chunkPointID(chunk.ChunkID),

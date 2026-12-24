@@ -22,6 +22,7 @@ export interface AdminAISettings {
     'descriptions_enabled'?: boolean;
     'embedding_dimensions'?: number;
     'embedding_model'?: string;
+    'embedding_provider_id'?: string;
     'enabled'?: boolean;
     'index_new_uploads_by_default'?: boolean;
     'ingest'?: AdminIngestSettings;

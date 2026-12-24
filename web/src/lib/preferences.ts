@@ -48,9 +48,18 @@ export function preferencesToUserSettings(prefs: Preferences): UserSettings {
       reingest_on_update: prefs.reingestOnUpdate,
     },
     notifications: {
+      enabled: prefs.notificationsEnabled,
+      uploads: prefs.uploadUpdates,
       sharing_activity: prefs.shareUpdates,
       ai_indexing: prefs.indexUpdates,
+      calendar_reminders: prefs.calendarReminderUpdates,
+      calendar_changes: prefs.calendarChangeUpdates,
       storage_alerts: prefs.quotaUpdates,
+    },
+    calendar: {
+      all_day_notification_time: prefs.allDayNotificationTime,
+      default_timed_reminders: prefs.defaultTimedReminders,
+      default_all_day_reminders: prefs.defaultAllDayReminders,
     },
   };
 }
@@ -81,14 +90,35 @@ export function applyUserSettings(prefs: Preferences, settings?: UserSettings | 
   if (typeof settings.ai?.reingest_on_update === 'boolean') {
     next.reingestOnUpdate = settings.ai.reingest_on_update;
   }
+  if (typeof settings.notifications?.enabled === 'boolean') {
+    next.notificationsEnabled = settings.notifications.enabled;
+  }
+  if (typeof settings.notifications?.uploads === 'boolean') {
+    next.uploadUpdates = settings.notifications.uploads;
+  }
   if (typeof settings.notifications?.sharing_activity === 'boolean') {
     next.shareUpdates = settings.notifications.sharing_activity;
   }
   if (typeof settings.notifications?.ai_indexing === 'boolean') {
     next.indexUpdates = settings.notifications.ai_indexing;
   }
+  if (typeof settings.notifications?.calendar_reminders === 'boolean') {
+    next.calendarReminderUpdates = settings.notifications.calendar_reminders;
+  }
+  if (typeof settings.notifications?.calendar_changes === 'boolean') {
+    next.calendarChangeUpdates = settings.notifications.calendar_changes;
+  }
   if (typeof settings.notifications?.storage_alerts === 'boolean') {
     next.quotaUpdates = settings.notifications.storage_alerts;
+  }
+  if (settings.calendar?.all_day_notification_time) {
+    next.allDayNotificationTime = settings.calendar.all_day_notification_time;
+  }
+  if (Array.isArray(settings.calendar?.default_timed_reminders)) {
+    next.defaultTimedReminders = settings.calendar.default_timed_reminders;
+  }
+  if (Array.isArray(settings.calendar?.default_all_day_reminders)) {
+    next.defaultAllDayReminders = settings.calendar.default_all_day_reminders;
   }
 
   return next;

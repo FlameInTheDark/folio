@@ -16,12 +16,15 @@ import (
 
 	"github.com/bwmarrin/snowflake"
 
+	calendarservice "github.com/FlameInTheDark/folio/internal/calendar"
 	chatservice "github.com/FlameInTheDark/folio/internal/chat"
 	admindb "github.com/FlameInTheDark/folio/internal/database/admin"
 	"github.com/FlameInTheDark/folio/internal/filesearch"
 	"github.com/FlameInTheDark/folio/internal/ingest"
 	"github.com/FlameInTheDark/folio/internal/llm"
 	"github.com/FlameInTheDark/folio/internal/llm/ollama"
+	"github.com/FlameInTheDark/folio/internal/llm/openaicompat"
+	"github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/FlameInTheDark/folio/internal/queue"
 	searchengine "github.com/FlameInTheDark/folio/internal/search"
 	"github.com/FlameInTheDark/folio/internal/storage"
@@ -35,8 +38,10 @@ type RuntimeDeps struct {
 	SearchEngine            searchengine.Engine
 	Storage                 storage.Storage
 	Vectors                 vector.Storage
+	Calendar                *calendarservice.Service
 	IngestQueue             queue.Queue
 	SearchQueue             queue.Queue
+	Notifications           *notifications.Service
 	ChatConfig              chatservice.Config
 	ChatPluginTimeout       int
 	EmbeddingTimeout        time.Duration
@@ -53,26 +58,29 @@ type Runtime struct {
 	chat     *chatservice.Service
 	ingester *ingest.Ingester
 
-	provider           admindb.AiProvider
-	providerHealthy    bool
-	providerError      string
-	embedder           llm.Embedding
-	describer          llm.Describer
-	embeddingAvailable bool
-	embeddingError     string
-	embeddingModel     string
-	embeddingDims      int
-	vectorDims         int
-	chatAvailable      bool
-	chatTools          bool
-	chatVision         bool
-	chatAudio          bool
-	chatReason         string
-	chatModel          string
-	enabled            bool
-	processMedia       bool
-	pendingIndexReset  bool
-	lastApplyAt        time.Time
+	provider                   admindb.AiProvider
+	embeddingProviderID        int64
+	embeddingBaseURL           string
+	embeddingProviderUpdatedAt time.Time
+	providerHealthy            bool
+	providerError              string
+	embedder                   llm.Embedding
+	describer                  llm.Describer
+	embeddingAvailable         bool
+	embeddingError             string
+	embeddingModel             string
+	embeddingDims              int
+	vectorDims                 int
+	chatAvailable              bool
+	chatTools                  bool
+	chatVision                 bool
+	chatAudio                  bool
+	chatReason                 string
+	chatModel                  string
+	enabled                    bool
+	processMedia               bool
+	pendingIndexReset          bool
+	lastApplyAt                time.Time
 }
 
 type Counts struct {
@@ -108,6 +116,10 @@ type recretableVectorStore interface {
 	Recreate(ctx context.Context, dimensions int) error
 }
 
+type chatModelRegistrar interface {
+	RegisterChatModel(ctx context.Context, g *genkit.Genkit, modelName string, info llm.ChatModelInfo) error
+}
+
 func NewRuntime(ctx context.Context, svc *Service, deps RuntimeDeps) (*Runtime, error) {
 	if svc == nil {
 		return nil, errors.New("admin service is required")
@@ -133,9 +145,9 @@ func NewRuntime(ctx context.Context, svc *Service, deps RuntimeDeps) (*Runtime, 
 		slog.Warn("unable to resolve active AI provider", slog.String("error", err.Error()))
 	}
 	r.provider = provider
-	serverAddress := provider.BaseUrl
-	if strings.TrimSpace(serverAddress) == "" {
-		serverAddress = svc.cfg.OllamaHost
+	serverAddress := svc.cfg.OllamaHost
+	if strings.EqualFold(provider.Kind, llm.KindOllama) && strings.TrimSpace(provider.BaseUrl) != "" {
+		serverAddress = provider.BaseUrl
 	}
 	if strings.TrimSpace(serverAddress) == "" {
 		serverAddress = "http://localhost:11434"
@@ -150,8 +162,13 @@ func NewRuntime(ctx context.Context, svc *Service, deps RuntimeDeps) (*Runtime, 
 	}))
 	chatCfg := deps.ChatConfig
 	chatCfg.Model = "ollama/" + strings.TrimPrefix(strings.TrimSpace(settings.AI.ChatModel), "ollama/")
-	r.chat = chatservice.New(deps.Pool, deps.Search, deps.SearchEngine, deps.Storage, r.genkit, deps.Node, chatCfg)
+	calendarOn := func(ctx context.Context) bool {
+		loaded, err := svc.GetSettings(ctx)
+		return err == nil && loaded.Calendar.Enabled
+	}
+	r.chat = chatservice.New(deps.Pool, deps.Search, deps.SearchEngine, deps.Storage, deps.Calendar, calendarOn, r.genkit, deps.Node, chatCfg)
 	r.ingester = ingest.New(deps.Pool, deps.Storage, nil, deps.Vectors, deps.IngestQueue, deps.Node, settings.AI.EmbeddingModel)
+	r.ingester.SetNotifier(deps.Notifications)
 	if err := r.applyLocked(ctx, settings, settings, 0, true); err != nil {
 		slog.Warn("unable to apply initial AI settings", slog.String("error", err.Error()))
 	}
@@ -168,16 +185,30 @@ func (r *Runtime) Enabled() bool {
 }
 
 func (r *Runtime) providerAdapter(row admindb.AiProvider) (llm.Provider, error) {
-	if strings.TrimSpace(row.Kind) != "ollama" {
-		return nil, fmt.Errorf("%w: provider kind %q is not supported yet", ErrInvalidProvider, row.Kind)
-	}
+	kind := strings.ToLower(strings.TrimSpace(row.Kind))
 	cfg := llm.ProviderConfig{
-		Kind:    row.Kind,
+		ID:      row.ID,
+		Kind:    kind,
 		Name:    row.Name,
 		BaseURL: row.BaseUrl,
 		APIKey:  r.svc.ProviderSecret(row),
 	}
-	return ollama.NewProvider(context.Background(), cfg, 30*time.Second)
+	switch kind {
+	case llm.KindOllama:
+		return ollama.NewProvider(context.Background(), cfg, 30*time.Second)
+	case llm.KindOpenRouter, llm.KindOpenAICompatible:
+		return openaicompat.NewProvider(context.Background(), cfg, 30*time.Second)
+	default:
+		return nil, fmt.Errorf("%w: provider kind %q is not supported", ErrInvalidProvider, row.Kind)
+	}
+}
+
+func modelNameForProvider(adapter llm.Provider, modelName string) string {
+	modelName = strings.TrimSpace(modelName)
+	if adapter != nil && adapter.Kind() == llm.KindOllama {
+		return strings.TrimPrefix(modelName, "ollama/")
+	}
+	return modelName
 }
 
 func (r *Runtime) Apply(ctx context.Context, actorID int64, previous, next Settings) error {
@@ -187,145 +218,147 @@ func (r *Runtime) Apply(ctx context.Context, actorID int64, previous, next Setti
 }
 
 func (r *Runtime) applyLocked(ctx context.Context, previous, next Settings, actorID int64, initial bool) error {
-	providerRow, err := r.svc.ActiveProvider(ctx, next)
-	if err != nil {
-		r.enabled = next.AI.Enabled
-		r.providerError = err.Error()
+	r.enabled = next.AI.Enabled
+	r.processMedia = next.AI.ProcessMedia
+
+	oldProvider := r.provider
+	oldEmbeddingProviderID := r.embeddingProviderID
+	oldEmbeddingBaseURL := r.embeddingBaseURL
+
+	chatProviderRow, chatProviderErr := r.svc.ActiveProvider(ctx, next)
+	var chatAdapter llm.Provider
+	if chatProviderErr == nil {
+		chatAdapter, chatProviderErr = r.providerAdapter(chatProviderRow)
+	}
+	if chatProviderErr != nil {
+		r.providerError = chatProviderErr.Error()
 		r.providerHealthy = false
-		r.embeddingAvailable = false
-		r.embeddingError = "AI provider is not configured"
-		r.embedder = nil
-		r.describer = nil
 		r.chatAvailable = false
 		r.chatReason = "AI provider is not configured"
-		if r.search != nil {
-			r.search.SetEnabled(false)
-			r.search.SetEmbedding(nil)
-		}
-		if r.ingester != nil {
-			r.ingester.UpdateRuntime(nil, next.AI.EmbeddingModel, false, next.AI.ProcessMedia, nil, next.AI.ChatModel, false, false)
-		}
-		r.chat.SetModelState("", false, false, false, false, r.chatReason)
-		r.lastApplyAt = time.Now()
-		return err
-	}
-	oldBaseURL := r.provider.BaseUrl
-	r.provider = providerRow
-	adapter, err := r.providerAdapter(providerRow)
-	if err != nil {
-		r.providerError = err.Error()
-		r.providerHealthy = false
-		r.embedder = nil
 		r.describer = nil
-		r.embeddingAvailable = false
-		r.embeddingError = err.Error()
-		r.chatAvailable = false
-		r.chatReason = err.Error()
-		r.enabled = next.AI.Enabled
-		r.processMedia = next.AI.ProcessMedia
-		if r.search != nil {
-			r.search.SetEnabled(false)
-			r.search.SetEmbedding(nil)
-		}
-		if r.ingester != nil {
-			r.ingester.UpdateRuntime(nil, next.AI.EmbeddingModel, false, next.AI.ProcessMedia, nil, next.AI.ChatModel, false, false)
-		}
 		r.chat.SetModelState("", false, false, false, false, r.chatReason)
-		r.lastApplyAt = time.Now()
-		return err
-	}
-
-	wasProvider := previous.AI.ProviderID
-	if previous.AI.ProviderID == 0 && !initial {
-		wasProvider = providerRow.ID
-	}
-	hostChanged := !initial && oldBaseURL != "" && !strings.EqualFold(oldBaseURL, providerRow.BaseUrl)
-	if hostChanged {
-		slog.Warn("AI provider base URL changed; restart the backend for Genkit chat to use the new address",
-			slog.String("base_url", providerRow.BaseUrl))
-	}
-
-	embeddingChanged := initial || hostChanged ||
-		wasProvider != providerRow.ID ||
-		previous.AI.EmbeddingModel != next.AI.EmbeddingModel ||
-		previous.AI.EmbeddingDimensions != next.AI.EmbeddingDimensions ||
-		r.embedder == nil
-	embeddingErr := ""
-	if embeddingChanged {
-		embedder, err := adapter.NewEmbedding(ctx, next.AI.EmbeddingModel, next.AI.EmbeddingDimensions,
-			r.deps.MaxEmbeddingConcurrent, r.deps.EmbeddingTimeout)
-		if err != nil {
-			embeddingErr = err.Error()
-			r.embedder = nil
-			r.embeddingAvailable = false
-			r.embeddingError = err.Error()
-			slog.Warn("embedding model unavailable", slog.String("model", next.AI.EmbeddingModel), slog.String("error", err.Error()))
-		} else {
-			r.embedder = embedder
-			r.embeddingAvailable = true
-			r.embeddingError = ""
-		}
-		r.embeddingModel = next.AI.EmbeddingModel
-		r.embeddingDims = next.AI.EmbeddingDimensions
 	} else {
-		r.embeddingModel = next.AI.EmbeddingModel
-		r.embeddingDims = next.AI.EmbeddingDimensions
+		r.provider = chatProviderRow
+		chatProviderChanged := initial ||
+			oldProvider.ID != chatProviderRow.ID ||
+			oldProvider.BaseUrl != chatProviderRow.BaseUrl ||
+			!oldProvider.UpdatedAt.Time.Equal(chatProviderRow.UpdatedAt.Time)
+		if chatProviderChanged && !initial && strings.EqualFold(chatProviderRow.Kind, llm.KindOllama) &&
+			oldProvider.BaseUrl != "" && !strings.EqualFold(oldProvider.BaseUrl, chatProviderRow.BaseUrl) {
+			slog.Warn("Ollama provider base URL changed; restart the backend for Genkit chat to use the new address",
+				slog.String("base_url", chatProviderRow.BaseUrl))
+		}
+		chatChanged := chatProviderChanged || initial ||
+			previous.AI.ChatModel != next.AI.ChatModel ||
+			previous.AI.ProviderID != next.AI.ProviderID ||
+			previous.AI.Enabled != next.AI.Enabled ||
+			r.chat.Model() == ""
+		chatModelInput := modelNameForProvider(chatAdapter, next.AI.ChatModel)
+		chatModelRef := chatAdapter.ChatModelRef(next.AI.ChatModel)
+		if chatChanged {
+			info, inspectErr := chatAdapter.InspectChatModel(ctx, chatModelInput)
+			available := next.AI.Enabled && info.Available && inspectErr == nil
+			reason := info.Reason
+			if inspectErr != nil && reason == "" {
+				reason = "unable to connect to provider"
+			}
+			if !next.AI.Enabled {
+				reason = "AI is disabled by administrator"
+			}
+			if available {
+				if registrar, ok := chatAdapter.(chatModelRegistrar); ok {
+					if registerErr := registrar.RegisterChatModel(ctx, r.genkit, next.AI.ChatModel, info); registerErr != nil {
+						inspectErr = registerErr
+						available = false
+						reason = registerErr.Error()
+					}
+				}
+			}
+			if inspectErr != nil {
+				r.providerHealthy = false
+				r.providerError = inspectErr.Error()
+			} else {
+				r.providerHealthy = true
+				r.providerError = ""
+			}
+			r.chatAvailable = available
+			r.chatTools = available && info.ToolsEnabled
+			r.chatVision = available && info.VisionEnabled
+			r.chatAudio = available && info.AudioEnabled
+			r.chatReason = reason
+			r.chatModel = chatModelRef
+			r.chat.SetModelState(chatModelRef, available, r.chatTools, r.chatVision, r.chatAudio, reason)
+			if available {
+				if describer, descErr := chatAdapter.NewDescriber(ctx, chatModelInput, 1, 5*time.Minute); descErr == nil {
+					r.describer = describer
+				} else {
+					r.describer = nil
+					slog.Warn("description model unavailable", slog.String("model", next.AI.ChatModel), slog.String("error", descErr.Error()))
+				}
+			} else {
+				r.describer = nil
+			}
+		} else if next.AI.Enabled {
+			r.providerHealthy = r.embeddingAvailable || r.chatAvailable
+		}
 	}
 
-	embeddingConfigChanged := !initial && (hostChanged || wasProvider != providerRow.ID ||
+	embeddingProviderRow, embeddingProviderErr := r.svc.ActiveEmbeddingProvider(ctx, next)
+	var embeddingAdapter llm.Provider
+	if embeddingProviderErr == nil {
+		embeddingAdapter, embeddingProviderErr = r.providerAdapter(embeddingProviderRow)
+	}
+	embeddingConfigChanged := !initial && (previous.AI.EmbeddingProviderID != next.AI.EmbeddingProviderID ||
 		previous.AI.EmbeddingModel != next.AI.EmbeddingModel ||
 		previous.AI.EmbeddingDimensions != next.AI.EmbeddingDimensions)
 	if initial && next.AI.EmbeddingDimensions != r.vectorDims {
 		embeddingConfigChanged = true
 	}
-
-	chatChanged := embeddingChanged || initial ||
-		previous.AI.ChatModel != next.AI.ChatModel ||
-		previous.AI.ProviderID != next.AI.ProviderID ||
-		previous.AI.Enabled != next.AI.Enabled ||
-		r.chat.Model() == ""
-	chatModelRef := adapter.ChatModelRef(next.AI.ChatModel)
-	if chatChanged {
-		info, inspectErr := adapter.InspectChatModel(ctx, strings.TrimPrefix(strings.TrimSpace(next.AI.ChatModel), "ollama/"))
-		available := next.AI.Enabled && info.Available && inspectErr == nil
-		reason := info.Reason
-		if inspectErr != nil && reason == "" {
-			reason = "unable to connect to Ollama"
+	if embeddingProviderErr != nil {
+		r.embedder = nil
+		r.embeddingAvailable = false
+		r.embeddingError = embeddingProviderErr.Error()
+		r.embeddingModel = next.AI.EmbeddingModel
+		r.embeddingDims = next.AI.EmbeddingDimensions
+		r.embeddingProviderID = 0
+		r.embeddingBaseURL = ""
+		r.embeddingProviderUpdatedAt = time.Time{}
+		slog.Warn("embedding provider unavailable", slog.String("error", embeddingProviderErr.Error()))
+	} else {
+		embeddingProviderChanged := initial || r.embedder == nil ||
+			oldEmbeddingProviderID != embeddingProviderRow.ID ||
+			oldEmbeddingBaseURL != embeddingProviderRow.BaseUrl ||
+			!r.embeddingProviderUpdatedAt.Equal(embeddingProviderRow.UpdatedAt.Time)
+		embeddingChanged := embeddingProviderChanged ||
+			previous.AI.EmbeddingProviderID != next.AI.EmbeddingProviderID ||
+			previous.AI.EmbeddingModel != next.AI.EmbeddingModel ||
+			previous.AI.EmbeddingDimensions != next.AI.EmbeddingDimensions
+		if !initial && (oldEmbeddingProviderID != embeddingProviderRow.ID || oldEmbeddingBaseURL != embeddingProviderRow.BaseUrl) {
+			embeddingConfigChanged = true
 		}
-		if !next.AI.Enabled {
-			reason = "AI is disabled by administrator"
-		}
-		if inspectErr != nil {
-			r.providerHealthy = false
-			r.providerError = inspectErr.Error()
-		} else {
-			r.providerHealthy = true
-			r.providerError = ""
-		}
-		r.chatAvailable = available
-		r.chatTools = available && info.ToolsEnabled
-		r.chatVision = available && info.VisionEnabled
-		r.chatAudio = available && info.AudioEnabled
-		r.chatReason = reason
-		r.chatModel = chatModelRef
-		r.chat.SetModelState(chatModelRef, available, r.chatTools, r.chatVision, r.chatAudio, reason)
-		if available {
-			if describer, descErr := adapter.NewDescriber(ctx, strings.TrimPrefix(strings.TrimSpace(next.AI.ChatModel), "ollama/"), 1, 5*time.Minute); descErr == nil {
-				r.describer = describer
+		if embeddingChanged {
+			embedder, embedErr := embeddingAdapter.NewEmbedding(ctx, modelNameForProvider(embeddingAdapter, next.AI.EmbeddingModel), next.AI.EmbeddingDimensions,
+				r.deps.MaxEmbeddingConcurrent, r.deps.EmbeddingTimeout)
+			if embedErr != nil {
+				r.embedder = nil
+				r.embeddingAvailable = false
+				r.embeddingError = embedErr.Error()
+				slog.Warn("embedding model unavailable", slog.String("model", next.AI.EmbeddingModel), slog.String("error", embedErr.Error()))
 			} else {
-				r.describer = nil
-				slog.Warn("description model unavailable", slog.String("model", next.AI.ChatModel), slog.String("error", descErr.Error()))
+				r.embedder = embedder
+				r.embeddingAvailable = true
+				r.embeddingError = ""
 			}
-		} else {
-			r.describer = nil
+			r.embeddingProviderID = embeddingProviderRow.ID
+			r.embeddingBaseURL = embeddingProviderRow.BaseUrl
+			r.embeddingProviderUpdatedAt = embeddingProviderRow.UpdatedAt.Time
 		}
-	} else if next.AI.Enabled {
-		r.providerHealthy = r.embeddingAvailable || r.chatAvailable
+		r.embeddingModel = next.AI.EmbeddingModel
+		r.embeddingDims = next.AI.EmbeddingDimensions
 	}
 
-	r.enabled = next.AI.Enabled
-	r.processMedia = next.AI.ProcessMedia
 	if r.search != nil {
+		r.search.SetProcessMedia(next.AI.ProcessMedia)
 		r.search.SetEmbedding(r.embedder)
 		r.search.SetEnabled(next.AI.Enabled)
 		r.search.SetThresholds(next.AI.RetrievalMinScore, next.AI.RetrievalScoreRatio)
@@ -347,9 +380,6 @@ func (r *Runtime) applyLocked(ctx context.Context, previous, next Settings, acto
 			r.pendingIndexReset = true
 			slog.Warn("unable to reindex after embedding model change", slog.String("error", err.Error()))
 		}
-	}
-	if embeddingErr != "" {
-		_ = embeddingErr
 	}
 	return nil
 }
@@ -405,7 +435,10 @@ func (r *Runtime) ReindexAll(ctx context.Context, actorID int64, reason string) 
 	if !r.enabled {
 		return 0, errors.New("AI indexing is disabled")
 	}
-	return r.reindexAllLocked(ctx, actorID, reason, false)
+	// A full reindex clears the old vector collection and chunk rows first,
+	// otherwise stale points from old extraction/embedding logic can survive
+	// and break search or return outdated metadata.
+	return r.reindexAllLocked(ctx, actorID, reason, true)
 }
 
 func (r *Runtime) reindexAllLocked(ctx context.Context, actorID int64, reason string, resetIndex bool) (int, error) {

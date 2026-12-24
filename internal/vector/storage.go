@@ -18,17 +18,18 @@ type Query struct {
 }
 
 type QueryResult struct {
-	FileID      int64
-	OwnerID     int64
-	VersionID   int64
-	ChunkID     int64
-	Ordinal     int
-	Score       float64
-	Source      string
-	Type        string
-	S3Key       string
-	Content     string
-	Description string
+	FileID           int64
+	OwnerID          int64
+	VersionID        int64
+	ChunkID          int64
+	Ordinal          int
+	TimestampSeconds *float64
+	Score            float64
+	Source           string
+	Type             string
+	S3Key            string
+	Content          string
+	Description      string
 }
 
 type Points struct {

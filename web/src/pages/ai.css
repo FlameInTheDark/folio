@@ -327,6 +327,44 @@
 .composer-count + .composer-send {
   margin-left: 0;
 }
+.composer-attachment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 2px 0 8px;
+  padding: 7px 9px 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--muted) 40%, var(--background));
+  font-size: 13px;
+}
+.composer-attachment > svg {
+  flex: none;
+  color: var(--muted-foreground);
+}
+.composer-attachment small {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.composer-attach {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  color: var(--muted-foreground);
+}
+.composer-attach:hover,
+.composer-attach.active {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.composer-attach.active {
+  color: var(--primary);
+}
 .composer-send {
   display: grid;
   flex: none;
@@ -576,6 +614,67 @@
 .turn-error [data-slot='button'] {
   color: var(--foreground);
 }
+.turn-confirmation {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 14px 15px;
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--border));
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--primary) 5%, var(--background));
+}
+.turn-confirmation.resolved {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 10px 13px;
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--muted) 35%, var(--background));
+  color: var(--muted-foreground);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.turn-confirmation.resolved.confirmed {
+  color: var(--brand-text);
+}
+.turn-confirmation.resolved.failed {
+  border-color: color-mix(in srgb, var(--destructive) 25%, var(--border));
+  background: color-mix(in srgb, var(--destructive) 8%, transparent);
+  color: var(--destructive);
+}
+.turn-confirmation-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+.turn-confirmation-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary) 12%, var(--background));
+  color: var(--primary);
+}
+.turn-confirmation-heading strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 560;
+  line-height: 1.4;
+}
+.turn-confirmation-heading p {
+  margin-top: 3px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.turn-confirmation-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .turn-actions {
   display: flex;
   gap: 2px;
@@ -620,6 +719,16 @@
 }
 .search-result:is(:hover, :has([data-state='open'])) {
   background: var(--accent);
+}
+.search-result-timestamp {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--primary) 12%, var(--background));
+  color: var(--brand-text);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 520;
 }
 .search-result > button:first-child {
   display: flex;
@@ -722,6 +831,65 @@
 }
 .chat-file-card-arrow {
   display: none;
+}
+.chat-event-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(100%, 440px);
+  margin: 4px 4px 4px 0;
+  padding: 6px 10px 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--foreground);
+  text-align: left;
+  vertical-align: middle;
+}
+.chat-event-card:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  background: var(--muted);
+}
+.chat-event-card.is-missing {
+  opacity: 0.7;
+}
+.chat-event-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 11%, transparent);
+}
+.chat-event-card-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+.chat-event-card-body strong {
+  overflow: hidden;
+  max-width: min(320px, 55vw);
+  font-size: 13.5px;
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-event-card-body small {
+  overflow: hidden;
+  max-width: min(320px, 55vw);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-event-card-arrow {
+  flex: none;
+  color: var(--muted-foreground);
+}
+.chat-event-dialog .event-details {
+  max-height: min(600px, 80dvh);
 }
 .markdown-body .chat-file-image {
   display: block;

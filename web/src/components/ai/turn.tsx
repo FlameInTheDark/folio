@@ -1,8 +1,10 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import {
+  CalendarDays,
   Check,
   ChevronDown,
   CircleAlert,
+  Clock3,
   Copy,
   FileText,
   FolderOpen,
@@ -21,7 +23,8 @@ import { FileContextMenu, FileMenu } from '@/components/file-menu';
 import { FileIcon } from '@/components/graphics';
 import { Markdown } from '@/components/markdown';
 import { Button } from '@/components/ui/button';
-import type { ChatTurn } from '@/lib/chat';
+import { chatApiError, resolveChatConfirmation, type ChatTurn, type ToolConfirmation } from '@/lib/chat';
+import { toast } from 'sonner';
 import { scopeToItem, snapshotToItem, type ThreadTurn } from '@/lib/conversation';
 import { ancestors, category, fileCount, humanSize, timeAgo, type Item } from '@/lib/files';
 import { copyText, usePreviewUrl } from '@/lib/storage';
@@ -57,6 +60,58 @@ function describeStep(tool: Tool, nameOf: (id?: string) => string | undefined): 
       return { icon: Star, text: `${running ? 'Checking' : 'Checked'} starred items${query && ` for${query}`}` };
     case 'get_storage_usage':
       return { icon: HardDrive, text: `${running ? 'Checking' : 'Checked'} your storage` };
+    case 'load_skill':
+      return { icon: FileText, text: `${running ? 'Loading' : 'Loaded'} skill${args.name ? ` “${args.name}”` : ''}` };
+    case 'load_skill_file':
+      return { icon: FileText, text: `${running ? 'Reading' : 'Read'} skill file${args.path ? ` ${args.path}` : ''}` };
+    case 'list_calendars':
+      return { icon: CalendarDays, text: `${running ? 'Checking' : 'Checked'} your calendars` };
+    case 'list_calendar_events':
+      return { icon: CalendarDays, text: `${running ? 'Checking' : 'Checked'} calendar events` };
+    case 'search_calendar_events':
+      return { icon: Search, text: `${running ? 'Searching' : 'Searched'} calendar${query}` };
+    case 'get_calendar_event':
+      return { icon: CalendarDays, text: `${running ? 'Reading' : 'Read'} event details` };
+    case 'create_calendar_event':
+      return { icon: CalendarDays, text: `${running ? 'Creating' : 'Created'} calendar event` };
+    case 'update_calendar_event':
+      return { icon: CalendarDays, text: `${running ? 'Updating' : 'Updated'} calendar event` };
+    case 'delete_calendar_event':
+      if (tool.confirmation) {
+        switch (tool.confirmation.status) {
+          case 'pending':
+            return { icon: CalendarDays, text: 'Waiting for confirmation to delete calendar event' };
+          case 'cancelled':
+            return { icon: CalendarDays, text: 'Cancelled calendar event deletion' };
+          case 'failed':
+            return { icon: CalendarDays, text: 'Could not delete calendar event' };
+          default:
+            return { icon: CalendarDays, text: 'Deleted calendar event' };
+        }
+      }
+      return { icon: CalendarDays, text: `${running ? 'Deleting' : 'Deleted'} calendar event` };
+    case 'duplicate_calendar_event':
+      return { icon: CalendarDays, text: `${running ? 'Duplicating' : 'Duplicated'} calendar event` };
+    case 'create_calendar':
+      return { icon: CalendarDays, text: `${running ? 'Creating' : 'Created'} calendar` };
+    case 'update_calendar':
+      return { icon: CalendarDays, text: `${running ? 'Updating' : 'Updated'} calendar` };
+    case 'delete_calendar':
+      if (tool.confirmation) {
+        switch (tool.confirmation.status) {
+          case 'pending':
+            return { icon: CalendarDays, text: 'Waiting for confirmation to delete calendar' };
+          case 'cancelled':
+            return { icon: CalendarDays, text: 'Cancelled calendar deletion' };
+          case 'failed':
+            return { icon: CalendarDays, text: 'Could not delete calendar' };
+          default:
+            return { icon: CalendarDays, text: 'Deleted calendar' };
+        }
+      }
+      return { icon: CalendarDays, text: `${running ? 'Deleting' : 'Deleted'} calendar` };
+    case 'find_free_time':
+      return { icon: Clock3, text: `${running ? 'Finding' : 'Found'} free time` };
     default:
       return { icon: Search, text: (tool.name ?? 'Working').replace(/_/g, ' ') };
   }
@@ -131,6 +186,96 @@ function Steps({ turn, nameOf }: { turn: ThreadTurn; nameOf: (id?: string) => st
   );
 }
 
+function ConfirmationCard({
+  tool,
+  disabled,
+  onResolved,
+}: {
+  tool: Tool;
+  disabled?: boolean;
+  onResolved: (confirmation: ToolConfirmation, summary?: string, toolStatus?: string) => void;
+}) {
+  const confirmation = tool.confirmation;
+  const [busy, setBusy] = useState<'confirm' | 'cancel' | null>(null);
+  if (!confirmation?.id) return null;
+  const pending = confirmation.status === 'pending';
+
+  async function decide(action: 'confirm' | 'cancel') {
+    if (!confirmation?.id || busy) return;
+    setBusy(action);
+    try {
+      const result = await resolveChatConfirmation(confirmation.id, action);
+      const updated = result.confirmation ?? {
+        ...confirmation,
+        status: 'failed',
+        message: 'The server returned an invalid confirmation response.',
+      };
+      onResolved(updated, result.summary, result.tool_status);
+      if (updated.status === 'failed') {
+        toast.error(updated.message || 'The action could not be completed.');
+      } else if (action === 'confirm' && updated.status === 'confirmed') {
+        toast.success(updated.message || result.summary || 'Done');
+      }
+    } catch (error) {
+      const message = chatApiError(error, 'This confirmation has expired or could not be completed.');
+      onResolved({ ...confirmation, status: 'failed', message }, tool.summary, 'error');
+      toast.error(message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!pending) {
+    const failed = confirmation.status === 'failed';
+    const confirmed = confirmation.status === 'confirmed';
+    return (
+      <div className={cn('turn-confirmation', 'resolved', failed && 'failed', confirmed && 'confirmed')}>
+        {confirmed ? <Check size={16} /> : failed ? <CircleAlert size={16} /> : <CalendarDays size={16} />}
+        <span>{confirmation.message || (confirmation.status === 'cancelled' ? 'Cancelled.' : tool.summary || 'Done.')}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="turn-confirmation" role="group" aria-label="Confirm action">
+      <div className="turn-confirmation-heading">
+        <span className="turn-confirmation-icon">
+          <CalendarDays size={17} />
+        </span>
+        <div>
+          <strong>
+            {confirmation.action || 'Confirm action'}
+            {confirmation.title ? `: ${confirmation.title}` : ''}
+          </strong>
+          {confirmation.detail && <p>{confirmation.detail}</p>}
+        </div>
+      </div>
+      <div className="turn-confirmation-actions">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled || busy !== null}
+          onClick={() => void decide('cancel')}
+        >
+          {busy === 'cancel' && <LoaderCircle size={15} className="animate-spin" />}
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          size="sm"
+          disabled={disabled || busy !== null}
+          onClick={() => void decide('confirm')}
+        >
+          {busy === 'confirm' && <LoaderCircle size={15} className="animate-spin" />}
+          {confirmation.kind?.startsWith('delete_') ? 'Delete' : 'Confirm'}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -189,6 +334,16 @@ function ResultPreview({ item }: { item: Item }) {
   );
 }
 
+function formatTimestamp(value: number) {
+  const total = Math.max(0, Math.floor(value));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+    : `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
 function SearchResults({ items }: { items: Item[] }) {
   const { active, openItem, prefs } = useWorkspace();
   const [limit, setLimit] = useState(8);
@@ -201,10 +356,20 @@ function SearchResults({ items }: { items: Item[] }) {
         return (
           <FileContextMenu item={item} key={item.id}>
             <div className="search-result">
-              <button type="button" onClick={() => openItem(item)}>
+              <button
+                type="button"
+                onClick={() =>
+                  openItem(item, item.searchTimestamp === undefined ? undefined : { timestamp: item.searchTimestamp })
+                }
+              >
                 <ResultPreview item={item} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-[545]">{item.name}</span>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-[545]">{item.name}</span>
+                    {item.searchTimestamp !== undefined && (
+                      <span className="search-result-timestamp">at {formatTimestamp(item.searchTimestamp)}</span>
+                    )}
+                  </span>
                   <span className="block truncate text-[13px] text-muted-foreground">
                     {[path, category(item), humanSize(item.size), timeAgo(item.modified, prefs.timezone)]
                       .filter(Boolean)
@@ -233,6 +398,7 @@ export const Turn = memo(function Turn({
   onAskAgain,
   onEdit,
   onAskInChat,
+  onConfirmationResolved,
 }: {
   turn: ThreadTurn;
   last: boolean;
@@ -240,6 +406,12 @@ export const Turn = memo(function Turn({
   onAskAgain: (turn: ThreadTurn) => void;
   onEdit: (turn: ThreadTurn) => void;
   onAskInChat: (turn: ThreadTurn) => void;
+  onConfirmationResolved: (
+    turnKey: string,
+    confirmation: ToolConfirmation,
+    summary?: string,
+    toolStatus?: string,
+  ) => void;
 }) {
   const { active } = useWorkspace();
   const chat = turn.mode === 'chat';
@@ -250,12 +422,13 @@ export const Turn = memo(function Turn({
     const known = new Map(active.map((item) => [item.id, item]));
     return (snapshots ?? [])
       .filter((file) => Boolean(file.id))
-      .map((file) => known.get(file.id!) ?? snapshotToItem(file));
+      .map((file) => snapshotToItem(file, known.get(file.id!)));
   }, [snapshots, active]);
   const embeds = useMemo(() => new Map(files.map((item) => [item.id, item])), [files]);
   const scope = active.find((item) => item.id === turn.scope?.node_id) ?? scopeToItem(turn.scope);
   const nameOf = (id?: string) =>
     id ? (embeds.get(id)?.name ?? active.find((item) => item.id === id)?.name) : undefined;
+  const confirmations = (turn.tool_calls ?? []).filter((tool) => Boolean(tool.confirmation?.id));
 
   return (
     <article className="turn">
@@ -286,6 +459,16 @@ export const Turn = memo(function Turn({
               </ChatFilesContext.Provider>
             </div>
           )}
+          {confirmations.map((tool) => (
+            <ConfirmationCard
+              key={tool.confirmation?.id ?? tool.id}
+              tool={tool}
+              disabled={streaming}
+              onResolved={(confirmation, summary, toolStatus) =>
+                onConfirmationResolved(turn.key, confirmation, summary, toolStatus)
+              }
+            />
+          ))}
           {turn.status === 'cancelled' && <p className="turn-note">You stopped this answer.</p>}
           {!streaming && <SourceChips items={files} />}
         </div>

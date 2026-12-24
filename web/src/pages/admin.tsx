@@ -161,6 +161,12 @@ function Security({ draft, update }: SettingsSectionProps) {
         change={(value) => update('security', { activity_retention_days: Number(value) })}
         options={choices([30, 60, 90, 180, 365, 730], security.activity_retention_days, days)}
       />
+      <SelectRow
+        label="Keep notifications for"
+        value={String(security.notification_retention_days)}
+        change={(value) => update('security', { notification_retention_days: Number(value) })}
+        options={choices([7, 30, 60, 90, 180, 365, 730], security.notification_retention_days, days)}
+      />
     </section>
   );
 }

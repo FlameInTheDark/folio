@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useWorkspace } from '@/lib/workspace';
 import { Choice } from '@/components/common';
 import { Button } from '@/components/ui/button';
 import {
@@ -147,7 +148,7 @@ function occurrenceTiming(occurrence: EventOccurrence, timezone: string): Timing
   );
 }
 
-function createDraft(initial: EventEditorInitial, calendars: CalendarItem[]): Draft {
+function createDraft(initial: EventEditorInitial, calendars: CalendarItem[], defaults?: { timed: number[]; allDay: number[] }): Draft {
   const { detail, occurrence } = initial;
   const writable = calendars.filter(canWrite);
   if (detail) {
@@ -196,7 +197,7 @@ function createDraft(initial: EventEditorInitial, calendars: CalendarItem[]): Dr
     transparency: 'OPAQUE',
     visibility: 'PUBLIC',
     categories: '',
-    reminders: [],
+    reminders: [...(initial.allDay ? (defaults?.allDay ?? []) : (defaults?.timed ?? []))],
     recurrence: null,
   };
 }
@@ -387,9 +388,15 @@ export function EventEditor({
   onDelete: (occurrence: EventOccurrence) => void;
 }) {
   const { detail, occurrence } = initial;
+  const { prefs: userPrefs } = useWorkspace();
   const editing = Boolean(detail && !initial.duplicate);
   const recurring = editing && Boolean(occurrence?.recurrence_id && detail?.recurring);
-  const [original] = useState(() => createDraft(initial, calendars));
+  const [original] = useState(() =>
+    createDraft(initial, calendars, {
+      timed: userPrefs.defaultTimedReminders,
+      allDay: userPrefs.defaultAllDayReminders,
+    }),
+  );
   const [draft, setDraft] = useState(original);
   const [scope, setScope] = useState<EditScope>(recurring ? 'occurrence' : 'series');
   const [showZone, setShowZone] = useState(!original.allDay && original.timezone !== localTimezone());

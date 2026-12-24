@@ -23,11 +23,18 @@ type ChatModelInfo struct {
 
 // ProviderConfig is the runtime configuration for an AI provider.
 type ProviderConfig struct {
+	ID      int64
 	Kind    string
 	Name    string
 	BaseURL string
 	APIKey  string
 }
+
+const (
+	KindOllama           = "ollama"
+	KindOpenRouter       = "openrouter"
+	KindOpenAICompatible = "openai-compatible"
+)
 
 // Provider is the adapter contract implemented by AI provider backends.
 // The admin panel currently ships with Ollama, but additional providers can

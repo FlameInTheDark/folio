@@ -13,6 +13,13 @@
         }
     }
 
+    @notification_stream path /api/v1/notifications/stream
+    handle @notification_stream {
+        reverse_proxy backend:8080 {
+            flush_interval -1
+        }
+    }
+
     @api path /api/v1 /api/v1/*
     handle @api {
         reverse_proxy backend:8080

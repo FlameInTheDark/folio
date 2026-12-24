@@ -1,6 +1,8 @@
 package users
 
 import (
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/go-ozzo/ozzo-validation/v4"
@@ -53,14 +55,55 @@ type UserSettings struct {
 	RecentFiles   bool                      `json:"recent_files"`
 	AI            UserSettingsAI            `json:"ai"`
 	Notifications UserSettingsNotifications `json:"notifications"`
+	Calendar      UserSettingsCalendar      `json:"calendar"`
 }
 
 func (us UserSettings) Validate() error {
+	if _, err := time.Parse("15:04", strings.TrimSpace(us.Calendar.AllDayNotificationTime)); err != nil {
+		return validation.Errors{"calendar": validation.NewError("invalid_time", "all-day notification time must use HH:MM")}
+	}
+	for _, list := range [][]int{us.Calendar.DefaultTimedReminders, us.Calendar.DefaultAllDayReminders} {
+		for _, minutes := range list {
+			if minutes < 0 || minutes > 60*24*31 {
+				return validation.Errors{"calendar": validation.NewError("invalid_reminder", "reminder offset must be between 0 and 44640 minutes")}
+			}
+		}
+	}
 	return validation.ValidateStruct(
 		&us,
 		validation.Field(&us.Appearance, validation.In("light", "dark", "system"), validation.Required),
 		validation.Field(&us.FilesView, validation.In("list", "grid"), validation.Required),
 	)
+}
+
+func (us UserSettings) Normalize() UserSettings {
+	us.Calendar.AllDayNotificationTime = strings.TrimSpace(us.Calendar.AllDayNotificationTime)
+	if us.Calendar.AllDayNotificationTime == "" {
+		us.Calendar.AllDayNotificationTime = "09:00"
+	}
+	if us.Calendar.DefaultTimedReminders == nil {
+		us.Calendar.DefaultTimedReminders = []int{10}
+	}
+	if us.Calendar.DefaultAllDayReminders == nil {
+		us.Calendar.DefaultAllDayReminders = []int{0}
+	}
+	us.Calendar.DefaultTimedReminders = normalizeReminderOffsets(us.Calendar.DefaultTimedReminders)
+	us.Calendar.DefaultAllDayReminders = normalizeReminderOffsets(us.Calendar.DefaultAllDayReminders)
+	return us
+}
+
+func normalizeReminderOffsets(values []int) []int {
+	seen := make(map[int]bool, len(values))
+	out := make([]int, 0, len(values))
+	for _, value := range values {
+		if value < 0 || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	sort.Ints(out)
+	return out
 }
 
 type UserSettingsAI struct {
@@ -72,9 +115,19 @@ type UserSettingsAI struct {
 }
 
 type UserSettingsNotifications struct {
-	SharingActivity bool `json:"sharing_activity"`
-	AIIndexing      bool `json:"ai_indexing"`
-	StorageAlerts   bool `json:"storage_alerts"`
+	Enabled           bool `json:"enabled"`
+	Uploads           bool `json:"uploads"`
+	SharingActivity   bool `json:"sharing_activity"`
+	AIIndexing        bool `json:"ai_indexing"`
+	CalendarReminders bool `json:"calendar_reminders"`
+	CalendarChanges   bool `json:"calendar_changes"`
+	StorageAlerts     bool `json:"storage_alerts"`
+}
+
+type UserSettingsCalendar struct {
+	AllDayNotificationTime string `json:"all_day_notification_time" example:"09:00"`
+	DefaultTimedReminders  []int  `json:"default_timed_reminders"`
+	DefaultAllDayReminders []int  `json:"default_all_day_reminders"`
 }
 
 var defaultSettings = UserSettings{
@@ -87,8 +140,17 @@ var defaultSettings = UserSettings{
 		IndexFileContent:   false,
 	},
 	Notifications: UserSettingsNotifications{
-		SharingActivity: true,
-		AIIndexing:      true,
-		StorageAlerts:   true,
+		Enabled:           true,
+		Uploads:           true,
+		SharingActivity:   true,
+		AIIndexing:        true,
+		CalendarReminders: true,
+		CalendarChanges:   true,
+		StorageAlerts:     true,
+	},
+	Calendar: UserSettingsCalendar{
+		AllDayNotificationTime: "09:00",
+		DefaultTimedReminders:  []int{10},
+		DefaultAllDayReminders: []int{0},
 	},
 }

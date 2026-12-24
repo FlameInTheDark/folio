@@ -38,6 +38,7 @@ type AdminAISettings struct {
 	ProcessMedia             bool                `json:"process_media"`
 	DescriptionsEnabled      bool                `json:"descriptions_enabled"`
 	ProviderID               int64               `json:"provider_id,string" swaggertype:"string"`
+	EmbeddingProviderID      int64               `json:"embedding_provider_id,string" swaggertype:"string"`
 	ChatModel                string              `json:"chat_model"`
 	EmbeddingModel           string              `json:"embedding_model"`
 	EmbeddingDimensions      int                 `json:"embedding_dimensions"`
@@ -47,9 +48,10 @@ type AdminAISettings struct {
 }
 
 type AdminSecuritySettings struct {
-	RequireMFA            bool `json:"require_mfa"`
-	SessionLifetimeHours  int  `json:"session_lifetime_hours"`
-	ActivityRetentionDays int  `json:"activity_retention_days"`
+	RequireMFA                bool `json:"require_mfa"`
+	SessionLifetimeHours      int  `json:"session_lifetime_hours"`
+	ActivityRetentionDays     int  `json:"activity_retention_days"`
+	NotificationRetentionDays int  `json:"notification_retention_days"`
 }
 
 type AdminWebDAVSettings struct {
@@ -188,7 +190,7 @@ type AdminResponseAudit struct {
 
 type AdminProvider struct {
 	ID          int64     `json:"id,string" swaggertype:"string"`
-	Kind        string    `json:"kind" enums:"ollama"`
+	Kind        string    `json:"kind" enums:"ollama,openrouter,openai-compatible"`
 	Name        string    `json:"name"`
 	BaseURL     string    `json:"base_url"`
 	Enabled     bool      `json:"enabled"`
@@ -203,7 +205,7 @@ type AdminResponseProviders struct {
 }
 
 type AdminRequestProvider struct {
-	Kind    string  `json:"kind" example:"ollama"`
+	Kind    string  `json:"kind" enums:"ollama,openrouter,openai-compatible" example:"ollama"`
 	Name    string  `json:"name" example:"Ollama"`
 	BaseURL string  `json:"base_url" example:"http://ollama:11434"`
 	APIKey  *string `json:"api_key,omitempty"`

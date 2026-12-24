@@ -210,6 +210,13 @@ func eventProjection(event *ical.Component, calendarTZ string) (EventProjection,
 			continue
 		}
 		if minutes, ok := parseReminderTrigger(trigger.Value); ok {
+			if strings.EqualFold(strings.TrimSpace(trigger.Params.Get("RELATED")), "END") && !end.IsZero() {
+				span := int(end.Sub(start) / time.Minute)
+				minutes = span - minutes
+				if minutes < 0 {
+					minutes = 0
+				}
+			}
 			reminders = append(reminders, Reminder{MinutesBefore: minutes})
 		}
 	}

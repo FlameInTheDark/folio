@@ -15,12 +15,14 @@
 
 
 export * from './apis/admin-api';
+export * from './apis/calendar-api';
 export * from './apis/chat-api';
 export * from './apis/editor-api';
 export * from './apis/files-api';
 export * from './apis/instance-api';
 export * from './apis/invitations-api';
 export * from './apis/nodes-api';
+export * from './apis/notifications-api';
 export * from './apis/search-api';
 export * from './apis/share-links-api';
 export * from './apis/uploads-api';

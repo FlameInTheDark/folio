@@ -3,12 +3,15 @@ package nodes
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 )
@@ -303,6 +306,22 @@ func (e *Entity) UpdateNodeShare(c fiber.Ctx) error {
 	})
 	if err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToUpdateNodeShare)
+	}
+	if e.notifier != nil && target.ID != node.OwnerID {
+		kind := "file"
+		if node.Kind != nodes.NodeKindFile {
+			kind = "folder"
+		}
+		if _, _, err := e.notifier.Create(c.Context(), notifications.Input{
+			UserID:   target.ID,
+			Type:     "file_shared",
+			Category: "sharing",
+			Title:    node.Name + " was shared with you",
+			Body:     fmt.Sprintf("You have %s access", role),
+			Data:     notifications.TargetData(kind, node.ID, map[string]any{"role": role}),
+		}); err != nil {
+			slog.Warn("unable to create share notification", slog.Int64("user_id", target.ID), slog.Int64("node_id", node.ID), slog.String("error", err.Error()))
+		}
 	}
 	return c.JSON(NodeShare{
 		ID:     saved.ID,

@@ -13,5 +13,11 @@ const (
 	ErrUnableToList            = "unable to list conversations"
 	ErrUnableToGetConversation = "unable to get conversation"
 	ErrUnableToSave            = "unable to save conversation"
+	ErrConfirmationNotFound    = "confirmation not found or expired"
+	ErrReferenceTooLarge       = "reference file is too large"
+	ErrReferenceUnsupported    = "this file type is not supported for reference search"
+	ErrReferenceEmpty          = "this file has no content that can be searched"
+	ErrReferenceInvalid        = "could not read the reference file"
+	ErrReferenceEmbedding      = "could not generate an embedding for the reference file"
 	ErrInternal                = "internal server error"
 )

@@ -11,7 +11,6 @@ import {
   humanSize,
   makeId,
   MB,
-  totalBytes,
   uniqueName,
   type Item,
 } from '@/lib/files';
@@ -28,7 +27,6 @@ export function Upload({ initial = [] }: { initial?: File[] }) {
     setModal,
     capacity,
     usage,
-    addLog,
     page,
     go,
     prefs,
@@ -123,9 +121,6 @@ export function Upload({ initial = [] }: { initial?: File[] }) {
         setItems((prev) => [...batch, ...prev]);
       }
       const message = `Uploaded ${batch.length === 1 ? batch[0].name : fileCount(batch.length)}`;
-      addLog(message, batch[0].id);
-      if (prefs.quotaUpdates && usage + totalBytes(batch) > capacity * 0.9)
-        addLog('You have used over 90% of your storage.', undefined, true);
       setModal(null);
       if (page === 'folders') go('files');
       toast.success(message, {

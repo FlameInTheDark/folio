@@ -817,7 +817,7 @@ export function DriveDialogs() {
       }}
     >
       {modal.kind === 'search' && <QuickSearch />}
-      {modal.kind === 'preview' && item && <FilePreview item={item} />}
+      {modal.kind === 'preview' && item && <FilePreview item={item} startAt={modal.timestamp} />}
       {(modal.kind === 'create' || modal.kind === 'rename') && <EditItem item={item} />}
       {modal.kind === 'create-file' && (
         <CreateFileDialog format={modal.format} parentId={modal.parentId} />

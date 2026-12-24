@@ -13,6 +13,8 @@ func TestSystemPromptTemplate(t *testing.T) {
 		"folio://breadcrumb/ID",
 		"folio://folder/ID",
 		"folio://file/ID",
+		"folio://event/ID",
+		"event_link",
 		"list_starred (no query = all)",
 		"list_recent_files (no query = all)",
 		"<scope_data>",

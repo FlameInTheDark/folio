@@ -727,6 +727,36 @@ func (q *Queries) ListCalendarChangesSince(ctx context.Context, arg ListCalendar
 	return items, nil
 }
 
+const listCalendarMemberIDs = `-- name: ListCalendarMemberIDs :many
+SELECT owner_id
+FROM calendars
+WHERE id = $1::bigint
+UNION
+SELECT grantee_user_id
+FROM calendar_shares
+WHERE calendar_id = $1::bigint
+`
+
+func (q *Queries) ListCalendarMemberIDs(ctx context.Context, calendarID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listCalendarMemberIDs, calendarID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var owner_id int64
+		if err := rows.Scan(&owner_id); err != nil {
+			return nil, err
+		}
+		items = append(items, owner_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCalendarObjects = `-- name: ListCalendarObjects :many
 SELECT id, calendar_id, resource_name, uid, component_type, ical, etag, summary, dtstart_utc, dtend_utc, all_day, recurring, created_at, updated_at
 FROM calendar_objects

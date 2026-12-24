@@ -25,5 +25,6 @@ export interface RequestMessage {
     'history'?: Array<RequestHistoryTurn>;
     'question'?: string;
     'scope'?: RequestScope;
+    'timezone'?: string;
 }
 

@@ -3,14 +3,75 @@ package calendar
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
 	calendarservice "github.com/FlameInTheDark/folio/internal/calendar"
+	"github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/gofiber/fiber/v3"
 )
+
+func (e *Entity) notifyCalendarChange(ctx context.Context, actorID, calendarID, eventID int64, title, action string) {
+	if e.notifications == nil || calendarID == 0 {
+		return
+	}
+	recipients, err := e.svc.NotificationRecipients(ctx, calendarID)
+	if err != nil {
+		slog.Warn("unable to load calendar recipients", slog.Int64("calendar_id", calendarID), slog.String("error", err.Error()))
+		return
+	}
+	message := title + " was created"
+	label := "Created"
+	switch action {
+	case "updated":
+		message = title + " was updated"
+		label = "Updated"
+	case "deleted":
+		message = title + " was deleted"
+		label = "Deleted"
+	}
+	for _, userID := range recipients {
+		if userID == actorID {
+			continue
+		}
+		if _, _, err := e.notifications.Create(ctx, notifications.Input{
+			UserID:   userID,
+			Type:     "calendar_event_" + action,
+			Category: "calendar_changes",
+			Title:    message,
+			Body:     label + " in a shared calendar",
+			Data: notifications.TargetData("calendar_event", eventID, map[string]any{
+				"calendar_id": strconv.FormatInt(calendarID, 10),
+			}),
+		}); err != nil {
+			slog.Warn("unable to create calendar change notification", slog.Int64("user_id", userID), slog.Int64("event_id", eventID), slog.String("error", err.Error()))
+		}
+	}
+}
+
+func (e *Entity) notifyCalendarShared(ctx context.Context, actorID, calendarID, recipientID int64, calendarName, role string) {
+	if e.notifications == nil || recipientID == 0 || recipientID == actorID {
+		return
+	}
+	if calendarName == "" {
+		calendarName = "a calendar"
+	}
+	if _, _, err := e.notifications.Create(ctx, notifications.Input{
+		UserID:   recipientID,
+		Type:     "calendar_shared",
+		Category: "sharing",
+		Title:    calendarName + " was shared with you",
+		Body:     fmt.Sprintf("You have %s access", role),
+		Data: notifications.TargetData("calendar", calendarID, map[string]any{
+			"calendar_id": strconv.FormatInt(calendarID, 10),
+		}),
+	}); err != nil {
+		slog.Warn("unable to create calendar share notification", slog.Int64("user_id", recipientID), slog.Int64("calendar_id", calendarID), slog.String("error", err.Error()))
+	}
+}
 
 func (e *Entity) respondError(c fiber.Ctx, err error) error {
 	switch {
@@ -347,6 +408,11 @@ func (e *Entity) CreateShare(c fiber.Ctx) error {
 	if err != nil {
 		return e.respondError(c, err)
 	}
+	calendarName := ""
+	if calendar, err := e.svc.GetCalendar(c.Context(), auth.UserIDFrom(c), id); err == nil {
+		calendarName = calendar.Name
+	}
+	e.notifyCalendarShared(c.Context(), auth.UserIDFrom(c), id, item.UserID, calendarName, item.Role)
 	return c.Status(fiber.StatusCreated).JSON(shareFromService(item))
 }
 

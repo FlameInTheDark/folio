@@ -26,6 +26,7 @@ type Querier interface {
 	SetConversationTitleIfEmpty(ctx context.Context, arg SetConversationTitleIfEmptyParams) error
 	TouchConversation(ctx context.Context, id int64) error
 	UpdateConversationTitle(ctx context.Context, arg UpdateConversationTitleParams) (AiConversation, error)
+	UpdateTurnToolCalls(ctx context.Context, arg UpdateTurnToolCallsParams) (AiTurn, error)
 }
 
 var _ Querier = (*Queries)(nil)

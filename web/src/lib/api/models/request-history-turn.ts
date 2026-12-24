@@ -16,6 +16,9 @@
 // May contain unused imports in some cases
 // @ts-ignore
 import type { FileSnapshot } from './file-snapshot';
+// May contain unused imports in some cases
+// @ts-ignore
+import type { ToolTrace } from './tool-trace';
 
 export interface RequestHistoryTurn {
     'answer'?: string;
@@ -23,5 +26,6 @@ export interface RequestHistoryTurn {
     'mode'?: string;
     'question'?: string;
     'results'?: Array<FileSnapshot>;
+    'tool_calls'?: Array<ToolTrace>;
 }
 

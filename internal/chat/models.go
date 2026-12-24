@@ -7,15 +7,26 @@ import (
 )
 
 var (
-	ErrBadRequest        = errors.New("bad request")
-	ErrNotFound          = errors.New("conversation not found")
-	ErrBusy              = errors.New("a response is already being generated")
-	ErrUnavailable       = errors.New("AI chat is unavailable")
-	ErrScopeDenied       = errors.New("scope is not accessible")
-	ErrModeMismatch      = errors.New("conversation mode mismatch")
-	ErrUnableToSearch    = errors.New("unable to search files")
-	ErrSearchUnavailable = errors.New("AI search is unavailable")
+	ErrBadRequest           = errors.New("bad request")
+	ErrNotFound             = errors.New("conversation not found")
+	ErrBusy                 = errors.New("a response is already being generated")
+	ErrUnavailable          = errors.New("AI chat is unavailable")
+	ErrScopeDenied          = errors.New("scope is not accessible")
+	ErrModeMismatch         = errors.New("conversation mode mismatch")
+	ErrUnableToSearch       = errors.New("unable to search files")
+	ErrSearchUnavailable    = errors.New("AI search is unavailable")
+	ErrConfirmationNotFound = errors.New("confirmation not found or expired")
+	ErrReferenceUnsupported = errors.New("reference file type is not supported")
+	ErrReferenceEmpty       = errors.New("reference file has no embeddable content")
+	ErrReferenceInvalid     = errors.New("reference file could not be read")
+	ErrReferenceEmbedding   = errors.New("unable to generate embedding for reference file")
 )
+
+type ReferenceFile struct {
+	Name     string
+	MimeType string
+	Data     []byte
+}
 
 type Scope struct {
 	NodeID int64  `json:"node_id,string,omitempty" swaggertype:"string" example:"7284105190000001024"`
@@ -24,25 +35,38 @@ type Scope struct {
 }
 
 type FileSnapshot struct {
-	ID          int64     `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
-	Name        string    `json:"name"`
-	FileType    string    `json:"file_type" example:"pdf"`
-	Extension   string    `json:"extension" example:"pdf"`
-	MimeType    string    `json:"mime_type" example:"application/pdf"`
-	SizeBytes   int64     `json:"size_bytes"`
-	IndexStatus string    `json:"index_status" enums:"pending,processing,indexed,skipped,failed" example:"indexed"`
-	UploadedAt  time.Time `json:"uploaded_at" swaggertype:"string" format:"date-time"`
-	Score       float64   `json:"score,omitempty"`
+	ID               int64     `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
+	Name             string    `json:"name"`
+	FileType         string    `json:"file_type" example:"pdf"`
+	Extension        string    `json:"extension" example:"pdf"`
+	MimeType         string    `json:"mime_type" example:"application/pdf"`
+	SizeBytes        int64     `json:"size_bytes"`
+	IndexStatus      string    `json:"index_status" enums:"pending,processing,indexed,skipped,failed" example:"indexed"`
+	UploadedAt       time.Time `json:"uploaded_at" swaggertype:"string" format:"date-time"`
+	Score            float64   `json:"score,omitempty"`
+	TimestampSeconds *float64  `json:"timestamp_seconds,omitempty"`
+}
+
+type ToolConfirmation struct {
+	ID      string `json:"id"`
+	Status  string `json:"status" enums:"pending,confirmed,cancelled,failed"`
+	Kind    string `json:"kind,omitempty" enums:"delete_calendar_event,delete_calendar"`
+	Action  string `json:"action,omitempty"`
+	Title   string `json:"title,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 type ToolTrace struct {
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Arguments  map[string]string `json:"arguments,omitempty"`
-	Status     string            `json:"status" enums:"ok,error"`
-	DurationMS int64             `json:"duration_ms"`
-	Error      string            `json:"error,omitempty"`
-	Summary    string            `json:"summary,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Arguments    map[string]string `json:"arguments,omitempty"`
+	Status       string            `json:"status" enums:"ok,error"`
+	DurationMS   int64             `json:"duration_ms"`
+	Error        string            `json:"error,omitempty"`
+	Summary      string            `json:"summary,omitempty"`
+	ResultNote   string            `json:"result_note,omitempty"`
+	Confirmation *ToolConfirmation `json:"confirmation,omitempty"`
 }
 
 type Usage struct {
@@ -91,6 +115,7 @@ type HistoryTurn struct {
 	Answer    string         `json:"answer,omitempty"`
 	Results   []FileSnapshot `json:"results,omitempty"`
 	Citations []FileSnapshot `json:"citations,omitempty"`
+	ToolCalls []ToolTrace    `json:"tool_calls,omitempty"`
 }
 
 type Event struct {
@@ -121,10 +146,17 @@ type ToolCallEvent struct {
 }
 
 type ToolResultEvent struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Status  string `json:"status" enums:"ok,error"`
-	Summary string `json:"summary,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Status       string            `json:"status" enums:"ok,error"`
+	Summary      string            `json:"summary,omitempty"`
+	Confirmation *ToolConfirmation `json:"confirmation,omitempty"`
+}
+
+type ConfirmationOutcome struct {
+	Confirmation ToolConfirmation `json:"confirmation"`
+	Summary      string           `json:"summary,omitempty"`
+	ToolStatus   string           `json:"tool_status,omitempty" enums:"ok,error"`
 }
 
 type TokenEvent struct {

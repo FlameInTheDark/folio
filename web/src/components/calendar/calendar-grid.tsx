@@ -139,7 +139,7 @@ export function CalendarGrid({
     };
   }, [type, cursorKey]);
 
-  function anchorFor(jsEvent: Event | null): DOMRect {
+  function anchorFor(jsEvent: Event | null | undefined): DOMRect {
     const draft = surface.current?.querySelector('.event-draft');
     if (draft) return draft.getBoundingClientRect();
     const target = jsEvent?.target as Element | null;
@@ -147,7 +147,7 @@ export function CalendarGrid({
     if (cell) return cell.getBoundingClientRect();
     const point = jsEvent && 'clientX' in jsEvent ? (jsEvent as MouseEvent) : null;
     if (point) return new DOMRect(point.clientX, point.clientY, 1, 1);
-    return surface.current!.getBoundingClientRect();
+    return surface.current?.getBoundingClientRect() ?? new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0);
   }
 
   function handleSelect(arg: DateSelectArg) {
@@ -232,14 +232,14 @@ export function CalendarGrid({
         select={handleSelect}
         dateClick={(arg) => {
           // A mouse click also fires `select`; a tap only ever fires this.
-          if (!arg.jsEvent.type.startsWith('touch')) return;
+          if (!arg.jsEvent?.type?.startsWith('touch')) return;
           const end = new Date(arg.date.getTime() + (arg.allDay ? 24 : 1) * 3600000);
           onSelectRange({ start: arg.date, end, allDay: arg.allDay, anchor: anchorFor(arg.jsEvent) });
         }}
         eventClick={(arg) => {
           const occurrence = occurrenceOf(arg.event);
-          arg.jsEvent.preventDefault();
-          if (occurrence) onOpenEvent(occurrence, arg.el.getBoundingClientRect());
+          arg.jsEvent?.preventDefault();
+          if (occurrence) onOpenEvent(occurrence, arg.el?.getBoundingClientRect() ?? anchorFor(arg.jsEvent));
         }}
         eventDragStart={onInteract}
         eventResizeStart={onInteract}

@@ -30,13 +30,15 @@ import type { ChatConversationDetail } from '../models';
 // @ts-ignore
 import type { ChatTurn } from '../models';
 // @ts-ignore
+import type { RequestConfirmation } from '../models';
+// @ts-ignore
 import type { RequestMessage } from '../models';
 // @ts-ignore
 import type { RequestRename } from '../models';
 // @ts-ignore
-import type { RequestSearch } from '../models';
-// @ts-ignore
 import type { ResponseChatStatus } from '../models';
+// @ts-ignore
+import type { ResponseConfirmation } from '../models';
 // @ts-ignore
 import type { ResponseConversations } from '../models';
 /**
@@ -252,16 +254,20 @@ export const ChatApiAxiosParamCreator = function (configuration?: Configuration)
             };
         },
         /**
-         * Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. If conversation_id is omitted, a new conversation is created when history is enabled.
-         * @summary Search files and record history
-         * @param {RequestSearch} requestSearch Files search request
+         * Executes or cancels an action that a chat tool prepared for UI confirmation, such as deleting a calendar event.
+         * @summary Confirm or cancel a pending action
+         * @param {string} id Confirmation ID
+         * @param {RequestConfirmation} requestConfirmation Confirmation decision
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        searchChatFiles: async (requestSearch: RequestSearch, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
-            // verify required parameter 'requestSearch' is not null or undefined
-            assertParamExists('searchChatFiles', 'requestSearch', requestSearch)
-            const localVarPath = `/chat/searches`;
+        resolveChatConfirmation: async (id: string, requestConfirmation: RequestConfirmation, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('resolveChatConfirmation', 'id', id)
+            // verify required parameter 'requestConfirmation' is not null or undefined
+            assertParamExists('resolveChatConfirmation', 'requestConfirmation', requestConfirmation)
+            const localVarPath = `/chat/confirmations/{id}`
+                .replace('{id}', encodeURIComponent(String(id)));
             // use dummy base URL string because the URL constructor only accepts absolute URLs.
             const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
             let baseOptions;
@@ -279,7 +285,65 @@ export const ChatApiAxiosParamCreator = function (configuration?: Configuration)
             setSearchParams(localVarUrlObj, localVarQueryParameter);
             let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
             localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
-            localVarRequestOptions.data = serializeDataIfNeeded(requestSearch, localVarRequestOptions, configuration)
+            localVarRequestOptions.data = serializeDataIfNeeded(requestConfirmation, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. Accepts multipart/form-data with an optional reference file part for search-by-reference; question is optional when a reference file is attached. JSON with the same fields or a legacy scope object is also accepted.
+         * @summary Search files and record history
+         * @param {string} [conversationId] 
+         * @param {string} [fileId] 
+         * @param {string} [folderId] 
+         * @param {string} [question] 
+         * @param {File} [reference] 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        searchChatFiles: async (conversationId?: string, fileId?: string, folderId?: string, question?: string, reference?: File, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            const localVarPath = `/chat/searches`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+            const localVarFormParams = new ((configuration && configuration.formDataCtor) || FormData)();
+
+
+            if (conversationId !== undefined) { 
+                localVarFormParams.append('conversation_id', conversationId as any);
+            }
+
+            if (fileId !== undefined) { 
+                localVarFormParams.append('file_id', fileId as any);
+            }
+
+            if (folderId !== undefined) { 
+                localVarFormParams.append('folder_id', folderId as any);
+            }
+
+            if (question !== undefined) { 
+                localVarFormParams.append('question', question as any);
+            }
+
+            if (reference !== undefined) { 
+                localVarFormParams.append('reference', reference as any);
+            }
+            localVarHeaderParameter['Content-Type'] = 'multipart/form-data';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = localVarFormParams;
 
             return {
                 url: toPathString(localVarUrlObj),
@@ -409,14 +473,32 @@ export const ChatApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
-         * Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. If conversation_id is omitted, a new conversation is created when history is enabled.
-         * @summary Search files and record history
-         * @param {RequestSearch} requestSearch Files search request
+         * Executes or cancels an action that a chat tool prepared for UI confirmation, such as deleting a calendar event.
+         * @summary Confirm or cancel a pending action
+         * @param {string} id Confirmation ID
+         * @param {RequestConfirmation} requestConfirmation Confirmation decision
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        async searchChatFiles(requestSearch: RequestSearch, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ChatTurn>> {
-            const localVarAxiosArgs = await localVarAxiosParamCreator.searchChatFiles(requestSearch, options);
+        async resolveChatConfirmation(id: string, requestConfirmation: RequestConfirmation, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ResponseConfirmation>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.resolveChatConfirmation(id, requestConfirmation, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['ChatApi.resolveChatConfirmation']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. Accepts multipart/form-data with an optional reference file part for search-by-reference; question is optional when a reference file is attached. JSON with the same fields or a legacy scope object is also accepted.
+         * @summary Search files and record history
+         * @param {string} [conversationId] 
+         * @param {string} [fileId] 
+         * @param {string} [folderId] 
+         * @param {string} [question] 
+         * @param {File} [reference] 
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async searchChatFiles(conversationId?: string, fileId?: string, folderId?: string, question?: string, reference?: File, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ChatTurn>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.searchChatFiles(conversationId, fileId, folderId, question, reference, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['ChatApi.searchChatFiles']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
@@ -502,14 +584,24 @@ export const ChatApiFactory = function (configuration?: Configuration, basePath?
             return localVarFp.renameChatConversation(requestParameters.id, requestParameters.requestRename, options).then((request) => request(axios, basePath));
         },
         /**
-         * Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. If conversation_id is omitted, a new conversation is created when history is enabled.
+         * Executes or cancels an action that a chat tool prepared for UI confirmation, such as deleting a calendar event.
+         * @summary Confirm or cancel a pending action
+         * @param {ChatApiResolveChatConfirmationRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        resolveChatConfirmation(requestParameters: ChatApiResolveChatConfirmationRequest, options?: RawAxiosRequestConfig): AxiosPromise<ResponseConfirmation> {
+            return localVarFp.resolveChatConfirmation(requestParameters.id, requestParameters.requestConfirmation, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. Accepts multipart/form-data with an optional reference file part for search-by-reference; question is optional when a reference file is attached. JSON with the same fields or a legacy scope object is also accepted.
          * @summary Search files and record history
          * @param {ChatApiSearchChatFilesRequest} requestParameters Request parameters.
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
-        searchChatFiles(requestParameters: ChatApiSearchChatFilesRequest, options?: RawAxiosRequestConfig): AxiosPromise<ChatTurn> {
-            return localVarFp.searchChatFiles(requestParameters.requestSearch, options).then((request) => request(axios, basePath));
+        searchChatFiles(requestParameters: ChatApiSearchChatFilesRequest = {}, options?: RawAxiosRequestConfig): AxiosPromise<ChatTurn> {
+            return localVarFp.searchChatFiles(requestParameters.conversationId, requestParameters.fileId, requestParameters.folderId, requestParameters.question, requestParameters.reference, options).then((request) => request(axios, basePath));
         },
         /**
          * Starts or continues a chat conversation and streams events as text/event-stream: meta, status, tool_call, tool_result, token, done, error. If conversation_id is omitted, a new conversation is created when history saving is enabled. When history saving is disabled, pass recent turns in history for multi-turn context and nothing is persisted.
@@ -581,13 +673,22 @@ export interface ChatApiInterface {
     renameChatConversation(requestParameters: ChatApiRenameChatConversationRequest, options?: RawAxiosRequestConfig): AxiosPromise<ChatConversation>;
 
     /**
-     * Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. If conversation_id is omitted, a new conversation is created when history is enabled.
+     * Executes or cancels an action that a chat tool prepared for UI confirmation, such as deleting a calendar event.
+     * @summary Confirm or cancel a pending action
+     * @param {ChatApiResolveChatConfirmationRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    resolveChatConfirmation(requestParameters: ChatApiResolveChatConfirmationRequest, options?: RawAxiosRequestConfig): AxiosPromise<ResponseConfirmation>;
+
+    /**
+     * Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. Accepts multipart/form-data with an optional reference file part for search-by-reference; question is optional when a reference file is attached. JSON with the same fields or a legacy scope object is also accepted.
      * @summary Search files and record history
      * @param {ChatApiSearchChatFilesRequest} requestParameters Request parameters.
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      */
-    searchChatFiles(requestParameters: ChatApiSearchChatFilesRequest, options?: RawAxiosRequestConfig): AxiosPromise<ChatTurn>;
+    searchChatFiles(requestParameters?: ChatApiSearchChatFilesRequest, options?: RawAxiosRequestConfig): AxiosPromise<ChatTurn>;
 
     /**
      * Starts or continues a chat conversation and streams events as text/event-stream: meta, status, tool_call, tool_result, token, done, error. If conversation_id is omitted, a new conversation is created when history saving is enabled. When history saving is disabled, pass recent turns in history for multi-turn context and nothing is persisted.
@@ -651,13 +752,33 @@ export interface ChatApiRenameChatConversationRequest {
 }
 
 /**
+ * Request parameters for resolveChatConfirmation operation in ChatApi.
+ */
+export interface ChatApiResolveChatConfirmationRequest {
+    /**
+     * Confirmation ID
+     */
+    readonly id: string
+
+    /**
+     * Confirmation decision
+     */
+    readonly requestConfirmation: RequestConfirmation
+}
+
+/**
  * Request parameters for searchChatFiles operation in ChatApi.
  */
 export interface ChatApiSearchChatFilesRequest {
-    /**
-     * Files search request
-     */
-    readonly requestSearch: RequestSearch
+    readonly conversationId?: string
+
+    readonly fileId?: string
+
+    readonly folderId?: string
+
+    readonly question?: string
+
+    readonly reference?: File
 }
 
 /**
@@ -739,14 +860,25 @@ export class ChatApi extends BaseAPI implements ChatApiInterface {
     }
 
     /**
-     * Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. If conversation_id is omitted, a new conversation is created when history is enabled.
+     * Executes or cancels an action that a chat tool prepared for UI confirmation, such as deleting a calendar event.
+     * @summary Confirm or cancel a pending action
+     * @param {ChatApiResolveChatConfirmationRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public resolveChatConfirmation(requestParameters: ChatApiResolveChatConfirmationRequest, options?: RawAxiosRequestConfig) {
+        return ChatApiFp(this.configuration).resolveChatConfirmation(requestParameters.id, requestParameters.requestConfirmation, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. Accepts multipart/form-data with an optional reference file part for search-by-reference; question is optional when a reference file is attached. JSON with the same fields or a legacy scope object is also accepted.
      * @summary Search files and record history
      * @param {ChatApiSearchChatFilesRequest} requestParameters Request parameters.
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      */
-    public searchChatFiles(requestParameters: ChatApiSearchChatFilesRequest, options?: RawAxiosRequestConfig) {
-        return ChatApiFp(this.configuration).searchChatFiles(requestParameters.requestSearch, options).then((request) => request(this.axios, this.basePath));
+    public searchChatFiles(requestParameters: ChatApiSearchChatFilesRequest = {}, options?: RawAxiosRequestConfig) {
+        return ChatApiFp(this.configuration).searchChatFiles(requestParameters.conversationId, requestParameters.fileId, requestParameters.folderId, requestParameters.question, requestParameters.reference, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

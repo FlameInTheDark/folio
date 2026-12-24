@@ -62,10 +62,18 @@ import {
 import { defaultMember, defaultPreferences, type Person, type Preferences } from './sample';
 import { getPublicInstance, type AdminPublicInstance } from './admin';
 import { navigate, pages, useRoute, type Navigate, type Page } from './navigation';
+import {
+  clearNotifications as apiClearNotifications,
+  listNotifications,
+  markAllNotificationsRead as apiMarkAllNotificationsRead,
+  markNotificationRead as apiMarkNotificationRead,
+  type BackendNotification,
+} from './notifications';
 import { download, useStored } from './storage';
 
 export type Modal =
-  | { kind: 'preview' | 'rename' | 'share' | 'description' | 'ingestion'; id: string }
+  | { kind: 'preview'; id: string; timestamp?: number }
+  | { kind: 'rename' | 'share' | 'description' | 'ingestion'; id: string }
   | { kind: 'move' | 'delete'; ids: string[] }
   | { kind: 'create' | 'pin' | 'search' }
   | { kind: 'create-file'; format: CreateFileFormat; parentId?: string }
@@ -93,6 +101,82 @@ function identityTraits(session: Session): { email?: string; name?: string } {
 }
 
 const LIST_PAGE_SIZE = 50;
+
+const NOTIFICATION_PENDING_KEY = 'folio.v2.notifications.pending';
+const NOTIFICATION_SHOWN_KEY = 'folio.v2.notifications.shown';
+const NOTIFICATION_SYNC_KEY = 'folio.v2.notifications.last-sync';
+const NOTIFICATION_SHOWN_TTL = 24 * 60 * 60 * 1000;
+
+type PendingNotification = BackendNotification;
+
+function readNotificationMap<T>(key: string): Record<string, T> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, T>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeNotificationMap<T>(key: string, value: Record<string, T>) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* Cross-tab toast coordination is best effort. */
+  }
+}
+
+function pendingToasts(): Record<string, PendingNotification> {
+  return readNotificationMap<PendingNotification>(NOTIFICATION_PENDING_KEY);
+}
+
+function queuePendingToast(notification: PendingNotification) {
+  const pending = pendingToasts();
+  if (pending[notification.id]) return;
+  pending[notification.id] = notification;
+  writeNotificationMap(NOTIFICATION_PENDING_KEY, pending);
+}
+
+function removePendingToast(id: string) {
+  const pending = pendingToasts();
+  if (!pending[id]) return;
+  delete pending[id];
+  writeNotificationMap(NOTIFICATION_PENDING_KEY, pending);
+}
+
+function wasToastShown(id: string): boolean {
+  const shown = readNotificationMap<number>(NOTIFICATION_SHOWN_KEY);
+  return Boolean(shown[id]);
+}
+
+function markToastShown(id: string) {
+  const now = Date.now();
+  const shown = readNotificationMap<number>(NOTIFICATION_SHOWN_KEY);
+  shown[id] = now;
+  for (const [entryID, when] of Object.entries(shown)) {
+    if (now - when > NOTIFICATION_SHOWN_TTL) delete shown[entryID];
+  }
+  writeNotificationMap(NOTIFICATION_SHOWN_KEY, shown);
+}
+
+function markNotificationSync() {
+  try {
+    localStorage.setItem(NOTIFICATION_SYNC_KEY, String(Date.now()));
+  } catch {
+    /* Storage can be disabled in a private browser. */
+  }
+}
+
+function lastNotificationSync(): number {
+  try {
+    const value = Number(localStorage.getItem(NOTIFICATION_SYNC_KEY) ?? 0);
+    return Number.isFinite(value) ? value : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function listingItems(listing: ResponseListing, parent: string, existing: Item[], access?: ItemAccess): Item[] {
   const previousById = new Map(existing.map((item) => [item.id, item]));
@@ -185,6 +269,7 @@ function useWorkspaceState() {
   const [systemAdminReady, setSystemAdminReady] = useState(false);
   const [mfaRequired, setMfaRequired] = useState(false);
   const [activity, setActivity] = useStored<Activity[]>('activity', []);
+  const [notifications, setNotifications] = useState<BackendNotification[]>([]);
   const [collapsed, setCollapsed] = useStored('collapsed', false);
   const [drawer, setDrawer] = useState(false);
   const [modal, setModal] = useState<Modal | null>(null);
@@ -586,7 +671,43 @@ function useWorkspaceState() {
     setItems((list) => list.map((i) => (ids.includes(i.id) ? { ...i, ...patch } : i)));
   }
 
-  function openItem(item: Item) {
+  function openNotification(notification: BackendNotification) {
+    if (!notification.read_at) {
+      const now = new Date().toISOString();
+      setNotifications((list) =>
+        list.map((item) => (item.id === notification.id ? { ...item, read_at: item.read_at ?? now } : item)),
+      );
+      void apiMarkNotificationRead(notification.id).catch(() => undefined);
+    }
+    const target = notification.data?.target;
+    if (target?.kind === 'storage') {
+      go('settings', 'storage');
+      return;
+    }
+    if (!target?.id) {
+      if (notification.type.startsWith('calendar_')) go('calendar');
+      return;
+    }
+    if (target.kind === 'calendar_event' || target.kind === 'calendar') {
+      if (target.kind === 'calendar_event') go('calendar', '', { event: target.id });
+      else go('calendar');
+      return;
+    }
+    const existing = active.find((item) => item.id === target.id);
+    if (existing) {
+      openItem(existing);
+      return;
+    }
+    if (target.kind === 'folder') {
+      go('folder', target.id);
+      return;
+    }
+    void getNodeDetails(target.id)
+      .then((details) => openItem(nodeDetailsToItem(details, details.parent_id ?? '')))
+      .catch(() => go('files'));
+  }
+
+  function openItem(item: Item, options?: { timestamp?: number }) {
     if (item.color && !item.trash) {
       go('folder', item.id);
       return;
@@ -604,7 +725,11 @@ function useWorkspaceState() {
         void recordRecentFile(item.id).catch(() => undefined);
       }
     }
-    setModal({ kind: 'preview', id: item.id });
+    setModal({
+      kind: 'preview',
+      id: item.id,
+      ...(options?.timestamp === undefined ? {} : { timestamp: options.timestamp }),
+    });
   }
 
   function toggle(item: Item, field: 'starred' | 'pinned', silent = false) {
@@ -1038,16 +1163,6 @@ function useWorkspaceState() {
             });
           }
           if (!statuses.size) return;
-          const current = new Map(itemsRef.current.map((item) => [item.id, item]));
-          const transitions: { id: string; name: string; status: AiIndexStatus }[] = [];
-          for (const [id, info] of statuses) {
-            const item = current.get(id);
-            const status = info.status;
-            if (!item || !status || item.indexStatus === status) continue;
-            if (item.indexStatus === 'pending' || item.indexStatus === 'processing') {
-              transitions.push({ id, name: item.name, status });
-            }
-          }
           setItems((list) =>
             list.map((item) => {
               const info = statuses.get(item.id);
@@ -1058,18 +1173,6 @@ function useWorkspaceState() {
               return { ...item, indexStatus: nextStatus, indexedAt: nextIndexedAt };
             }),
           );
-          for (const change of transitions) {
-            if (!prefsRef.current.indexUpdates) continue;
-            const message =
-              change.status === 'indexed'
-                ? `${change.name} is ready for AI Search`
-                : change.status === 'failed'
-                  ? `${change.name} failed AI indexing`
-                  : change.status === 'skipped'
-                    ? `${change.name} was skipped for AI Search`
-                    : `${change.name} is being indexed for AI Search`;
-            addLog(message, change.id, change.status === 'failed');
-          }
         })
         .catch(() => undefined);
     };
@@ -1080,7 +1183,157 @@ function useWorkspaceState() {
       window.clearTimeout(initial);
       window.clearInterval(interval);
     };
-  }, [addLog, authStatus, pendingIndexKey, setItems]);
+  }, [authStatus, pendingIndexKey, setItems]);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    const now = new Date().toISOString();
+    setNotifications((list) => list.map((item) => (item.read_at ? item : { ...item, read_at: now })));
+    try {
+      await apiMarkAllNotificationsRead();
+    } catch {
+      /* The next sync will restore the server state. */
+    }
+  }, []);
+
+  const clearNotifications = useCallback(async () => {
+    setNotifications([]);
+    try {
+      await apiClearNotifications();
+    } catch {
+      /* The next sync will restore the server state. */
+    }
+  }, []);
+
+  const openNotificationRef = useRef(openNotification);
+  openNotificationRef.current = openNotification;
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || publicView) {
+      setNotifications([]);
+      return;
+    }
+    let cancelled = false;
+    let source: EventSource | null = null;
+
+    const upsert = (incoming: BackendNotification) => {
+      setNotifications((list) => {
+        const index = list.findIndex((item) => item.id === incoming.id);
+        if (index >= 0) {
+          const next = [...list];
+          next[index] = incoming;
+          return next;
+        }
+        return [incoming, ...list].slice(0, 100);
+      });
+    };
+
+    const showToast = (notification: BackendNotification) => {
+      if (wasToastShown(notification.id)) {
+        removePendingToast(notification.id);
+        return;
+      }
+      markToastShown(notification.id);
+      removePendingToast(notification.id);
+      toast(notification.title, {
+        id: `notification-${notification.id}`,
+        description: notification.body || undefined,
+        duration: 9000,
+        action: { label: 'Open', onClick: () => openNotificationRef.current(notification) },
+      });
+    };
+
+    const flushPendingToasts = () => {
+      if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
+      for (const notification of Object.values(pendingToasts())) {
+        if (wasToastShown(notification.id)) {
+          removePendingToast(notification.id);
+          continue;
+        }
+        showToast(notification);
+      }
+    };
+
+    const syncList = async () => {
+      try {
+        const response = await listNotifications();
+        if (cancelled) return;
+        const previousSync = lastNotificationSync();
+        if (previousSync > 0) {
+          for (const item of response.items) {
+            if (item.read_at) continue;
+            const created = Date.parse(item.created_at);
+            if (Number.isFinite(created) && created > previousSync) queuePendingToast(item);
+          }
+        }
+        markNotificationSync();
+        setNotifications(response.items);
+        flushPendingToasts();
+      } catch {
+        /* Offline or signed out; SSE will sync when it reconnects. */
+      }
+    };
+
+    const onNotification = (event: MessageEvent) => {
+      try {
+        const notification = JSON.parse(event.data) as BackendNotification;
+        upsert(notification);
+        markNotificationSync();
+        if (document.visibilityState === 'visible' && document.hasFocus()) showToast(notification);
+        else queuePendingToast(notification);
+      } catch {
+        /* Ignore malformed events. */
+      }
+    };
+
+    const onRead = (event: MessageEvent) => {
+      try {
+        const payload = JSON.parse(event.data) as { id?: string; read_at?: string };
+        if (!payload.id) return;
+        setNotifications((list) =>
+          list.map((item) =>
+            item.id === payload.id ? { ...item, read_at: item.read_at ?? payload.read_at ?? new Date().toISOString() } : item,
+          ),
+        );
+      } catch {
+        /* Ignore malformed events. */
+      }
+    };
+
+    const onReadAll = () => {
+      const now = new Date().toISOString();
+      setNotifications((list) => list.map((item) => (item.read_at ? item : { ...item, read_at: now })));
+    };
+
+    const onDeleted = (event: MessageEvent) => {
+      try {
+        const payload = JSON.parse(event.data) as { id?: string };
+        if (!payload.id) return;
+        setNotifications((list) => list.filter((item) => item.id !== payload.id));
+      } catch {
+        /* Ignore malformed events. */
+      }
+    };
+
+    const onCleared = () => setNotifications([]);
+
+    void syncList();
+    source = new EventSource('/api/v1/notifications/stream');
+    source.addEventListener('ready', () => void syncList());
+    source.addEventListener('notification', onNotification);
+    source.addEventListener('notification_read', onRead);
+    source.addEventListener('notifications_read', onReadAll);
+    source.addEventListener('notification_deleted', onDeleted);
+    source.addEventListener('notifications_cleared', onCleared);
+    window.addEventListener('focus', flushPendingToasts);
+    document.addEventListener('visibilitychange', flushPendingToasts);
+
+    return () => {
+      cancelled = true;
+      source?.close();
+      window.removeEventListener('focus', flushPendingToasts);
+      document.removeEventListener('visibilitychange', flushPendingToasts);
+    };
+  }, [authStatus, publicView]);
 
   return {
     page,
@@ -1124,6 +1377,10 @@ function useWorkspaceState() {
     activity,
     setActivity,
     addLog,
+    notifications,
+    openNotification,
+    markAllNotificationsRead,
+    clearNotifications,
     usage,
     capacity,
     statusPercent,

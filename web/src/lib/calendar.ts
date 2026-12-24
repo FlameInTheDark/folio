@@ -226,6 +226,33 @@ export async function getEvent(id: string): Promise<EventDetail> {
   return (await client.get<EventDetail>(`/calendar/events/${id}`)).data;
 }
 
+/** Turns an event detail response into the occurrence shape the calendar UI renders. */
+export function occurrenceFromDetail(
+  detail: EventDetail,
+  calendar?: Pick<CalendarItem, 'name' | 'effective_color' | 'role'>,
+): EventOccurrence {
+  return {
+    id: detail.id,
+    calendar_id: detail.calendar_id,
+    calendar_name: calendar?.name ?? '',
+    calendar_color: calendar?.effective_color ?? '',
+    title: detail.title,
+    description: detail.description,
+    location: detail.location,
+    url: detail.url,
+    status: detail.status,
+    transparency: detail.transparency,
+    categories: detail.categories ?? [],
+    reminders: detail.reminders ?? [],
+    start: detail.start,
+    end: detail.end,
+    all_day: detail.all_day,
+    timezone: detail.timezone,
+    recurring: detail.recurring,
+    editable: calendar ? canWrite(calendar) : false,
+  };
+}
+
 export async function createEvent(payload: EventPayload): Promise<EventDetail> {
   return (await client.post<EventDetail>('/calendar/events', payload)).data;
 }
@@ -296,7 +323,7 @@ export function parseEventDate(value: string, allDay: boolean): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function canWrite(calendar: CalendarItem): boolean {
+export function canWrite(calendar: Pick<CalendarItem, 'role'>): boolean {
   return calendar.role === 'owner' || calendar.role === 'editor';
 }
 

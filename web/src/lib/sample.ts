@@ -24,9 +24,16 @@ export const defaultPreferences = {
   generateDescriptions: false,
   reingestOnUpdate: false,
   timezone: 'Pacific Time (US)',
+  notificationsEnabled: true,
+  uploadUpdates: true,
   shareUpdates: true,
   indexUpdates: true,
+  calendarReminderUpdates: true,
+  calendarChangeUpdates: true,
   quotaUpdates: true,
+  allDayNotificationTime: '09:00',
+  defaultTimedReminders: [10] as number[],
+  defaultAllDayReminders: [0] as number[],
   twoStep: false,
 };
 

@@ -190,11 +190,11 @@ func (e *Entity) DeleteAllConversations(c fiber.Ctx) error {
 // SearchFiles runs a semantic file search and records it as a Files turn
 // @ID searchChatFiles
 // @Summary      Search files and record history
-// @Description  Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. If conversation_id is omitted, a new conversation is created when history is enabled.
+// @Description  Runs the same semantic search as /search/ai and stores the turn in conversation history when history saving is enabled. Accepts multipart/form-data with an optional reference file part for search-by-reference; question is optional when a reference file is attached. JSON with the same fields or a legacy scope object is also accepted.
 // @Tags         chat
-// @Accept       json
-// @Produce      json
 // @Param        request body RequestSearch true "Files search request"
+// @Accept       multipart/form-data
+// @Produce      json
 // @Success      200     {object} ChatTurn
 // @Failure      400     {object} api.ApiErrorResponse
 // @Failure      401     {object} api.ApiErrorResponse
@@ -205,24 +205,14 @@ func (e *Entity) DeleteAllConversations(c fiber.Ctx) error {
 // @Router       /chat/searches [post]
 func (e *Entity) SearchFiles(c fiber.Ctx) error {
 	uid := auth.UserIDFrom(c)
-	param := new(RequestSearch)
-	if err := c.Bind().Body(param); err != nil {
-		return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
-	}
-	conversationID, err := parseOptionalID(param.ConversationID)
+	input, err := parseSearchInput(c)
 	if err != nil {
+		if errors.Is(err, errReferenceTooLarge) {
+			return api.Error(c, fiber.StatusBadRequest, ErrReferenceTooLarge)
+		}
 		return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
 	}
-	folderID, fileID, err := parseRequestScope(param.Scope)
-	if err != nil {
-		return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
-	}
-	turn, err := e.service.SearchTurn(c.Context(), uid, chatservice.SearchInput{
-		ConversationID: conversationID,
-		Question:       param.Question,
-		FolderID:       folderID,
-		FileID:         fileID,
-	})
+	turn, err := e.service.SearchTurn(c.Context(), uid, input)
 	if err != nil {
 		return e.respondError(c, err)
 	}
@@ -268,6 +258,7 @@ func (e *Entity) StreamMessage(c fiber.Ctx) error {
 			Answer:    turn.Answer,
 			Results:   fileSnapshotsToService(turn.Results),
 			Citations: fileSnapshotsToService(turn.Citations),
+			ToolCalls: toolTracesToService(turn.ToolCalls),
 		})
 	}
 	run, err := e.service.PrepareChat(c.Context(), uid, chatservice.ChatInput{
@@ -275,6 +266,7 @@ func (e *Entity) StreamMessage(c fiber.Ctx) error {
 		Question:       param.Question,
 		FolderID:       folderID,
 		FileID:         fileID,
+		Timezone:       param.Timezone,
 		History:        history,
 	})
 	if err != nil {
@@ -350,6 +342,46 @@ func (e *Entity) StreamMessage(c fiber.Ctx) error {
 	})
 }
 
+// ResolveConfirmation confirms or cancels a pending chat action
+// @ID resolveChatConfirmation
+// @Summary      Confirm or cancel a pending action
+// @Description  Executes or cancels an action that a chat tool prepared for UI confirmation, such as deleting a calendar event.
+// @Tags         chat
+// @Accept       json
+// @Produce      json
+// @Param        id      path string              true "Confirmation ID"
+// @Param        request body RequestConfirmation true "Confirmation decision"
+// @Success      200     {object} ResponseConfirmation
+// @Failure      400     {object} api.ApiErrorResponse
+// @Failure      401     {object} api.ApiErrorResponse
+// @Failure      404     {object} api.ApiErrorResponse
+// @Failure      500     {object} api.ApiErrorResponse
+// @Router       /chat/confirmations/{id} [post]
+func (e *Entity) ResolveConfirmation(c fiber.Ctx) error {
+	uid := auth.UserIDFrom(c)
+	id := strings.TrimSpace(c.Params("id"))
+	param := new(RequestConfirmation)
+	if err := c.Bind().Body(param); err != nil {
+		return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
+	}
+	action := strings.ToLower(strings.TrimSpace(param.Action))
+	if id == "" || (action != "confirm" && action != "cancel") {
+		return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
+	}
+	outcome, err := e.service.ResolveConfirmation(c.Context(), uid, id, action)
+	if err != nil {
+		if errors.Is(err, chatservice.ErrBadRequest) {
+			return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
+		}
+		if errors.Is(err, chatservice.ErrConfirmationNotFound) {
+			return api.Error(c, fiber.StatusNotFound, ErrConfirmationNotFound)
+		}
+		slog.Error("unable to resolve chat confirmation", slog.String("error", err.Error()))
+		return api.Error(c, fiber.StatusInternalServerError, ErrInternal)
+	}
+	return c.JSON(confirmationFromService(outcome))
+}
+
 func (e *Entity) respondError(c fiber.Ctx, err error) error {
 	switch {
 	case errors.Is(err, chatservice.ErrBadRequest), errors.Is(err, chatservice.ErrModeMismatch):
@@ -364,6 +396,14 @@ func (e *Entity) respondError(c fiber.Ctx, err error) error {
 		return api.Error(c, fiber.StatusForbidden, ErrScopeNotAllowed)
 	case errors.Is(err, chatservice.ErrSearchUnavailable):
 		return api.Error(c, fiber.StatusServiceUnavailable, ErrAISearchUnavailable)
+	case errors.Is(err, chatservice.ErrReferenceUnsupported):
+		return api.Error(c, fiber.StatusBadRequest, ErrReferenceUnsupported)
+	case errors.Is(err, chatservice.ErrReferenceEmpty):
+		return api.Error(c, fiber.StatusBadRequest, ErrReferenceEmpty)
+	case errors.Is(err, chatservice.ErrReferenceInvalid):
+		return api.Error(c, fiber.StatusBadRequest, ErrReferenceInvalid)
+	case errors.Is(err, chatservice.ErrReferenceEmbedding):
+		return api.Error(c, fiber.StatusServiceUnavailable, ErrReferenceEmbedding)
 	case errors.Is(err, chatservice.ErrUnableToSearch):
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToSearch)
 	default:

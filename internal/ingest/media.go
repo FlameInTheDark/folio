@@ -3,19 +3,22 @@ package ingest
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/FlameInTheDark/folio/internal/mediautil"
 	"github.com/pkg/errors"
 )
 
 type mediaInput struct {
-	Kind        string
-	Text        string
-	Data        []byte
-	Source      string
-	Page        *int32
-	Content     string
-	HashContent []byte
+	Kind             string
+	Text             string
+	Data             []byte
+	Source           string
+	Page             *int32
+	TimestampSeconds *float64
+	Content          string
+	HashContent      []byte
 }
 
 func extractVideoMedia(ctx context.Context, name string, data []byte, cfg ProfileConfig) ([]mediaInput, error) {
@@ -28,33 +31,41 @@ func extractVideoMedia(ctx context.Context, name string, data []byte, cfg Profil
 					continue
 				}
 				text := fmt.Sprintf("title: %s | text: audio part %d", name, index+1)
+				timestamp := float64(index * mediautil.AudioSegmentSeconds)
 				inputs = append(inputs, mediaInput{
-					Kind:        "audio",
-					Text:        text,
-					Data:        audio,
-					Source:      "video_audio",
-					Content:     text,
-					HashContent: audio,
+					Kind:             "audio",
+					Text:             text,
+					Data:             audio,
+					Source:           "video_audio",
+					TimestampSeconds: &timestamp,
+					Content:          text,
+					HashContent:      audio,
 				})
 			}
 		}
 	}
 
-	if frames, frameErr := mediautil.ExtractVideoFrames(ctx, data, max(1, cfg.VideoFrames)); frameErr == nil {
+	if frames, frameErr := mediautil.ExtractVideoFramesWithTimestamps(ctx, data, max(1, cfg.VideoFrames)); frameErr == nil {
 		for index, frame := range frames {
-			if len(frame) == 0 || int64(len(frame)) > cfg.MaxMediaBytes {
+			if len(frame.Data) == 0 || int64(len(frame.Data)) > cfg.MaxMediaBytes {
 				continue
 			}
 			page := int32(index)
-			text := fmt.Sprintf("title: %s | text: video frame at %ds", name, index)
+			timestamp := frame.TimestampSeconds
+			label := strconv.FormatFloat(timestamp, 'f', 1, 64)
+			if strings.HasSuffix(label, ".0") {
+				label = strings.TrimSuffix(label, ".0")
+			}
+			text := fmt.Sprintf("title: %s | text: video frame at %ss", name, label)
 			inputs = append(inputs, mediaInput{
-				Kind:        "image",
-				Text:        text,
-				Data:        frame,
-				Source:      "video_frame",
-				Page:        &page,
-				Content:     text,
-				HashContent: frame,
+				Kind:             "image",
+				Text:             text,
+				Data:             frame.Data,
+				Source:           "video_frame",
+				Page:             &page,
+				TimestampSeconds: &timestamp,
+				Content:          text,
+				HashContent:      frame.Data,
 			})
 		}
 	}
@@ -85,13 +96,15 @@ func extractAudioMedia(ctx context.Context, name string, data []byte, cfg Profil
 			continue
 		}
 		text := fmt.Sprintf("title: %s | text: audio part %d", name, index+1)
+		timestamp := float64(index * mediautil.AudioSegmentSeconds)
 		inputs = append(inputs, mediaInput{
-			Kind:        "audio",
-			Text:        text,
-			Data:        audio,
-			Source:      "audio",
-			Content:     text,
-			HashContent: audio,
+			Kind:             "audio",
+			Text:             text,
+			Data:             audio,
+			Source:           "audio",
+			TimestampSeconds: &timestamp,
+			Content:          text,
+			HashContent:      audio,
 		})
 	}
 	if len(inputs) == 0 {

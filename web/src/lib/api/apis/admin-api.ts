@@ -93,7 +93,7 @@ export const AdminApiAxiosParamCreator = function (configuration?: Configuration
             };
         },
         /**
-         * Adds an AI provider. Ollama is supported in this version; additional provider kinds can be added through the Provider adapter interface.
+         * Adds an AI provider. Supports Ollama, OpenRouter, and custom OpenAI-compatible API providers.
          * @summary Create an AI provider
          * @param {AdminRequestProvider} adminRequestProvider Provider configuration
          * @param {*} [options] Override http request option.
@@ -705,7 +705,7 @@ export const AdminApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
-         * Adds an AI provider. Ollama is supported in this version; additional provider kinds can be added through the Provider adapter interface.
+         * Adds an AI provider. Supports Ollama, OpenRouter, and custom OpenAI-compatible API providers.
          * @summary Create an AI provider
          * @param {AdminRequestProvider} adminRequestProvider Provider configuration
          * @param {*} [options] Override http request option.
@@ -945,7 +945,7 @@ export const AdminApiFactory = function (configuration?: Configuration, basePath
             return localVarFp.adminReindex(options).then((request) => request(axios, basePath));
         },
         /**
-         * Adds an AI provider. Ollama is supported in this version; additional provider kinds can be added through the Provider adapter interface.
+         * Adds an AI provider. Supports Ollama, OpenRouter, and custom OpenAI-compatible API providers.
          * @summary Create an AI provider
          * @param {AdminApiCreateAdminAIProviderRequest} requestParameters Request parameters.
          * @param {*} [options] Override http request option.
@@ -1126,7 +1126,7 @@ export interface AdminApiInterface {
     adminReindex(options?: RawAxiosRequestConfig): AxiosPromise<AdminReindexResponse>;
 
     /**
-     * Adds an AI provider. Ollama is supported in this version; additional provider kinds can be added through the Provider adapter interface.
+     * Adds an AI provider. Supports Ollama, OpenRouter, and custom OpenAI-compatible API providers.
      * @summary Create an AI provider
      * @param {AdminApiCreateAdminAIProviderRequest} requestParameters Request parameters.
      * @param {*} [options] Override http request option.
@@ -1446,7 +1446,7 @@ export class AdminApi extends BaseAPI implements AdminApiInterface {
     }
 
     /**
-     * Adds an AI provider. Ollama is supported in this version; additional provider kinds can be added through the Provider adapter interface.
+     * Adds an AI provider. Supports Ollama, OpenRouter, and custom OpenAI-compatible API providers.
      * @summary Create an AI provider
      * @param {AdminApiCreateAdminAIProviderRequest} requestParameters Request parameters.
      * @param {*} [options] Override http request option.

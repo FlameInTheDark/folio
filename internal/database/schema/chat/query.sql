@@ -137,6 +137,12 @@ SET status = @status::text,
 WHERE id = @id::bigint
 RETURNING *;
 
+-- name: UpdateTurnToolCalls :one
+UPDATE ai_turns
+SET tool_calls = @tool_calls::jsonb
+WHERE id = @id::bigint
+RETURNING *;
+
 -- name: FailAllStreamingTurns :exec
 UPDATE ai_turns
 SET status = 'failed',

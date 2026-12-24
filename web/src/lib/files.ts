@@ -61,6 +61,7 @@ export interface Item {
   indexedAt?: number;
   sharedRoot?: boolean;
   shareRole?: string;
+  searchTimestamp?: number;
 }
 
 export interface ItemAccess {

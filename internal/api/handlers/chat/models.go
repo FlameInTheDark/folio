@@ -17,19 +17,33 @@ type RequestHistoryTurn struct {
 	Answer    string         `json:"answer,omitempty"`
 	Results   []FileSnapshot `json:"results,omitempty"`
 	Citations []FileSnapshot `json:"citations,omitempty"`
+	ToolCalls []ToolTrace    `json:"tool_calls,omitempty"`
 }
 
 type RequestMessage struct {
 	ConversationID string               `json:"conversation_id,omitempty" example:"7284105190000001024"`
 	Question       string               `json:"question" example:"Summarize this file"`
 	Scope          *RequestScope        `json:"scope,omitempty"`
+	Timezone       string               `json:"timezone,omitempty" example:"Europe/Berlin"`
 	History        []RequestHistoryTurn `json:"history,omitempty"`
 }
 
+type RequestConfirmation struct {
+	Action string `json:"action" enums:"confirm,cancel" example:"confirm"`
+}
+
+type ResponseConfirmation struct {
+	Confirmation ToolConfirmation `json:"confirmation"`
+	Summary      string           `json:"summary,omitempty"`
+	ToolStatus   string           `json:"tool_status,omitempty" enums:"ok,error"`
+}
+
 type RequestSearch struct {
-	ConversationID string        `json:"conversation_id,omitempty" example:"7284105190000001024"`
-	Question       string        `json:"question" example:"files about the project plan"`
-	Scope          *RequestScope `json:"scope,omitempty"`
+	ConversationID string `json:"conversation_id,omitempty" example:"7284105190000001024"`
+	Question       string `json:"question,omitempty" example:"files about the project plan"`
+	FolderID       string `json:"folder_id,omitempty" example:"7284105190000001024"`
+	FileID         string `json:"file_id,omitempty" example:"7284105190000001024"`
+	Reference      string `json:"reference,omitempty" format:"binary"`
 }
 
 type RequestRename struct {
@@ -43,25 +57,38 @@ type Scope struct {
 }
 
 type FileSnapshot struct {
-	ID          int64     `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
-	Name        string    `json:"name"`
-	FileType    string    `json:"file_type" example:"pdf"`
-	Extension   string    `json:"extension" example:"pdf"`
-	MimeType    string    `json:"mime_type" example:"application/pdf"`
-	SizeBytes   int64     `json:"size_bytes"`
-	IndexStatus string    `json:"index_status" enums:"pending,processing,indexed,skipped,failed" example:"indexed"`
-	UploadedAt  time.Time `json:"uploaded_at" swaggertype:"string" format:"date-time"`
-	Score       float64   `json:"score,omitempty"`
+	ID               int64     `json:"id,string" swaggertype:"string" example:"7284105190000001024"`
+	Name             string    `json:"name"`
+	FileType         string    `json:"file_type" example:"pdf"`
+	Extension        string    `json:"extension" example:"pdf"`
+	MimeType         string    `json:"mime_type" example:"application/pdf"`
+	SizeBytes        int64     `json:"size_bytes"`
+	IndexStatus      string    `json:"index_status" enums:"pending,processing,indexed,skipped,failed" example:"indexed"`
+	UploadedAt       time.Time `json:"uploaded_at" swaggertype:"string" format:"date-time"`
+	Score            float64   `json:"score,omitempty"`
+	TimestampSeconds *float64  `json:"timestamp_seconds,omitempty"`
+}
+
+type ToolConfirmation struct {
+	ID      string `json:"id"`
+	Status  string `json:"status" enums:"pending,confirmed,cancelled,failed"`
+	Kind    string `json:"kind,omitempty" enums:"delete_calendar_event,delete_calendar"`
+	Action  string `json:"action,omitempty"`
+	Title   string `json:"title,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 type ToolTrace struct {
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Arguments  map[string]string `json:"arguments,omitempty"`
-	Status     string            `json:"status" enums:"ok,error"`
-	DurationMS int64             `json:"duration_ms"`
-	Error      string            `json:"error,omitempty"`
-	Summary    string            `json:"summary,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Arguments    map[string]string `json:"arguments,omitempty"`
+	Status       string            `json:"status" enums:"ok,error"`
+	DurationMS   int64             `json:"duration_ms"`
+	Error        string            `json:"error,omitempty"`
+	Summary      string            `json:"summary,omitempty"`
+	ResultNote   string            `json:"result_note,omitempty"`
+	Confirmation *ToolConfirmation `json:"confirmation,omitempty"`
 }
 
 type Usage struct {
@@ -118,15 +145,16 @@ type ResponseChatStatus struct {
 
 func fileSnapshotFromService(file chatservice.FileSnapshot) FileSnapshot {
 	return FileSnapshot{
-		ID:          file.ID,
-		Name:        file.Name,
-		FileType:    file.FileType,
-		Extension:   file.Extension,
-		MimeType:    file.MimeType,
-		SizeBytes:   file.SizeBytes,
-		IndexStatus: file.IndexStatus,
-		UploadedAt:  file.UploadedAt,
-		Score:       file.Score,
+		ID:               file.ID,
+		Name:             file.Name,
+		FileType:         file.FileType,
+		Extension:        file.Extension,
+		MimeType:         file.MimeType,
+		SizeBytes:        file.SizeBytes,
+		IndexStatus:      file.IndexStatus,
+		UploadedAt:       file.UploadedAt,
+		Score:            file.Score,
+		TimestampSeconds: file.TimestampSeconds,
 	}
 }
 
@@ -145,15 +173,7 @@ func turnFromService(turn chatservice.Turn) ChatTurn {
 	}
 	tools := make([]ToolTrace, 0, len(turn.ToolCalls))
 	for _, trace := range turn.ToolCalls {
-		tools = append(tools, ToolTrace{
-			ID:         trace.ID,
-			Name:       trace.Name,
-			Arguments:  trace.Arguments,
-			Status:     trace.Status,
-			DurationMS: trace.DurationMS,
-			Error:      trace.Error,
-			Summary:    trace.Summary,
-		})
+		tools = append(tools, toolTraceFromService(trace))
 	}
 	return ChatTurn{
 		ID:             turn.ID,
@@ -176,6 +196,80 @@ func turnFromService(turn chatservice.Turn) ChatTurn {
 		Model:     turn.Model,
 		CreatedAt: turn.CreatedAt,
 		UpdatedAt: turn.UpdatedAt,
+	}
+}
+
+func toolConfirmationFromService(item *chatservice.ToolConfirmation) *ToolConfirmation {
+	if item == nil {
+		return nil
+	}
+	return &ToolConfirmation{
+		ID:      item.ID,
+		Status:  item.Status,
+		Kind:    item.Kind,
+		Action:  item.Action,
+		Title:   item.Title,
+		Detail:  item.Detail,
+		Message: item.Message,
+	}
+}
+
+func toolConfirmationToService(item *ToolConfirmation) *chatservice.ToolConfirmation {
+	if item == nil {
+		return nil
+	}
+	return &chatservice.ToolConfirmation{
+		ID:      item.ID,
+		Status:  item.Status,
+		Kind:    item.Kind,
+		Action:  item.Action,
+		Title:   item.Title,
+		Detail:  item.Detail,
+		Message: item.Message,
+	}
+}
+
+func toolTraceFromService(trace chatservice.ToolTrace) ToolTrace {
+	return ToolTrace{
+		ID:           trace.ID,
+		Name:         trace.Name,
+		Arguments:    trace.Arguments,
+		Status:       trace.Status,
+		DurationMS:   trace.DurationMS,
+		Error:        trace.Error,
+		Summary:      trace.Summary,
+		ResultNote:   trace.ResultNote,
+		Confirmation: toolConfirmationFromService(trace.Confirmation),
+	}
+}
+
+func toolTracesToService(traces []ToolTrace) []chatservice.ToolTrace {
+	out := make([]chatservice.ToolTrace, 0, len(traces))
+	for _, trace := range traces {
+		out = append(out, chatservice.ToolTrace{
+			ID:           trace.ID,
+			Name:         trace.Name,
+			Arguments:    trace.Arguments,
+			Status:       trace.Status,
+			DurationMS:   trace.DurationMS,
+			Error:        trace.Error,
+			Summary:      trace.Summary,
+			ResultNote:   trace.ResultNote,
+			Confirmation: toolConfirmationToService(trace.Confirmation),
+		})
+	}
+	return out
+}
+
+func confirmationFromService(outcome chatservice.ConfirmationOutcome) ResponseConfirmation {
+	confirmation := toolConfirmationFromService(&outcome.Confirmation)
+	if confirmation == nil {
+		confirmation = &ToolConfirmation{}
+	}
+	return ResponseConfirmation{
+		Confirmation: *confirmation,
+		Summary:      outcome.Summary,
+		ToolStatus:   outcome.ToolStatus,
 	}
 }
 
@@ -206,15 +300,16 @@ func fileSnapshotsToService(files []FileSnapshot) []chatservice.FileSnapshot {
 	out := make([]chatservice.FileSnapshot, 0, len(files))
 	for _, file := range files {
 		out = append(out, chatservice.FileSnapshot{
-			ID:          file.ID,
-			Name:        file.Name,
-			FileType:    file.FileType,
-			Extension:   file.Extension,
-			MimeType:    file.MimeType,
-			SizeBytes:   file.SizeBytes,
-			IndexStatus: file.IndexStatus,
-			UploadedAt:  file.UploadedAt,
-			Score:       file.Score,
+			ID:               file.ID,
+			Name:             file.Name,
+			FileType:         file.FileType,
+			Extension:        file.Extension,
+			MimeType:         file.MimeType,
+			SizeBytes:        file.SizeBytes,
+			IndexStatus:      file.IndexStatus,
+			UploadedAt:       file.UploadedAt,
+			Score:            file.Score,
+			TimestampSeconds: file.TimestampSeconds,
 		})
 	}
 	return out

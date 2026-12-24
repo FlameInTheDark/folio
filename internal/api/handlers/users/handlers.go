@@ -241,7 +241,7 @@ func (e *Entity) GetSettings(c fiber.Ctx) error {
 		}
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetUserSettings)
 	}
-	settings := UserSettings{}
+	settings := defaultSettings
 	err = json.Unmarshal(s.Settings, &settings)
 	if err != nil {
 		slog.Error(ErrUnableToParseUserSettings, slog.Any("settings", string(s.Settings)))
@@ -250,6 +250,7 @@ func (e *Entity) GetSettings(c fiber.Ctx) error {
 			Version:  math.MaxInt32,
 		})
 	}
+	settings = settings.Normalize()
 
 	return c.JSON(ResponseUserSettings{
 		Settings: settings,
@@ -280,6 +281,7 @@ func (e *Entity) SetSettings(c fiber.Ctx) error {
 		return api.Error(c, fiber.StatusBadRequest, ErrBadRequest)
 	}
 
+	param.Settings = param.Settings.Normalize()
 	err := param.Settings.Validate()
 	if err != nil {
 		return api.Error(c, fiber.StatusBadRequest, err.Error())
@@ -294,7 +296,7 @@ func (e *Entity) SetSettings(c fiber.Ctx) error {
 	if existing, err := e.settings.GetUserSettings(c.Context(), uid); err == nil {
 		var parsed UserSettings
 		if err := json.Unmarshal(existing.Settings, &parsed); err == nil {
-			previous = parsed
+			previous = parsed.Normalize()
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetUserSettings)

@@ -6,6 +6,7 @@ import {
   Clock3,
   Copy,
   Download,
+  ExternalLink,
   Link2,
   LockKeyhole,
   MapPin,
@@ -27,6 +28,7 @@ import {
 import { getEvent, meetingLink, type EventOccurrence } from '@/lib/calendar';
 import { formatOriginalTime, formatWhen, reminderLabel, type TimeFormat } from '@/lib/calendar-dates';
 import { describeRecurrence } from '@/lib/calendar-recurrence';
+import './event-details.css';
 
 function Linkified({ text }: { text: string }) {
   return text.split(/(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]])/g).map((part, index) =>
@@ -52,21 +54,23 @@ function DetailRow({ icon, children }: { icon: ReactNode; children: ReactNode })
 export function EventDetails({
   occurrence,
   timeFormat,
-  opening,
+  opening = false,
   onClose,
   onEdit,
   onDuplicate,
   onExport,
   onDelete,
+  onOpenCalendar,
 }: {
   occurrence: EventOccurrence;
   timeFormat: TimeFormat;
-  opening: boolean;
-  onClose: () => void;
-  onEdit: () => void;
-  onDuplicate: () => void;
-  onExport: () => void;
-  onDelete: () => void;
+  opening?: boolean;
+  onClose?: () => void;
+  onEdit?: () => void;
+  onDuplicate?: () => void;
+  onExport?: () => void;
+  onDelete?: () => void;
+  onOpenCalendar?: () => void;
 }) {
   const [repeats, setRepeats] = useState('');
   const call = meetingLink(occurrence);
@@ -95,7 +99,7 @@ export function EventDetails({
           <i style={{ background: occurrence.calendar_color }} />
           <span className="truncate">{occurrence.calendar_name}</span>
         </span>
-        {occurrence.editable && (
+        {occurrence.editable && onEdit && onDelete && (
           <>
             <button type="button" className="icon-btn" aria-label="Edit event" title="Edit" disabled={opening} onClick={onEdit}>
               <Pencil size={16} />
@@ -105,24 +109,32 @@ export function EventDetails({
             </button>
           </>
         )}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" className="icon-btn" aria-label="More event actions">
-              <MoreHorizontal size={17} />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={onDuplicate}>
-              <Copy /> Duplicate
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onExport}>
-              <Download /> Export .ics
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
-          <X size={17} />
-        </button>
+        {(onDuplicate || onExport) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="icon-btn" aria-label="More event actions">
+                <MoreHorizontal size={17} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {onDuplicate && (
+                <DropdownMenuItem onSelect={onDuplicate}>
+                  <Copy /> Duplicate
+                </DropdownMenuItem>
+              )}
+              {onExport && (
+                <DropdownMenuItem onSelect={onExport}>
+                  <Download /> Export .ics
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {onClose && (
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+            <X size={17} />
+          </button>
+        )}
       </div>
 
       <div className="event-details-body">
@@ -173,10 +185,15 @@ export function EventDetails({
               </p>
             </DetailRow>
           )}
-          {!occurrence.editable && (
+          {!occurrence.editable && occurrence.calendar_name && (
             <DetailRow icon={<LockKeyhole size={16} />}>
               <span className="text-muted-foreground">Shared with you as view only</span>
             </DetailRow>
+          )}
+          {onOpenCalendar && (
+            <Button type="button" variant="outline" size="sm" className="w-full" onClick={onOpenCalendar}>
+              <ExternalLink /> Open in Calendar
+            </Button>
           )}
         </div>
       </div>

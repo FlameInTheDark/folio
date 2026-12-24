@@ -34,6 +34,7 @@ import {
   importICS,
   listCalendars,
   localTimezone,
+  occurrenceFromDetail,
   triggerDownload,
   updateCalendar,
   updateCalendarPreference,
@@ -59,6 +60,7 @@ import {
 import { useEventRange, useEventStore } from '@/lib/calendar-events';
 import { useCalendarPreferences } from '@/lib/calendar-preferences';
 import { useMediaQuery } from '@/lib/media';
+import { useRoute } from '@/lib/navigation';
 import { useWorkspace } from '@/lib/workspace';
 import { cn } from '@/utils/cn';
 import './calendar.css';
@@ -85,6 +87,8 @@ type Panel =
 
 export function CalendarPage() {
   const { go } = useWorkspace();
+  const { query } = useRoute();
+  const linkedEventId = query.get('event') ?? '';
   const compact = useMediaQuery('(max-width: 1080px)');
   const narrow = useMediaQuery('(max-width: 1380px)');
   const phone = useMediaQuery('(max-width: 640px)');
@@ -106,6 +110,7 @@ export function CalendarPage() {
   const [opening, setOpening] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [found, setFound] = useState<EventOccurrence | null>(null);
+  const [openedLink, setOpenedLink] = useState('');
   const grid = useRef<GridHandle>(null);
   const content = useRef<HTMLDivElement>(null);
   const dismissing = useRef(false);
@@ -221,6 +226,33 @@ export function CalendarPage() {
     setOverlay({ kind: 'event', occurrence, anchor });
     setOverlayOpen(true);
   }
+
+  // Chat cards link here with ?event=ID so a mentioned event opens its details directly.
+  useEffect(() => {
+    if (!linkedEventId || openedLink === linkedEventId || !calendars) return;
+    let active = true;
+    getEvent(linkedEventId)
+      .then((detail) => {
+        if (!active) return;
+        const calendar = calendars.find((item) => item.id === detail.calendar_id);
+        const occurrence = occurrenceFromDetail(detail, calendar);
+        const start = occurrenceStart(occurrence);
+        if (!Number.isNaN(start.getTime())) {
+          setCursor(startOfDay(start));
+          setPickerMonth(startOfDay(start));
+        }
+        openEvent(occurrence, null);
+        setOpenedLink(linkedEventId);
+      })
+      .catch(() => {
+        if (!active) return;
+        setOpenedLink(linkedEventId);
+        toast.error('Could not open this event.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [calendars, linkedEventId, openedLink]);
 
   function openEditor(initial: EventEditorInitial) {
     closeOverlay();

@@ -502,3 +502,39 @@ func (q *Queries) UpdateConversationTitle(ctx context.Context, arg UpdateConvers
 	)
 	return i, err
 }
+
+const updateTurnToolCalls = `-- name: UpdateTurnToolCalls :one
+UPDATE ai_turns
+SET tool_calls = $1::jsonb
+WHERE id = $2::bigint
+RETURNING id, conversation_id, ordinal, mode, question, scope, status, answer, error, results, citations, tool_calls, model, usage, created_at, updated_at
+`
+
+type UpdateTurnToolCallsParams struct {
+	ToolCalls json.RawMessage
+	ID        int64
+}
+
+func (q *Queries) UpdateTurnToolCalls(ctx context.Context, arg UpdateTurnToolCallsParams) (AiTurn, error) {
+	row := q.db.QueryRow(ctx, updateTurnToolCalls, arg.ToolCalls, arg.ID)
+	var i AiTurn
+	err := row.Scan(
+		&i.ID,
+		&i.ConversationID,
+		&i.Ordinal,
+		&i.Mode,
+		&i.Question,
+		&i.Scope,
+		&i.Status,
+		&i.Answer,
+		&i.Error,
+		&i.Results,
+		&i.Citations,
+		&i.ToolCalls,
+		&i.Model,
+		&i.Usage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

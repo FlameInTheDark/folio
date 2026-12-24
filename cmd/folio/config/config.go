@@ -113,8 +113,8 @@ type ChatConfig struct {
 	MaxQuestionChars      int     `yaml:"max_question_chars" env:"CHAT_MAX_QUESTION_CHARS" env-default:"4000"`
 	RequestTimeoutSeconds int     `yaml:"request_timeout_seconds" env:"CHAT_REQUEST_TIMEOUT_SECONDS" env-default:"300"`
 	Temperature           float64 `yaml:"temperature" env:"CHAT_TEMPERATURE" env-default:"0.2"`
-	MaxOutputTokens       int     `yaml:"max_output_tokens" env:"CHAT_MAX_OUTPUT_TOKENS" env-default:"1024"`
-	NumCtx                int     `yaml:"num_ctx" env:"CHAT_NUM_CTX" env-default:"8192"`
+	MaxOutputTokens       int     `yaml:"max_output_tokens" env:"CHAT_MAX_OUTPUT_TOKENS" env-default:"2048"`
+	NumCtx                int     `yaml:"num_ctx" env:"CHAT_NUM_CTX" env-default:"32768"`
 }
 
 type WebDAVConfig struct {

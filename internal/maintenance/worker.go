@@ -9,6 +9,7 @@ import (
 	adminservice "github.com/FlameInTheDark/folio/internal/admin"
 	admindb "github.com/FlameInTheDark/folio/internal/database/admin"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/FlameInTheDark/folio/internal/queue"
 	"github.com/FlameInTheDark/folio/internal/storage"
 	"github.com/jackc/pgx/v5"
@@ -24,6 +25,7 @@ type Worker struct {
 	storage     storage.Storage
 	searchQueue queue.Queue
 	ingestQueue queue.Queue
+	notifier    *notifications.Service
 	interval    time.Duration
 }
 
@@ -38,6 +40,10 @@ func New(pool *pgxpool.Pool, adminService *adminservice.Service, store storage.S
 		ingestQueue: ingestQueue,
 		interval:    5 * time.Minute,
 	}
+}
+
+func (w *Worker) SetNotifications(service *notifications.Service) {
+	w.notifier = service
 }
 
 func (w *Worker) Run(ctx context.Context) {
@@ -62,6 +68,9 @@ func (w *Worker) runOnce(ctx context.Context) {
 	}
 	if err := w.cleanupAuditLog(ctx); err != nil && ctx.Err() == nil {
 		slog.Warn("audit log cleanup failed", slog.String("error", err.Error()))
+	}
+	if err := w.cleanupNotifications(ctx); err != nil && ctx.Err() == nil {
+		slog.Warn("notification cleanup failed", slog.String("error", err.Error()))
 	}
 }
 
@@ -183,5 +192,22 @@ func (w *Worker) cleanupAuditLog(ctx context.Context) error {
 	}
 	before := time.Now().UTC().AddDate(0, 0, -days)
 	_, err = w.adminQ.DeleteAuditLogBefore(ctx, pgtype.Timestamptz{Time: before, Valid: true})
+	return err
+}
+
+func (w *Worker) cleanupNotifications(ctx context.Context) error {
+	if w.notifier == nil {
+		return nil
+	}
+	settings, err := w.admin.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	days := settings.Security.NotificationRetentionDays
+	if days <= 0 {
+		days = adminservice.DefaultNotificationDays
+	}
+	before := time.Now().UTC().AddDate(0, 0, -days)
+	_, err = w.notifier.PruneBefore(ctx, before)
 	return err
 }

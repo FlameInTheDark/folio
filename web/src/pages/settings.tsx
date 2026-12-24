@@ -11,6 +11,7 @@ import {
   Trash2,
   Upload,
   UserRound,
+  X,
 } from 'lucide-react';
 import type { SettingsFlow } from '@ory/client-fetch';
 import { toast } from 'sonner';
@@ -21,9 +22,11 @@ import {
   unlinkSettingsTotp,
 } from '@/lib/auth';
 import { useWorkspace } from '@/lib/workspace';
+import { reminderLabel } from '@/lib/calendar-dates';
+import { readTimeFormat } from '@/lib/calendar-preferences';
 import { timeZones } from '@/lib/files';
 import { copyText } from '@/lib/storage';
-import { TimezoneField } from '@/components/calendar/date-fields';
+import { TimeField, TimezoneField } from '@/components/calendar/date-fields';
 import {
   ConfigAlert,
   ConfigTitle,
@@ -56,6 +59,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 const sections: Sections = {
   profile: { label: 'Profile', icon: UserRound },
@@ -348,14 +352,98 @@ function Preferences() {
   );
 }
 
+function reminderOptionLabel(minutes: number, allDay: boolean) {
+  if (!allDay) return reminderLabel(minutes);
+  if (minutes === 0) return 'On the day';
+  if (minutes % 10080 === 0) return minutes === 10080 ? '1 week before' : `${minutes / 10080} weeks before`;
+  if (minutes % 1440 === 0) {
+    const days = minutes / 1440;
+    return `${days} day${days === 1 ? '' : 's'} before`;
+  }
+  return reminderLabel(minutes);
+}
+
+function ReminderPicker({
+  label,
+  hint,
+  value,
+  options,
+  allDay = false,
+  change,
+}: {
+  label: string;
+  hint: string;
+  value: number[];
+  options: number[];
+  allDay?: boolean;
+  change: (value: number[]) => void;
+}) {
+  const available = options.filter((minutes) => !value.includes(minutes));
+  function add(minutes: number) {
+    change([...value, minutes].sort((a, b) => a - b));
+  }
+  function remove(minutes: number) {
+    change(value.filter((entry) => entry !== minutes));
+  }
+  return (
+    <div className="config-row">
+      <div className="config-label">
+        <div>{label}</div>
+        <p>{hint}</p>
+      </div>
+      <div className="reminder-field">
+        {value.map((minutes) => (
+          <span key={minutes} className="config-chip">
+            {reminderOptionLabel(minutes, allDay)}
+            <button
+              type="button"
+              aria-label={`Remove ${reminderOptionLabel(minutes, allDay)}`}
+              onClick={() => remove(minutes)}
+            >
+              <X size={13} />
+            </button>
+          </span>
+        ))}
+        {available.length > 0 && (
+          <Select value="" onValueChange={(next) => add(Number(next))}>
+            <SelectTrigger size="sm" className="shadow-none" aria-label={`Add ${label.toLowerCase()}`}>
+              <SelectValue placeholder={value.length ? 'Add another' : 'Add a reminder'} />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              {available.map((minutes) => (
+                <SelectItem key={minutes} value={String(minutes)}>
+                  {reminderOptionLabel(minutes, allDay)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Notifications() {
   const { prefs, updatePreferences, admin } = useWorkspace();
+  const enabled = prefs.notificationsEnabled;
   return (
     <section>
       <ConfigTitle title="Notifications" subtitle="What appears under the bell at the top of the page." />
       <ToggleRow
+        label="Notifications"
+        hint="Turn all notification categories on or off."
+        value={enabled}
+        change={(notificationsEnabled) => updatePreferences({ notificationsEnabled })}
+      />
+      <ToggleRow
+        label="File uploads"
+        hint="A file finished uploading."
+        value={prefs.uploadUpdates}
+        change={(uploadUpdates) => updatePreferences({ uploadUpdates })}
+      />
+      <ToggleRow
         label="Sharing"
-        hint="Someone shares a file or folder with you."
+        hint="Someone shares a file, folder, or calendar with you, or changes a shared calendar."
         value={prefs.shareUpdates}
         change={(shareUpdates) => updatePreferences({ shareUpdates })}
       />
@@ -368,10 +456,48 @@ function Notifications() {
         />
       )}
       <ToggleRow
+        label="Calendar reminders"
+        hint="Reminders configured on your calendar events."
+        value={prefs.calendarReminderUpdates}
+        change={(calendarReminderUpdates) => updatePreferences({ calendarReminderUpdates })}
+      />
+      <ToggleRow
+        label="Calendar changes"
+        hint="Someone changes events on a calendar shared with you."
+        value={prefs.calendarChangeUpdates}
+        change={(calendarChangeUpdates) => updatePreferences({ calendarChangeUpdates })}
+      />
+      <ToggleRow
         label="Storage almost full"
         hint="You have used 90% of your storage."
         value={prefs.quotaUpdates}
         change={(quotaUpdates) => updatePreferences({ quotaUpdates })}
+      />
+      <h3 className="config-section-label">Calendar</h3>
+      <Row label="All-day event time" hint="When reminders for all-day events are shown.">
+        <div className="config-time">
+          <TimeField
+            value={prefs.allDayNotificationTime}
+            onChange={(time) => updatePreferences({ allDayNotificationTime: time })}
+            format={readTimeFormat()}
+            label="All-day event notification time"
+          />
+        </div>
+      </Row>
+      <ReminderPicker
+        label="Default timed reminders"
+        hint="Applied to new timed events. You can still edit each event."
+        value={prefs.defaultTimedReminders}
+        options={[0, 5, 15, 30, 60, 120, 1440, 2880, 10080]}
+        change={(defaultTimedReminders) => updatePreferences({ defaultTimedReminders })}
+      />
+      <ReminderPicker
+        label="Default all-day reminders"
+        hint="Applied to new all-day events at the all-day event time above."
+        value={prefs.defaultAllDayReminders}
+        options={[0, 1440, 2880, 10080]}
+        allDay
+        change={(defaultAllDayReminders) => updatePreferences({ defaultAllDayReminders })}
       />
     </section>
   );

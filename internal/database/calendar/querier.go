@@ -30,6 +30,7 @@ type Querier interface {
 	InsertCalendarChange(ctx context.Context, arg InsertCalendarChangeParams) error
 	InsertCalendarObject(ctx context.Context, arg InsertCalendarObjectParams) (CalendarObject, error)
 	ListCalendarChangesSince(ctx context.Context, arg ListCalendarChangesSinceParams) ([]ListCalendarChangesSinceRow, error)
+	ListCalendarMemberIDs(ctx context.Context, calendarID int64) ([]int64, error)
 	ListCalendarObjects(ctx context.Context, calendarID int64) ([]CalendarObject, error)
 	ListCalendarObjectsForRange(ctx context.Context, arg ListCalendarObjectsForRangeParams) ([]CalendarObject, error)
 	ListCalendarShares(ctx context.Context, calendarID int64) ([]ListCalendarSharesRow, error)

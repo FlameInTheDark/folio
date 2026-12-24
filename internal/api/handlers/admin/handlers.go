@@ -28,7 +28,7 @@ func convertSettings(s adminservice.Settings) AdminSettings {
 			Enabled: s.AI.Enabled, IndexNewUploadsByDefault: s.AI.IndexNewUploadsByDefault,
 			ReingestOnUpdate: s.AI.ReingestOnUpdate,
 			ProcessMedia:     s.AI.ProcessMedia, DescriptionsEnabled: !s.AI.DescriptionsDisabled,
-			ProviderID: s.AI.ProviderID, ChatModel: s.AI.ChatModel,
+			ProviderID: s.AI.ProviderID, EmbeddingProviderID: s.AI.EmbeddingProviderID, ChatModel: s.AI.ChatModel,
 			EmbeddingModel: s.AI.EmbeddingModel, EmbeddingDimensions: s.AI.EmbeddingDimensions,
 			Ingest: AdminIngestSettings{
 				ChunkSize: s.AI.Ingest.ChunkSize, ChunkOverlap: s.AI.Ingest.ChunkOverlap,
@@ -40,7 +40,8 @@ func convertSettings(s adminservice.Settings) AdminSettings {
 		},
 		Security: AdminSecuritySettings{
 			RequireMFA: s.Security.RequireMFA, SessionLifetimeHours: s.Security.SessionLifetimeHours,
-			ActivityRetentionDays: s.Security.ActivityRetentionDays,
+			ActivityRetentionDays:     s.Security.ActivityRetentionDays,
+			NotificationRetentionDays: s.Security.NotificationRetentionDays,
 		},
 		WebDAV:   AdminWebDAVSettings{Enabled: s.WebDAV.Enabled},
 		Calendar: AdminCalendarSettings{Enabled: s.Calendar.Enabled},
@@ -59,7 +60,7 @@ func convertSettingsToService(s AdminSettings) adminservice.Settings {
 			Enabled: s.AI.Enabled, IndexNewUploadsByDefault: s.AI.IndexNewUploadsByDefault,
 			ReingestOnUpdate: s.AI.ReingestOnUpdate,
 			ProcessMedia:     s.AI.ProcessMedia, DescriptionsDisabled: !s.AI.DescriptionsEnabled,
-			ProviderID: s.AI.ProviderID, ChatModel: s.AI.ChatModel,
+			ProviderID: s.AI.ProviderID, EmbeddingProviderID: s.AI.EmbeddingProviderID, ChatModel: s.AI.ChatModel,
 			EmbeddingModel: s.AI.EmbeddingModel, EmbeddingDimensions: s.AI.EmbeddingDimensions,
 			Ingest: ingest.ProfileConfig{
 				ChunkSize: s.AI.Ingest.ChunkSize, ChunkOverlap: s.AI.Ingest.ChunkOverlap,
@@ -71,7 +72,8 @@ func convertSettingsToService(s AdminSettings) adminservice.Settings {
 		},
 		Security: adminservice.SecuritySettings{
 			RequireMFA: s.Security.RequireMFA, SessionLifetimeHours: s.Security.SessionLifetimeHours,
-			ActivityRetentionDays: s.Security.ActivityRetentionDays,
+			ActivityRetentionDays:     s.Security.ActivityRetentionDays,
+			NotificationRetentionDays: s.Security.NotificationRetentionDays,
 		},
 		WebDAV:   adminservice.WebDAVSettings{Enabled: s.WebDAV.Enabled},
 		Calendar: adminservice.CalendarSettings{Enabled: s.Calendar.Enabled},
@@ -573,7 +575,7 @@ func (e *Entity) ListProviders(c fiber.Ctx) error {
 // CreateProvider creates an AI provider
 // @ID createAdminAIProvider
 // @Summary      Create an AI provider
-// @Description  Adds an AI provider. Ollama is supported in this version; additional provider kinds can be added through the Provider adapter interface.
+// @Description  Adds an AI provider. Supports Ollama, OpenRouter, and custom OpenAI-compatible API providers.
 // @Tags         admin
 // @Accept       json
 // @Produce      json
