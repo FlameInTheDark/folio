@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	archivepkg "github.com/FlameInTheDark/folio/internal/archive"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/llm"
 	"github.com/FlameInTheDark/folio/internal/notifications"
@@ -69,6 +70,7 @@ type Ingester struct {
 	batchSize      int
 	maxAttempts    int
 	notifier       *notifications.Service
+	archives       *archivepkg.Service
 }
 
 func New(
@@ -94,6 +96,7 @@ func New(
 		pollInterval: defaultPollInterval,
 		batchSize:    defaultBatchSize,
 		maxAttempts:  defaultMaxAttempts,
+		archives:     archivepkg.NewService(store),
 	}
 }
 
@@ -406,15 +409,41 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		mimeType = *data.MimeType
 	}
 	fileType := search.FileType(mimeType, data.Name)
-
-	raw, err := i.storage.Get(ctx, data.S3Key)
-	if err != nil {
-		return 0, err
+	loadRaw := func() ([]byte, error) {
+		return i.storage.Get(ctx, data.S3Key)
+	}
+	archiveService := i.archives
+	if archiveService == nil {
+		archiveService = archivepkg.NewService(i.storage)
 	}
 
 	chunks := []pendingChunk{}
 	switch {
+	case archivepkg.IsZipFile(data.Name, mimeType):
+		structure, err := archiveService.Structure(ctx, data.S3Key)
+		if err != nil {
+			if errors.Is(err, archivepkg.ErrEmpty) {
+				return 0, errEmpty
+			}
+			if errors.Is(err, archivepkg.ErrUnsupported) || errors.Is(err, archivepkg.ErrRangeUnsupported) {
+				return 0, errUnsupported
+			}
+			return 0, fmt.Errorf("unable to read zip archive: %w", err)
+		}
+		maxChars := int(cfg.MaxTextBytes)
+		if maxChars <= 0 {
+			maxChars = 2 << 20
+		}
+		text := archivepkg.TreeText(data.Name, structure, maxChars)
+		if strings.TrimSpace(text) == "" {
+			return 0, errEmpty
+		}
+		chunks = append(chunks, archiveStructureChunks(data.Name, text, cfg)...)
 	case isTextFile(mimeType, data.Name):
+		raw, err := loadRaw()
+		if err != nil {
+			return 0, err
+		}
 		if int64(len(raw)) > cfg.MaxTextBytes {
 			raw = raw[:cfg.MaxTextBytes]
 		}
@@ -433,6 +462,10 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 			})
 		}
 	case isOfficeFile(data.Name, mimeType):
+		raw, err := loadRaw()
+		if err != nil {
+			return 0, err
+		}
 		if int64(len(raw)) > cfg.MaxMediaBytes {
 			return 0, errors.New("office document is too large to ingest")
 		}
@@ -442,6 +475,10 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		}
 		chunks = append(chunks, officeChunks...)
 	case fileType == "image":
+		raw, err := loadRaw()
+		if err != nil {
+			return 0, err
+		}
 		if int64(len(raw)) > cfg.MaxMediaBytes {
 			return 0, errors.New("image is too large to embed")
 		}
@@ -453,6 +490,10 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 			HashContent: raw,
 		})
 	case fileType == "audio":
+		raw, err := loadRaw()
+		if err != nil {
+			return 0, err
+		}
 		if int64(len(raw)) > cfg.MaxMediaBytes {
 			return 0, errors.New("audio file is too large to embed")
 		}
@@ -471,6 +512,10 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 			})
 		}
 	case fileType == "video":
+		raw, err := loadRaw()
+		if err != nil {
+			return 0, err
+		}
 		if int64(len(raw)) > cfg.MaxMediaBytes {
 			return 0, errors.New("video file is too large to embed")
 		}
@@ -489,6 +534,10 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 			})
 		}
 	case fileType == "pdf":
+		raw, err := loadRaw()
+		if err != nil {
+			return 0, err
+		}
 		if int64(len(raw)) > cfg.MaxMediaBytes {
 			return 0, errors.New("pdf file is too large to embed")
 		}
@@ -628,6 +677,23 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		return 0, err
 	}
 	return len(chunks), nil
+}
+
+func archiveStructureChunks(name, text string, cfg ProfileConfig) []pendingChunk {
+	parts := splitText(text, cfg.ChunkSize, cfg.ChunkOverlap)
+	chunks := make([]pendingChunk, 0, len(parts))
+	for _, part := range parts {
+		content := part.text
+		chunks = append(chunks, pendingChunk{
+			Input:       llm.EmbedInput{Text: fmt.Sprintf("title: %s | text: %s", name, content)},
+			Source:      "archive_structure",
+			StartOffset: part.start,
+			EndOffset:   part.end,
+			Content:     content,
+			HashContent: []byte(content),
+		})
+	}
+	return chunks
 }
 
 func combineDescriptions(userDescription, aiDescription string, includeAI bool) string {

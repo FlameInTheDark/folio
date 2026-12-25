@@ -2,6 +2,7 @@ package files
 
 import (
 	adminservice "github.com/FlameInTheDark/folio/internal/admin"
+	archivepkg "github.com/FlameInTheDark/folio/internal/archive"
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/notifications"
@@ -24,6 +25,7 @@ type Entity struct {
 	id          *snowflake.Node
 	wopi        *wopisvc.Service
 	notifier    *notifications.Service
+	archives    *archivepkg.Service
 }
 
 func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service) *Entity {
@@ -36,6 +38,7 @@ func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks 
 		ingestQueue: ingestTasks,
 		files:       files.New(pool),
 		id:          id,
+		archives:    archivepkg.NewService(storage),
 	}
 }
 
@@ -58,6 +61,7 @@ func (e *Entity) Register(r fiber.Router) {
 	r.Delete("/uploads/:id<int>", e.AbortUpload)
 	r.Post("/index", e.ReindexFiles)
 	r.Get("/nodes/:id<int>/download", e.Download)
+	r.Get("/nodes/:id<int>/archive", e.GetArchiveStructure)
 	r.Post("/nodes/:id<int>/index", e.IndexFile)
 	r.Get("/editor/capabilities", e.EditorCapabilities)
 	r.Post("/nodes/:id<int>/wopi/open", e.OpenWopi)

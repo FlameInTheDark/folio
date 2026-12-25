@@ -42,6 +42,8 @@ const (
 	ErrInvalidExtension              = "file extension is required"
 	ErrWriteNotAllowed               = "write not allowed"
 	ErrNameAlreadyExists             = "name already exists"
+	ErrArchiveInvalid                = "archive is invalid or could not be read"
+	ErrArchiveUnavailable            = "archive preview is unavailable"
 )
 
 var errObjectNotFound = errors.New("object not found")

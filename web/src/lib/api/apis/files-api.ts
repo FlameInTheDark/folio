@@ -24,6 +24,8 @@ import { BASE_PATH, COLLECTION_FORMATS, type RequestArgs, BaseAPI, RequiredError
 // @ts-ignore
 import type { ApiApiErrorResponse } from '../models';
 // @ts-ignore
+import type { ArchiveStructureResponse } from '../models';
+// @ts-ignore
 import type { CreateFileRequest } from '../models';
 // @ts-ignore
 import type { DownloadResponse } from '../models';
@@ -138,6 +140,40 @@ export const FilesApiAxiosParamCreator = function (configuration?: Configuration
             if (inline !== undefined) {
                 localVarQueryParameter['inline'] = inline;
             }
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+         * @summary Get archive structure
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getFileArchiveStructure: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('getFileArchiveStructure', 'id', id)
+            const localVarPath = `/files/nodes/{id}/archive`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
 
             localVarHeaderParameter['Accept'] = 'application/json';
 
@@ -372,6 +408,19 @@ export const FilesApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+         * @summary Get archive structure
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getFileArchiveStructure(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<ArchiveStructureResponse>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getFileArchiveStructure(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['FilesApi.getFileArchiveStructure']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Returns the current text content and version for a readable text-like file.
          * @summary Get text file contents
          * @param {string} id File id
@@ -476,6 +525,16 @@ export const FilesApiFactory = function (configuration?: Configuration, basePath
             return localVarFp.downloadFile(requestParameters.id, requestParameters.inline, options).then((request) => request(axios, basePath));
         },
         /**
+         * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+         * @summary Get archive structure
+         * @param {FilesApiGetFileArchiveStructureRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getFileArchiveStructure(requestParameters: FilesApiGetFileArchiveStructureRequest, options?: RawAxiosRequestConfig): AxiosPromise<ArchiveStructureResponse> {
+            return localVarFp.getFileArchiveStructure(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Returns the current text content and version for a readable text-like file.
          * @summary Get text file contents
          * @param {FilesApiGetTextFileRequest} requestParameters Request parameters.
@@ -559,6 +618,15 @@ export interface FilesApiInterface {
     downloadFile(requestParameters: FilesApiDownloadFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<DownloadResponse>;
 
     /**
+     * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+     * @summary Get archive structure
+     * @param {FilesApiGetFileArchiveStructureRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    getFileArchiveStructure(requestParameters: FilesApiGetFileArchiveStructureRequest, options?: RawAxiosRequestConfig): AxiosPromise<ArchiveStructureResponse>;
+
+    /**
      * Returns the current text content and version for a readable text-like file.
      * @summary Get text file contents
      * @param {FilesApiGetTextFileRequest} requestParameters Request parameters.
@@ -637,6 +705,16 @@ export interface FilesApiDownloadFileRequest {
      * Open in the browser instead of downloading
      */
     readonly inline?: boolean
+}
+
+/**
+ * Request parameters for getFileArchiveStructure operation in FilesApi.
+ */
+export interface FilesApiGetFileArchiveStructureRequest {
+    /**
+     * File id
+     */
+    readonly id: string
 }
 
 /**
@@ -719,6 +797,17 @@ export class FilesApi extends BaseAPI implements FilesApiInterface {
      */
     public downloadFile(requestParameters: FilesApiDownloadFileRequest, options?: RawAxiosRequestConfig) {
         return FilesApiFp(this.configuration).downloadFile(requestParameters.id, requestParameters.inline, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+     * @summary Get archive structure
+     * @param {FilesApiGetFileArchiveStructureRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getFileArchiveStructure(requestParameters: FilesApiGetFileArchiveStructureRequest, options?: RawAxiosRequestConfig) {
+        return FilesApiFp(this.configuration).getFileArchiveStructure(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

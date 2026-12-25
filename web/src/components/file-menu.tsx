@@ -124,7 +124,7 @@ export function FileActionItems({ item, parts }: { item: Item; parts: MenuParts 
         canEdit &&
         (status === 'Failed' ||
           status === 'Outdated' ||
-          (status === 'Not indexed' && category(item) !== 'Archive')) && (
+          (status === 'Not indexed' && (category(item) !== 'Archive' || ext === 'zip'))) && (
         <Item
           onSelect={() => {
             void indexFile(id)

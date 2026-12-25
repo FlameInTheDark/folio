@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { get } from 'idb-keyval';
 import {
+  Archive,
   ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
   Download,
   FileText,
+  Folder,
   FolderOpen,
   Maximize2,
   Minus,
@@ -11,6 +15,7 @@ import {
   Plus,
   RotateCcw,
   Scan,
+  Search,
   Share2,
   Sparkles,
   Star,
@@ -30,7 +35,8 @@ import { DocumentArt, hasDocumentArt } from './document-art';
 import { Markdown } from './markdown';
 import { IndexBadge } from './file-cards';
 import { FileMenu } from './file-menu';
-import { downloadFile } from '@/lib/file-api';
+import { downloadFile, fileApiError, getArchiveStructure } from '@/lib/file-api';
+import type { ArchiveEntry } from '@/lib/api/models/archive-entry';
 import {
   category,
   dateLabel,
@@ -403,6 +409,228 @@ function TextPreview({ item }: { item: Item }) {
   );
 }
 
+interface ArchiveTreeNode {
+  path: string;
+  name: string;
+  kind: 'file' | 'folder';
+  size: number;
+  children: ArchiveTreeNode[];
+}
+
+function buildArchiveTree(entries: ArchiveEntry[]): ArchiveTreeNode[] {
+  const roots: ArchiveTreeNode[] = [];
+  const nodes = new Map<string, ArchiveTreeNode>();
+  for (const entry of entries) {
+    const clean = (entry.path ?? '').replace(/^\/+|\/+$/g, '');
+    if (!clean) continue;
+    const parts = clean.split('/').filter(Boolean);
+    let parentPath = '';
+    for (let index = 0; index < parts.length; index++) {
+      const currentPath = parts.slice(0, index + 1).join('/');
+      const last = index === parts.length - 1;
+      const kind: 'file' | 'folder' = last && entry.kind !== 'folder' ? 'file' : 'folder';
+      let node = nodes.get(currentPath);
+      if (!node) {
+        node = {
+          path: currentPath,
+          name: parts[index],
+          kind,
+          size: last && kind === 'file' ? entry.size_bytes ?? 0 : 0,
+          children: [],
+        };
+        nodes.set(currentPath, node);
+        const parent = parentPath ? nodes.get(parentPath) : undefined;
+        if (parent) parent.children.push(node);
+        else roots.push(node);
+      } else if (last && kind === 'file') {
+        node.kind = 'file';
+        node.size = entry.size_bytes ?? 0;
+      }
+      parentPath = currentPath;
+    }
+  }
+  const sortTree = (list: ArchiveTreeNode[]) => {
+    list.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+    });
+    for (const node of list) sortTree(node.children);
+  };
+  sortTree(roots);
+  return roots;
+}
+
+function filterArchiveTree(nodes: ArchiveTreeNode[], query: string): ArchiveTreeNode[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return nodes;
+  const out: ArchiveTreeNode[] = [];
+  for (const node of nodes) {
+    const selfMatch = node.path.toLowerCase().includes(needle) || node.name.toLowerCase().includes(needle);
+    if (selfMatch) {
+      out.push(node);
+      continue;
+    }
+    const children = filterArchiveTree(node.children, query);
+    if (children.length) out.push({ ...node, children });
+  }
+  return out;
+}
+
+function ArchiveTree({
+  nodes,
+  collapsed,
+  toggle,
+  depth = 0,
+}: {
+  nodes: ArchiveTreeNode[];
+  collapsed: Set<string>;
+  toggle: (path: string) => void;
+  depth?: number;
+}) {
+  return (
+    <>
+      {nodes.map((node) => {
+        const isFolder = node.kind === 'folder';
+        const isCollapsed = isFolder && collapsed.has(node.path);
+        return (
+          <div key={node.path}>
+            <div
+              className="flex min-h-8 items-center gap-1.5 rounded-md px-2 py-1 text-[13px] hover:bg-muted"
+              style={{ paddingLeft: 8 + depth * 18 }}
+            >
+              {isFolder ? (
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                  aria-expanded={!isCollapsed}
+                  onClick={() => toggle(node.path)}
+                >
+                  {isCollapsed ? (
+                    <ChevronRight size={14} className="shrink-0 text-muted-foreground" />
+                  ) : (
+                    <ChevronDown size={14} className="shrink-0 text-muted-foreground" />
+                  )}
+                  <Folder size={16} className="shrink-0 text-brand-text" />
+                  <span className="truncate font-[540]">{node.name}</span>
+                </button>
+              ) : (
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 pl-[18px]">
+                  <FileText size={15} className="shrink-0 text-muted-foreground" />
+                  <span className="truncate">{node.name}</span>
+                </span>
+              )}
+              {!isFolder && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{humanSize(node.size)}</span>}
+            </div>
+            {isFolder && !isCollapsed && node.children.length > 0 && (
+              <ArchiveTree nodes={node.children} collapsed={collapsed} toggle={toggle} depth={depth + 1} />
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function ArchivePreview({ item }: { item: Item }) {
+  const [structure, setStructure] = useState<Awaited<ReturnType<typeof getArchiveStructure>> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [filter, setFilter] = useState('');
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+
+  const load = useCallback(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    getArchiveStructure(item.id)
+      .then((data) => {
+        if (cancelled) return;
+        setStructure(data);
+        const entries = data.entries ?? [];
+        if (entries.length > 200) {
+          setCollapsed(new Set(entries.filter((entry) => entry.kind === 'folder' && entry.path).map((entry) => entry.path!)));
+        } else {
+          setCollapsed(new Set());
+        }
+      })
+      .catch((failure) => {
+        if (!cancelled) setError(fileApiError(failure, 'Could not read this archive.'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [item.id]);
+
+  useEffect(() => load(), [load]);
+
+  const entries = structure?.entries ?? [];
+  const tree = useMemo(() => filterArchiveTree(buildArchiveTree(entries), filter), [entries, filter]);
+  const toggle = useCallback((path: string) => {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }, []);
+
+  return (
+    <div className="flex h-full w-full min-h-0 flex-col bg-background">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3 sm:px-5">
+        <div className="flex items-center gap-2 font-medium">
+          <Archive size={18} className="text-primary" />
+          <span>{(structure?.format || extension(item.name) || 'archive').toUpperCase()}</span>
+        </div>
+        {structure && !loading && (
+          <span className="text-xs text-muted-foreground">
+            {structure.folder_count ?? 0} folders · {fileCount(structure.file_count ?? 0)} · {humanSize(structure.total_bytes ?? 0)}
+          </span>
+        )}
+        {structure?.truncated && <span className="config-tag warm">Partial listing</span>}
+        <div className="relative ml-auto w-full sm:w-56">
+          <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            className="h-8 w-full rounded-md border border-input bg-transparent pr-2.5 pl-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            placeholder="Filter files..."
+            aria-label="Filter archive files"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto p-2 sm:p-4">
+        {loading ? (
+          <p className="p-4 text-[13px] text-muted-foreground">Reading archive structure...</p>
+        ) : error ? (
+          <div className="grid justify-items-center gap-3 p-8 text-center">
+            <p className="text-[13px] text-muted-foreground">{error}</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => load()}>
+              Try again
+            </Button>
+          </div>
+        ) : !entries.length ? (
+          <div className="grid justify-items-center gap-2 p-8 text-center text-muted-foreground">
+            <Archive size={32} />
+            <p className="text-[13px]">This archive is empty.</p>
+          </div>
+        ) : !tree.length ? (
+          <p className="p-4 text-[13px] text-muted-foreground">No files match this filter.</p>
+        ) : (
+          <ArchiveTree nodes={tree} collapsed={filter.trim() ? new Set() : collapsed} toggle={toggle} />
+        )}
+      </div>
+      {structure?.truncated && (
+        <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+          This archive has more entries than the listing limit; only the first entries are shown.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Content({ item, startAt }: { item: Item; startAt?: number }) {
   const url = usePreviewUrl(item, true);
   const type = category(item);
@@ -446,6 +674,9 @@ function Content({ item, startAt }: { item: Item; startAt?: number }) {
     ) : (
       <DocumentArt item={item} />
     );
+  if (type === 'Archive' && extension(item.name) === 'zip' && item.remote && !item.color) {
+    return <ArchivePreview item={item} />;
+  }
   if (!item.color && (isTextPreviewable(item) || item.text)) return <TextPreview item={item} />;
   return (
     <div className="grid justify-items-center gap-4 p-6 text-center text-muted-foreground">

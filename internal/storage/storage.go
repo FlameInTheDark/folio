@@ -17,3 +17,9 @@ type Storage interface {
 	PresignGet(ctx context.Context, key, mimeType string, inline bool) (string, error)
 	Head(ctx context.Context, key string) (*ObjectMeta, error)
 }
+
+// RandomAccessOpener is implemented by storage backends that can read arbitrary
+// byte ranges without downloading the entire object.
+type RandomAccessOpener interface {
+	OpenReaderAt(ctx context.Context, object string) (io.ReaderAt, int64, error)
+}

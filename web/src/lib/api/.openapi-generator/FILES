@@ -86,6 +86,8 @@ models/admin-web-davsettings.ts
 models/admin-workspace-settings.ts
 models/api-api-error-response.ts
 models/api-error-response.ts
+models/archive-entry.ts
+models/archive-structure-response.ts
 models/breadcrumb.ts
 models/calendar-calendar-item.ts
 models/calendar-event-detail.ts
@@ -138,6 +140,8 @@ models/event-occurrence.ts
 models/file-description.ts
 models/file-item.ts
 models/file-snapshot.ts
+models/files-archive-entry.ts
+models/files-archive-structure-response.ts
 models/files-create-file-request.ts
 models/files-download-response.ts
 models/files-editor-capabilities.ts

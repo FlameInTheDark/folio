@@ -2437,6 +2437,57 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/nodes/{id}/archive:
+    get:
+      tags:
+        - files
+      summary: Get archive structure
+      description: Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+      operationId: getFileArchiveStructure
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArchiveStructureResponse'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "422":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
   /files/nodes/{id}/download:
     get:
       tags:
@@ -5900,6 +5951,46 @@ components:
       properties:
         error:
           type: string
+    ArchiveEntry:
+      type: object
+      properties:
+        kind:
+          type: string
+          example: file
+        name:
+          type: string
+          example: readme.md
+        path:
+          type: string
+          example: docs/readme.md
+        size_bytes:
+          type: integer
+          format: int64
+          example: "1234"
+    ArchiveStructureResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArchiveEntry'
+        file_count:
+          type: integer
+          format: int32
+          example: "12"
+        folder_count:
+          type: integer
+          format: int32
+          example: "3"
+        format:
+          type: string
+          example: zip
+        total_bytes:
+          type: integer
+          format: int64
+          example: "1048576"
+        truncated:
+          type: boolean
     Breadcrumb:
       type: object
       properties:
@@ -6298,7 +6389,7 @@ components:
         id:
           type: string
           format: int64
-          example: "7284105190000001024"
+          example: "7284105132478210048"
         index_status:
           type: string
           example: indexed
@@ -8548,6 +8639,46 @@ components:
         total_duration_ms:
           type: integer
           format: int64
+    files.ArchiveEntry:
+      type: object
+      properties:
+        kind:
+          type: string
+          example: file
+        name:
+          type: string
+          example: readme.md
+        path:
+          type: string
+          example: docs/readme.md
+        size_bytes:
+          type: integer
+          format: int64
+          example: "1234"
+    files.ArchiveStructureResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArchiveEntry'
+        file_count:
+          type: integer
+          format: int32
+          example: "12"
+        folder_count:
+          type: integer
+          format: int32
+          example: "3"
+        format:
+          type: string
+          example: zip
+        total_bytes:
+          type: integer
+          format: int64
+          example: "1048576"
+        truncated:
+          type: boolean
     files.CreateFileRequest:
       type: object
       properties:

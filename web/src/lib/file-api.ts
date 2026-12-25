@@ -34,6 +34,7 @@ import type { TextFileResponse } from './api/models/text-file-response';
 import type { RequestSaveTextFile } from './api/models/request-save-text-file';
 import type { StartUploadRequest } from './api/models/start-upload-request';
 import type { StartUploadResponse } from './api/models/start-upload-response';
+import type { ArchiveStructureResponse } from './api/models/archive-structure-response';
 
 const configuration = new Configuration({
   basePath: '/api/v1',
@@ -72,6 +73,11 @@ export async function createFolder(request: CreateFolderRequest): Promise<Folder
 
 export async function createFile(request: CreateFileRequest): Promise<FileItem> {
   const response = await filesApi.createFile({ createFileRequest: request });
+  return response.data;
+}
+
+export async function getArchiveStructure(id: string): Promise<ArchiveStructureResponse> {
+  const response = await filesApi.getFileArchiveStructure({ id });
   return response.data;
 }
 
