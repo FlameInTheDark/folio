@@ -237,6 +237,8 @@ services:
   proxy:
     build:
       context: ./web
+      additional_contexts:
+        caddy: ./caddy
     ports:
     - "3000:80"
     volumes:
