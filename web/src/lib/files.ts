@@ -156,6 +156,28 @@ export function extension(name: string) {
   return name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
 }
 
+const archivePreviewExtensions = new Set(['zip', 'tar', 'rar', '7z']);
+
+const archivePreviewMimes = new Set([
+  'application/zip',
+  'application/x-zip-compressed',
+  'multipart/x-zip',
+  'application/x-tar',
+  'application/tar',
+  'application/x-gtar',
+  'application/x-ustar',
+  'application/vnd.rar',
+  'application/x-rar-compressed',
+  'application/x-rar',
+  'application/x-7z-compressed',
+]);
+
+export function supportsArchivePreview(name: string, mime?: string) {
+  if (archivePreviewExtensions.has(extension(name))) return true;
+  const normalized = (mime ?? '').split(';')[0].trim().toLowerCase();
+  return archivePreviewMimes.has(normalized);
+}
+
 export function category(item: Item): FileCategory {
   if (item.color) return 'Folder';
   const fromExtension = categories[extension(item.name)];

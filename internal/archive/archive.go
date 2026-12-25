@@ -14,16 +14,29 @@ import (
 )
 
 const (
-	DefaultMaxEntries = 20000
-	DefaultMaxNameLen = 1024
+	DefaultMaxEntries  = 20000
+	DefaultMaxNameLen  = 1024
+	defaultMaxMetadata = 128 << 20
+	defaultMaxHeader   = 16 << 20
+	maxZipMetadata     = 64 << 20
+)
 
-	maxCentralDirectoryBytes = 64 << 20
+type Format string
+
+const (
+	FormatZip Format = "zip"
+	FormatTar Format = "tar"
+	FormatRAR Format = "rar"
+	Format7z  Format = "7z"
 )
 
 var (
-	ErrUnsupported = errors.New("unsupported archive format")
-	ErrEmpty       = errors.New("archive is empty")
-	ErrInvalid     = errors.New("invalid archive")
+	ErrUnsupported   = errors.New("unsupported archive format")
+	ErrEmpty         = errors.New("archive is empty")
+	ErrInvalid       = errors.New("invalid archive")
+	ErrEncrypted     = errors.New("archive headers are encrypted")
+	ErrMultiVolume   = errors.New("multi-volume archives are not supported")
+	ErrLimitExceeded = errors.New("archive structure limit exceeded")
 )
 
 type Entry struct {
@@ -43,12 +56,19 @@ type Structure struct {
 }
 
 type Limits struct {
-	MaxEntries   int
-	MaxNameBytes int
+	MaxEntries       int
+	MaxNameBytes     int
+	MaxMetadataBytes int64
+	MaxHeaderBytes   int64
 }
 
 func DefaultLimits() Limits {
-	return Limits{MaxEntries: DefaultMaxEntries, MaxNameBytes: DefaultMaxNameLen}
+	return Limits{
+		MaxEntries:       DefaultMaxEntries,
+		MaxNameBytes:     DefaultMaxNameLen,
+		MaxMetadataBytes: defaultMaxMetadata,
+		MaxHeaderBytes:   defaultMaxHeader,
+	}
 }
 
 func (l Limits) normalized() Limits {
@@ -58,144 +78,137 @@ func (l Limits) normalized() Limits {
 	if l.MaxNameBytes <= 0 {
 		l.MaxNameBytes = DefaultMaxNameLen
 	}
+	if l.MaxMetadataBytes <= 0 {
+		l.MaxMetadataBytes = defaultMaxMetadata
+	}
+	if l.MaxHeaderBytes <= 0 {
+		l.MaxHeaderBytes = defaultMaxHeader
+	}
 	return l
 }
 
-func IsZipFile(name, mimeType string) bool {
+// DetectFormat identifies supported archive formats by extension first and
+// MIME type second. Compressed tarballs and other formats are intentionally not
+// supported because listing them would require downloading the whole object.
+func DetectFormat(name, mimeType string) string {
 	ext := ""
 	if index := strings.LastIndex(name, "."); index >= 0 && index < len(name)-1 {
 		ext = strings.ToLower(strings.TrimSpace(name[index+1:]))
 	}
-	if ext == "zip" {
-		return true
+	switch ext {
+	case "zip":
+		return string(FormatZip)
+	case "tar":
+		return string(FormatTar)
+	case "rar":
+		return string(FormatRAR)
+	case "7z":
+		return string(Format7z)
 	}
 	mimeType = strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))
 	switch mimeType {
 	case "application/zip", "application/x-zip-compressed", "multipart/x-zip":
-		return true
+		return string(FormatZip)
+	case "application/x-tar", "application/tar", "application/x-gtar", "application/x-ustar":
+		return string(FormatTar)
+	case "application/vnd.rar", "application/x-rar-compressed", "application/x-rar":
+		return string(FormatRAR)
+	case "application/x-7z-compressed":
+		return string(Format7z)
 	default:
-		return false
+		return ""
 	}
 }
 
-type budgetReaderAt struct {
-	reader io.ReaderAt
-	used   int64
-	limit  int64
+func IsZipFile(name, mimeType string) bool {
+	return DetectFormat(name, mimeType) == string(FormatZip)
 }
 
-func (b *budgetReaderAt) ReadAt(p []byte, off int64) (int, error) {
-	if b.used >= b.limit {
-		return 0, errors.New("archive metadata limit exceeded")
-	}
-	n, err := b.reader.ReadAt(p, off)
-	b.used += int64(n)
-	if b.used > b.limit {
-		return 0, errors.New("archive metadata limit exceeded")
-	}
-	return n, err
+func IsSupportedArchive(name, mimeType string) bool {
+	return DetectFormat(name, mimeType) != ""
 }
 
-func ParseZip(ctx context.Context, reader io.ReaderAt, size int64, limits Limits) (*Structure, error) {
-	if reader == nil || size <= 0 {
-		return nil, ErrInvalid
-	}
-	limits = limits.normalized()
-	budgeted := &budgetReaderAt{reader: reader, limit: maxCentralDirectoryBytes}
-	zr, err := zip.NewReader(budgeted, size)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
-	}
+type treeBuilder struct {
+	limits    Limits
+	folders   map[string]Entry
+	files     map[string]Entry
+	truncated bool
+	stopped   bool
+}
 
-	folders := map[string]Entry{}
-	files := map[string]Entry{}
-	truncated := false
-
-	addFolder := func(path string) bool {
-		if path == "" {
-			return false
-		}
-		if _, exists := folders[path]; exists {
-			return false
-		}
-		if len(folders)+len(files) >= limits.MaxEntries {
-			truncated = true
-			return false
-		}
-		parts := strings.Split(path, "/")
-		folders[path] = Entry{Path: path, Name: parts[len(parts)-1], Kind: "folder"}
-		return true
+func newTreeBuilder(limits Limits) *treeBuilder {
+	return &treeBuilder{
+		limits:  limits.normalized(),
+		folders: make(map[string]Entry),
+		files:   make(map[string]Entry),
 	}
-	addFolderChain := func(path string) bool {
-		parts := strings.Split(path, "/")
-		for index := 1; index <= len(parts); index++ {
-			prefix := strings.Join(parts[:index], "/")
-			addFolder(prefix)
-			if truncated && len(folders)+len(files) >= limits.MaxEntries {
-				return false
-			}
-		}
-		return true
-	}
+}
 
-	for _, file := range zr.File {
-		if ctx != nil && ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if len(folders)+len(files) >= limits.MaxEntries {
-			truncated = true
-			break
-		}
-		rawName := file.Name
-		isDir := strings.HasSuffix(rawName, "/") || strings.HasSuffix(rawName, "\\")
-		if !isDir {
-			isDir = file.FileInfo().IsDir()
-		}
-		path, ok := cleanArchivePath(rawName, limits.MaxNameBytes)
-		if !ok {
+func (b *treeBuilder) full() bool {
+	return len(b.folders)+len(b.files) >= b.limits.MaxEntries
+}
+
+func (b *treeBuilder) addFolderChain(path string) {
+	parts := strings.Split(path, "/")
+	for index := 1; index <= len(parts); index++ {
+		prefix := strings.Join(parts[:index], "/")
+		if _, exists := b.folders[prefix]; exists {
 			continue
 		}
-		parts := strings.Split(path, "/")
-		if isDir {
-			addFolderChain(path)
-			continue
+		if b.full() {
+			b.truncated = true
+			b.stopped = true
+			return
 		}
-		if _, exists := files[path]; exists {
-			continue
-		}
-		if len(folders)+len(files)+1 > limits.MaxEntries {
-			truncated = true
-			break
-		}
-		for index := 1; index < len(parts); index++ {
-			prefix := strings.Join(parts[:index], "/")
-			if _, exists := folders[prefix]; exists {
-				continue
-			}
-			if len(folders)+len(files)+1 > limits.MaxEntries {
-				truncated = true
-				break
-			}
-			folders[prefix] = Entry{Path: prefix, Name: parts[index-1], Kind: "folder"}
-		}
-		if truncated && len(folders)+len(files)+1 > limits.MaxEntries {
-			break
-		}
-		sizeBytes := file.UncompressedSize64
-		if sizeBytes > math.MaxInt64 {
-			sizeBytes = math.MaxInt64
-		}
-		files[path] = Entry{
-			Path:      path,
-			Name:      parts[len(parts)-1],
-			Kind:      "file",
-			SizeBytes: int64(sizeBytes),
-		}
+		b.folders[prefix] = Entry{Path: prefix, Name: parts[index-1], Kind: "folder"}
 	}
+}
 
-	entries := make([]Entry, 0, len(folders)+len(files))
-	entries = append(entries, values(folders)...)
-	entries = append(entries, values(files)...)
+func (b *treeBuilder) add(rawPath, kind string, sizeBytes int64) {
+	path, ok := cleanArchivePath(rawPath, b.limits.MaxNameBytes)
+	if !ok {
+		return
+	}
+	if kind == "folder" {
+		b.addFolderChain(path)
+		return
+	}
+	if _, exists := b.files[path]; exists {
+		return
+	}
+	parts := strings.Split(path, "/")
+	for index := 1; index < len(parts); index++ {
+		prefix := strings.Join(parts[:index], "/")
+		if _, exists := b.folders[prefix]; exists {
+			continue
+		}
+		if b.full() {
+			b.truncated = true
+			b.stopped = true
+			return
+		}
+		b.folders[prefix] = Entry{Path: prefix, Name: parts[index-1], Kind: "folder"}
+	}
+	if b.full() {
+		b.truncated = true
+		b.stopped = true
+		return
+	}
+	if sizeBytes < 0 {
+		sizeBytes = 0
+	}
+	b.files[path] = Entry{
+		Path:      path,
+		Name:      parts[len(parts)-1],
+		Kind:      "file",
+		SizeBytes: sizeBytes,
+	}
+}
+
+func (b *treeBuilder) build(format string) (*Structure, error) {
+	entries := make([]Entry, 0, len(b.folders)+len(b.files))
+	entries = append(entries, values(b.folders)...)
+	entries = append(entries, values(b.files)...)
 	if len(entries) == 0 {
 		return nil, ErrEmpty
 	}
@@ -204,9 +217,9 @@ func ParseZip(ctx context.Context, reader io.ReaderAt, size int64, limits Limits
 	})
 
 	structure := &Structure{
-		Format:    "zip",
+		Format:    format,
 		Entries:   entries,
-		Truncated: truncated,
+		Truncated: b.truncated,
 	}
 	for _, entry := range entries {
 		if entry.Kind == "folder" {
@@ -221,6 +234,75 @@ func ParseZip(ctx context.Context, reader io.ReaderAt, size int64, limits Limits
 		}
 	}
 	return structure, nil
+}
+
+type budgetReaderAt struct {
+	reader   io.ReaderAt
+	used     int64
+	limit    int64
+	exceeded bool
+}
+
+func (b *budgetReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	if b.limit > 0 && b.used >= b.limit {
+		b.exceeded = true
+		return 0, ErrLimitExceeded
+	}
+	n, err := b.reader.ReadAt(p, off)
+	b.used += int64(n)
+	if b.limit > 0 && b.used > b.limit {
+		b.exceeded = true
+		return 0, ErrLimitExceeded
+	}
+	return n, err
+}
+
+func ParseZip(ctx context.Context, reader io.ReaderAt, size int64, limits Limits) (*Structure, error) {
+	if reader == nil || size <= 0 {
+		return nil, ErrInvalid
+	}
+	limits = limits.normalized()
+	limit := limits.MaxMetadataBytes
+	if limit > maxZipMetadata {
+		limit = maxZipMetadata
+	}
+	budgeted := &budgetReaderAt{reader: reader, limit: limit}
+	zr, err := zip.NewReader(budgeted, size)
+	if err != nil {
+		if budgeted.exceeded {
+			return nil, ErrLimitExceeded
+		}
+		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+
+	builder := newTreeBuilder(limits)
+	for _, file := range zr.File {
+		if ctx != nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if builder.full() {
+			builder.truncated = true
+			break
+		}
+		rawName := file.Name
+		isDir := strings.HasSuffix(rawName, "/") || strings.HasSuffix(rawName, "\\")
+		if !isDir {
+			isDir = file.FileInfo().IsDir()
+		}
+		sizeBytes := file.UncompressedSize64
+		if sizeBytes > math.MaxInt64 {
+			sizeBytes = math.MaxInt64
+		}
+		kind := "file"
+		if isDir {
+			kind = "folder"
+		}
+		builder.add(rawName, kind, int64(sizeBytes))
+		if builder.stopped {
+			break
+		}
+	}
+	return builder.build(string(FormatZip))
 }
 
 func values(items map[string]Entry) []Entry {

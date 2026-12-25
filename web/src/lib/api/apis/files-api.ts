@@ -153,7 +153,7 @@ export const FilesApiAxiosParamCreator = function (configuration?: Configuration
             };
         },
         /**
-         * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+         * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP, TAR, RAR and 7z archives.
          * @summary Get archive structure
          * @param {string} id File id
          * @param {*} [options] Override http request option.
@@ -408,7 +408,7 @@ export const FilesApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
-         * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+         * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP, TAR, RAR and 7z archives.
          * @summary Get archive structure
          * @param {string} id File id
          * @param {*} [options] Override http request option.
@@ -525,7 +525,7 @@ export const FilesApiFactory = function (configuration?: Configuration, basePath
             return localVarFp.downloadFile(requestParameters.id, requestParameters.inline, options).then((request) => request(axios, basePath));
         },
         /**
-         * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+         * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP, TAR, RAR and 7z archives.
          * @summary Get archive structure
          * @param {FilesApiGetFileArchiveStructureRequest} requestParameters Request parameters.
          * @param {*} [options] Override http request option.
@@ -618,7 +618,7 @@ export interface FilesApiInterface {
     downloadFile(requestParameters: FilesApiDownloadFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<DownloadResponse>;
 
     /**
-     * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+     * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP, TAR, RAR and 7z archives.
      * @summary Get archive structure
      * @param {FilesApiGetFileArchiveStructureRequest} requestParameters Request parameters.
      * @param {*} [options] Override http request option.
@@ -800,7 +800,7 @@ export class FilesApi extends BaseAPI implements FilesApiInterface {
     }
 
     /**
-     * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+     * Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP, TAR, RAR and 7z archives.
      * @summary Get archive structure
      * @param {FilesApiGetFileArchiveStructureRequest} requestParameters Request parameters.
      * @param {*} [options] Override http request option.

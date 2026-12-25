@@ -39,7 +39,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import { cn } from '@/utils/cn';
-import { category, extension, indexStatus, type Item } from '@/lib/files';
+import { category, extension, indexStatus, supportsArchivePreview, type Item } from '@/lib/files';
 import { fileApiError, indexFile } from '@/lib/file-api';
 import { useWorkspace } from '@/lib/workspace';
 
@@ -122,9 +122,8 @@ export function FileActionItems({ item, parts }: { item: Item; parts: MenuParts 
       )}
       {admin.ai &&
         canEdit &&
-        (status === 'Failed' ||
-          status === 'Outdated' ||
-          (status === 'Not indexed' && (category(item) !== 'Archive' || ext === 'zip'))) && (
+        (category(item) !== 'Archive' || supportsArchivePreview(item.name, item.mime)) &&
+        (status === 'Failed' || status === 'Outdated' || status === 'Not indexed') && (
         <Item
           onSelect={() => {
             void indexFile(id)

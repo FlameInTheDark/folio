@@ -59,11 +59,12 @@
   - The link is shown after creation; copy it then. Links can be deleted from the existing links list.
 - Sharing sends a notification to the recipient when notifications are enabled. Folder shares inherit to contents.
 
-## ZIP archives
+## Archives
 
-- Opening a supported ZIP archive in Folio preview shows its folder/file tree, entry counts, uncompressed size, file sizes, and a filter box without downloading the full archive.
+- Opening a supported ZIP, TAR, RAR or 7z archive in Folio preview shows its folder/file tree, entry counts, uncompressed size, file sizes, and a filter box without downloading the full archive.
 - AI ingestion indexes the archive structure (paths, names, sizes, implicit folders) so search and chat can answer what is inside an archive. Entry contents are not extracted.
 - Very large archives may show a partial listing with a truncation notice.
+- Compressed tarballs (such as `.tar.gz`), archives with encrypted headers, and multi-volume archives are not supported for structure preview or indexing.
 
 ## Deletion and recovery
 

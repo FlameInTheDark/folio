@@ -2442,7 +2442,7 @@ paths:
       tags:
         - files
       summary: Get archive structure
-      description: Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+      description: Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP, TAR, RAR and 7z archives.
       operationId: getFileArchiveStructure
       parameters:
         - name: id
@@ -2483,6 +2483,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
         "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "504":
           description: Success
           content:
             application/json:

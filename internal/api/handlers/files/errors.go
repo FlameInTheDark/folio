@@ -44,6 +44,11 @@ const (
 	ErrNameAlreadyExists             = "name already exists"
 	ErrArchiveInvalid                = "archive is invalid or could not be read"
 	ErrArchiveUnavailable            = "archive preview is unavailable"
+	ErrArchiveUnsupported            = "archive format is not supported for structure preview"
+	ErrArchiveEncrypted              = "archive headers are encrypted and cannot be listed"
+	ErrArchiveMultiVolume            = "multi-volume archives are not supported"
+	ErrArchiveLimitExceeded          = "archive structure exceeds safe scan limits"
+	ErrArchiveTimeout                = "archive structure scan timed out"
 )
 
 var errObjectNotFound = errors.New("object not found")

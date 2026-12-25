@@ -45,6 +45,7 @@ import {
   humanSize,
   indexStatus,
   nestedItems,
+  supportsArchivePreview,
   totalBytes,
   type Item,
 } from '@/lib/files';
@@ -674,8 +675,17 @@ function Content({ item, startAt }: { item: Item; startAt?: number }) {
     ) : (
       <DocumentArt item={item} />
     );
-  if (type === 'Archive' && extension(item.name) === 'zip' && item.remote && !item.color) {
-    return <ArchivePreview item={item} />;
+  if (type === 'Archive' && item.remote && !item.color) {
+    if (supportsArchivePreview(item.name, item.mime)) return <ArchivePreview item={item} />;
+    return (
+      <div className="grid justify-items-center gap-2 p-8 text-center text-muted-foreground">
+        <Archive size={40} />
+        <p className="text-[13px]">Structure preview is not available for this archive format.</p>
+        <p className="max-w-md text-xs">
+          Supported formats are ZIP, TAR, RAR and 7z. Compressed archives cannot be listed without downloading the whole file.
+        </p>
+      </div>
+    );
   }
   if (!item.color && (isTextPreviewable(item) || item.text)) return <TextPreview item={item} />;
   return (

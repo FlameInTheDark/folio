@@ -416,19 +416,38 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 	if archiveService == nil {
 		archiveService = archivepkg.NewService(i.storage)
 	}
+	archiveFormat := archivepkg.DetectFormat(data.Name, mimeType)
 
 	chunks := []pendingChunk{}
 	switch {
-	case archivepkg.IsZipFile(data.Name, mimeType):
-		structure, err := archiveService.Structure(ctx, data.S3Key)
+	case isOfficeFile(data.Name, mimeType):
+		raw, err := loadRaw()
 		if err != nil {
-			if errors.Is(err, archivepkg.ErrEmpty) {
+			return 0, err
+		}
+		if int64(len(raw)) > cfg.MaxMediaBytes {
+			return 0, errors.New("office document is too large to ingest")
+		}
+		officeChunks, err := extractOfficeChunks(data.Name, mimeType, raw, cfg)
+		if err != nil {
+			return 0, err
+		}
+		chunks = append(chunks, officeChunks...)
+	case archiveFormat != "":
+		structure, err := archiveService.Structure(ctx, data.S3Key, archiveFormat)
+		if err != nil {
+			switch {
+			case errors.Is(err, archivepkg.ErrEmpty):
 				return 0, errEmpty
-			}
-			if errors.Is(err, archivepkg.ErrUnsupported) || errors.Is(err, archivepkg.ErrRangeUnsupported) {
+			case errors.Is(err, archivepkg.ErrUnsupported),
+				errors.Is(err, archivepkg.ErrRangeUnsupported),
+				errors.Is(err, archivepkg.ErrEncrypted),
+				errors.Is(err, archivepkg.ErrMultiVolume),
+				errors.Is(err, archivepkg.ErrLimitExceeded):
 				return 0, errUnsupported
+			default:
+				return 0, fmt.Errorf("unable to read archive: %w", err)
 			}
-			return 0, fmt.Errorf("unable to read zip archive: %w", err)
 		}
 		maxChars := int(cfg.MaxTextBytes)
 		if maxChars <= 0 {
@@ -461,19 +480,6 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 				HashContent: []byte(content),
 			})
 		}
-	case isOfficeFile(data.Name, mimeType):
-		raw, err := loadRaw()
-		if err != nil {
-			return 0, err
-		}
-		if int64(len(raw)) > cfg.MaxMediaBytes {
-			return 0, errors.New("office document is too large to ingest")
-		}
-		officeChunks, err := extractOfficeChunks(data.Name, mimeType, raw, cfg)
-		if err != nil {
-			return 0, err
-		}
-		chunks = append(chunks, officeChunks...)
 	case fileType == "image":
 		raw, err := loadRaw()
 		if err != nil {

@@ -138,15 +138,68 @@ func (s *rangeOnlyStorage) OpenReaderAt(context.Context, string) (io.ReaderAt, i
 	return bytes.NewReader(s.data), int64(len(s.data)), nil
 }
 
+func (s *rangeOnlyStorage) OpenReadSeeker(context.Context, string, storage.RangeReadOptions) (io.ReadSeeker, int64, error) {
+	return bytes.NewReader(s.data), int64(len(s.data)), nil
+}
+
 func TestStructureUsesRandomAccessReader(t *testing.T) {
 	data := makeZip(t, map[string]string{"docs/a.txt": "a"})
 	service := NewService(&rangeOnlyStorage{data: data})
-	structure, err := service.Structure(context.Background(), "blobs/key.zip")
+	structure, err := service.Structure(context.Background(), "blobs/key.zip", "zip")
 	if err != nil {
 		t.Fatalf("Structure() error = %v", err)
 	}
 	if structure.FileCount != 1 || structure.FolderCount != 1 {
 		t.Fatalf("structure = %+v", structure)
+	}
+}
+
+func TestDetectFormat(t *testing.T) {
+	cases := []struct {
+		name string
+		mime string
+		want string
+	}{
+		{name: "bundle.zip", want: "zip"},
+		{name: "bundle.tar", want: "tar"},
+		{name: "bundle.7z", want: "7z"},
+		{name: "bundle.rar", want: "rar"},
+		{name: "bundle.bin", mime: "application/x-tar", want: "tar"},
+		{name: "bundle.tar.gz", mime: "application/gzip", want: ""},
+		{name: "bundle.tgz", want: ""},
+	}
+	for _, test := range cases {
+		if got := DetectFormat(test.name, test.mime); got != test.want {
+			t.Fatalf("DetectFormat(%q, %q) = %q, want %q", test.name, test.mime, got, test.want)
+		}
+	}
+}
+
+func TestStructureDispatchesFormats(t *testing.T) {
+	cases := []struct {
+		name   string
+		format string
+		data   []byte
+	}{
+		{name: "zip", format: "zip", data: makeZip(t, map[string]string{"a.txt": "a"})},
+		{name: "tar", format: "tar", data: makeTar(t, []tarTestEntry{{name: "a.txt", body: []byte("a")}})},
+		{name: "rar", format: "rar", data: makeRAR4(t, []rarTestEntry{{name: "a.txt", body: []byte("a")}})},
+		{name: "7z", format: "7z", data: make7zFixture(t, []sevenzipTestEntry{{name: "a.txt", body: []byte("a")}})},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			service := NewService(&rangeOnlyStorage{data: test.data})
+			structure, err := service.Structure(context.Background(), "blobs/key", test.format)
+			if err != nil {
+				t.Fatalf("Structure() error = %v", err)
+			}
+			if structure.Format != test.format || len(structure.Entries) != 1 {
+				t.Fatalf("structure = %+v", structure)
+			}
+		})
+	}
+	if _, err := NewService(&rangeOnlyStorage{data: []byte("x")}).Structure(context.Background(), "blobs/key", "rar5?"); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("unknown format error = %v, want ErrUnsupported", err)
 	}
 }
 

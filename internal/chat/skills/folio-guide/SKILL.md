@@ -59,7 +59,7 @@ This skill helps you explain Folio and guide the user through its web app, accou
 - New folder: click **New folder**, enter a name, choose color/icon if desired, and save.
 - New file: use the create-file menu to make a text file or an Office document (editable formats depend on the Office editor being enabled).
 - File actions: use the `⋯` menu or right-click a file/folder for **Share**, **Rename** / **Edit folder**, **Move to…**, **Download**, **Add to Starred**, **Index/Reindex for AI Search**, **Description**, **Delete** / **Move to Trash**, and for folders **Ingestion settings** and **Pin**.
-- ZIP archives open with a searchable folder/file tree preview without downloading the archive; when AI-indexed, search and chat can use the archive's structure (file names and paths, not entry contents).
+- ZIP, TAR, RAR and 7z archives open with a searchable folder/file tree preview without downloading the archive; when AI-indexed, search and chat can use the archive's structure (file names and paths, not entry contents). Compressed tarballs, encrypted headers and multi-volume archives are not listable without downloading them.
 - Deleting usually moves items to **Trash** first. Open **Trash** to **Restore** items or **Empty trash** to delete forever. Items stay in Trash for the retention period shown on the page (default 30 days).
 
 ### Finding and asking about files

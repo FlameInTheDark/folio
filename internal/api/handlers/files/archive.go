@@ -1,6 +1,7 @@
 package files
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 
@@ -30,7 +31,7 @@ type ArchiveStructureResponse struct {
 // GetArchiveStructure returns the file/folder tree of an archive without downloading its contents
 // @ID getFileArchiveStructure
 // @Summary      Get archive structure
-// @Description  Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP archives.
+// @Description  Reads the archive index using ranged storage requests and returns the folder/file tree. Supported for ZIP, TAR, RAR and 7z archives.
 // @Tags         files
 // @Produce      json
 // @Param        id   path      string  true  "File id"
@@ -40,6 +41,7 @@ type ArchiveStructureResponse struct {
 // @Failure      404  {object}  api.ApiErrorResponse
 // @Failure      422  {object}  api.ApiErrorResponse
 // @Failure      500  {object}  api.ApiErrorResponse
+// @Failure      504  {object}  api.ApiErrorResponse
 // @Router       /files/nodes/{id}/archive [get]
 func (e *Entity) GetArchiveStructure(c fiber.Ctx) error {
 	uid := auth.UserIDFrom(c)
@@ -65,19 +67,30 @@ func (e *Entity) GetArchiveStructure(c fiber.Ctx) error {
 	if err != nil {
 		return api.Error(c, fiber.StatusNotFound, ErrNotFound)
 	}
-	if !archivepkg.IsZipFile(node.Name, blob.MimeType) {
-		return api.Error(c, fiber.StatusUnprocessableEntity, ErrUnsupportedFormat)
+	format := archivepkg.DetectFormat(node.Name, blob.MimeType)
+	if format == "" {
+		return api.Error(c, fiber.StatusUnprocessableEntity, ErrArchiveUnsupported)
 	}
-	structure, err := e.archives.Structure(c.Context(), blob.S3Key)
+	structure, err := e.archives.Structure(c.Context(), blob.S3Key, format)
 	if err != nil {
 		switch {
 		case errors.Is(err, archivepkg.ErrEmpty):
 			return c.JSON(ArchiveStructureResponse{
-				Format:  "zip",
+				Format:  format,
 				Entries: []ArchiveEntry{},
 			})
+		case errors.Is(err, archivepkg.ErrUnsupported), errors.Is(err, archivepkg.ErrRangeUnsupported):
+			return api.Error(c, fiber.StatusUnprocessableEntity, ErrArchiveUnsupported)
+		case errors.Is(err, archivepkg.ErrEncrypted):
+			return api.Error(c, fiber.StatusUnprocessableEntity, ErrArchiveEncrypted)
+		case errors.Is(err, archivepkg.ErrMultiVolume):
+			return api.Error(c, fiber.StatusUnprocessableEntity, ErrArchiveMultiVolume)
+		case errors.Is(err, archivepkg.ErrLimitExceeded):
+			return api.Error(c, fiber.StatusUnprocessableEntity, ErrArchiveLimitExceeded)
 		case errors.Is(err, archivepkg.ErrInvalid):
 			return api.Error(c, fiber.StatusUnprocessableEntity, ErrArchiveInvalid)
+		case errors.Is(err, context.DeadlineExceeded):
+			return api.Error(c, fiber.StatusGatewayTimeout, ErrArchiveTimeout)
 		default:
 			slog.Warn("unable to read archive structure", slog.Int64("node_id", id), slog.String("error", err.Error()))
 			return api.Error(c, fiber.StatusInternalServerError, ErrArchiveUnavailable)
