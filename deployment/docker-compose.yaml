@@ -1,0 +1,275 @@
+name: folio-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  kratos-config:
+    image: ${ALPINE_IMAGE:-alpine:3.22}
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        apk add --no-cache gettext >/dev/null
+        envsubst < /templates/kratos.yml.template > /config/kratos.yml
+        cp /templates/identity.schema.json /config/identity.schema.json
+        cp /templates/after-registration.jsonnet /config/after-registration.jsonnet
+        chmod 0644 /config/kratos.yml /config/identity.schema.json /config/after-registration.jsonnet
+    environment:
+      FOLIO_PUBLIC_URL: "https://${FOLIO_DOMAIN:?Set FOLIO_DOMAIN in deployment/.env}"
+      KRATOS_WEBHOOK_SECRET: "${KRATOS_WEBHOOK_SECRET:?Set KRATOS_WEBHOOK_SECRET in deployment/.env}"
+      KRATOS_COOKIE_SECRET: "${KRATOS_COOKIE_SECRET:?Set KRATOS_COOKIE_SECRET in deployment/.env}"
+      KRATOS_CIPHER_SECRET: "${KRATOS_CIPHER_SECRET:?Set KRATOS_CIPHER_SECRET in deployment/.env}"
+      KRATOS_PAGINATION_SECRET: "${KRATOS_PAGINATION_SECRET:?Set KRATOS_PAGINATION_SECRET in deployment/.env}"
+      SMTP_FROM_ADDRESS: "${SMTP_FROM_ADDRESS:?Set SMTP_FROM_ADDRESS in deployment/.env}"
+      SMTP_FROM_NAME: "${SMTP_FROM_NAME:-Folio}"
+    volumes:
+      - ./kratos:/templates:ro
+      - kratos_config:/config
+    restart: "no"
+    logging: *default-logging
+    networks: [folio]
+
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:19-alpine}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deployment/.env}"
+      KRATOS_DB_PASSWORD: "${KRATOS_DB_PASSWORD:?Set KRATOS_DB_PASSWORD in deployment/.env}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in deployment/.env}"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [folio]
+
+  kratos-migrate:
+    image: ${KRATOS_IMAGE:-oryd/kratos:v26.2.0}
+    command: migrate sql up -e --yes -c /etc/config/kratos/kratos.yml
+    environment:
+      DSN: "postgres://kratos:${KRATOS_DB_PASSWORD:?Set KRATOS_DB_PASSWORD in deployment/.env}@postgres:5432/kratos?sslmode=disable"
+    volumes:
+      - kratos_config:/etc/config/kratos:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kratos-config:
+        condition: service_completed_successfully
+    restart: "no"
+    logging: *default-logging
+    networks: [folio]
+
+  kratos:
+    image: ${KRATOS_IMAGE:-oryd/kratos:v26.2.0}
+    command: serve -c /etc/config/kratos/kratos.yml --watch-courier
+    environment:
+      DSN: "postgres://kratos:${KRATOS_DB_PASSWORD:?Set KRATOS_DB_PASSWORD in deployment/.env}@postgres:5432/kratos?sslmode=disable"
+      LOG_LEVEL: info
+      COURIER_SMTP_CONNECTION_URI: "${KRATOS_SMTP_CONNECTION_URI:?Set KRATOS_SMTP_CONNECTION_URI in deployment/.env}"
+    volumes:
+      - kratos_config:/etc/config/kratos:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kratos-config:
+        condition: service_completed_successfully
+      kratos-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4434/health/ready >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [folio]
+
+  opensearch:
+    image: ${OPENSEARCH_IMAGE:-opensearchproject/opensearch:3.10.1}
+    environment:
+      - discovery.type=single-node
+      - DISABLE_SECURITY_PLUGIN=true
+      - DISABLE_INSTALL_DEMO_CONFIG=true
+      - OPENSEARCH_JAVA_OPTS=${OPENSEARCH_JAVA_OPTS:--Xms512m -Xmx512m}
+      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASS:?Set OPENSEARCH_ADMIN_PASS in deployment/.env}
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [folio]
+
+  qdrant:
+    image: ${QDRANT_IMAGE:-qdrant/qdrant:v1.20.3}
+    environment:
+      QDRANT__SERVICE__API_KEY: "${QDRANT_API_KEY:?Set QDRANT_API_KEY in deployment/.env}"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333'"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [folio]
+
+  keydb:
+    image: ${KEYDB_IMAGE:-eqalpha/keydb:latest}
+    environment:
+      KEYDB_PASSWORD: "${KEYDB_PASSWORD:?Set KEYDB_PASSWORD in deployment/.env}"
+    command:
+      - sh
+      - -c
+      - exec keydb-server /etc/keydb/keydb.conf --appendonly yes --requirepass "$$KEYDB_PASSWORD"
+    volumes:
+      - keydb_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "keydb-cli -a \"$$KEYDB_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [folio]
+
+  backend:
+    image: "${FOLIO_BACKEND_IMAGE:-ghcr.io/flameinthedark/folio-backend}:${FOLIO_VERSION:?Set FOLIO_VERSION in deployment/.env}"
+    environment:
+      SERVER_ADDRESS: ":8080"
+      WEBDAV_ADDRESS: ":8081"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: app
+      DB_USERNAME: app
+      DB_PASSWORD: "${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in deployment/.env}"
+      DB_SSL: disable
+      KRATOS_PUBLIC_URL: http://kratos:4433
+      KRATOS_ADMIN_URL: http://kratos:4434
+      KRATOS_WEBHOOK_SECRET: "${KRATOS_WEBHOOK_SECRET:?Set KRATOS_WEBHOOK_SECRET in deployment/.env}"
+      PUBLIC_BASE_URL: "https://${FOLIO_DOMAIN:?Set FOLIO_DOMAIN in deployment/.env}"
+      SERVER_CORS_ORIGIN: "https://${FOLIO_DOMAIN:?Set FOLIO_DOMAIN in deployment/.env}"
+      SMTP_HOST: "${SMTP_HOST:?Set SMTP_HOST in deployment/.env}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USERNAME: "${SMTP_USERNAME:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      SMTP_FROM_ADDRESS: "${SMTP_FROM_ADDRESS:?Set SMTP_FROM_ADDRESS in deployment/.env}"
+      SMTP_FROM_NAME: "${SMTP_FROM_NAME:-Folio}"
+      APP_ENCRYPTION_KEY: "${APP_ENCRYPTION_KEY:?Set APP_ENCRYPTION_KEY in deployment/.env}"
+      S3_ENDPOINT: "${S3_ENDPOINT:?Set S3_ENDPOINT in deployment/.env}"
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in deployment/.env}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:?Set S3_SECRET_KEY in deployment/.env}"
+      S3_BUCKET: "${S3_BUCKET:?Set S3_BUCKET in deployment/.env}"
+      S3_REGION: "${S3_REGION:?Set S3_REGION in deployment/.env}"
+      OPENSEARCH_URL: http://opensearch:9200
+      OPENSEARCH_INDEX: files
+      OPENSEARCH_USERNAME: ""
+      OPENSEARCH_PASSWORD: ""
+      KEYDB_ADDRESS: keydb:6379
+      KEYDB_PASSWORD: "${KEYDB_PASSWORD:?Set KEYDB_PASSWORD in deployment/.env}"
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: "6334"
+      QDRANT_API_KEY: "${QDRANT_API_KEY:?Set QDRANT_API_KEY in deployment/.env}"
+      QDRANT_COLLECTION: "${QDRANT_COLLECTION:-files}"
+      QDRANT_EMBEDDING_DIMENSIONS: "${QDRANT_EMBEDDING_DIMENSIONS:-768}"
+      OLLAMA_HOST: "${OLLAMA_HOST:-http://host.docker.internal:11434}"
+      OLLAMA_EMBEDDING: "${OLLAMA_EMBEDDING:-embeddinggemma-2:latest}"
+      OLLAMA_EMBEDDING_DIMENSIONS: "${OLLAMA_EMBEDDING_DIMENSIONS:-768}"
+      OLLAMA_TEXT_MODEL: "${OLLAMA_TEXT_MODEL:-gemma4:e4b}"
+      OLLAMA_MAX_CONCURRENT: "${OLLAMA_MAX_CONCURRENT:-1}"
+      OLLAMA_CHAT_MAX_CONCURRENT: "${OLLAMA_CHAT_MAX_CONCURRENT:-1}"
+      OLLAMA_TIMEOUT_SECONDS: "${OLLAMA_TIMEOUT_SECONDS:-180}"
+      AI_SEARCH_MIN_SCORE: "0.55"
+      AI_SEARCH_SCORE_RATIO: "0.94"
+      WOPI_EDITOR_INTERNAL_URL: "${WOPI_EDITOR_INTERNAL_URL:-}"
+      WOPI_EDITOR_PUBLIC_URL: "${WOPI_EDITOR_PUBLIC_URL:-}"
+      WOPI_BASE_URL: "${WOPI_BASE_URL:-http://backend:8080}"
+      WOPI_TOKEN_SECRET: "${WOPI_TOKEN_SECRET:-}"
+      WOPI_TOKEN_TTL_SECONDS: "${WOPI_TOKEN_TTL_SECONDS:-3600}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kratos:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      keydb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/v1/instance >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [folio]
+
+  frontend:
+    image: "${FOLIO_FRONTEND_IMAGE:-ghcr.io/flameinthedark/folio-frontend}:${FOLIO_VERSION:?Set FOLIO_VERSION in deployment/.env}"
+    environment:
+      FOLIO_DOMAIN: "${FOLIO_DOMAIN:?Set FOLIO_DOMAIN in deployment/.env}"
+      ACME_EMAIL: "${ACME_EMAIL:?Set ACME_EMAIL in deployment/.env}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      kratos:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/config/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [folio]
+
+volumes:
+  pgdata:
+  qdrant_data:
+  opensearch_data:
+  keydb_data:
+  kratos_config:
+  caddy_data:
+  caddy_config:
+
+networks:
+  folio:

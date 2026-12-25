@@ -1,0 +1,54 @@
+# Optional self-hosted S3-compatible storage override.
+# Not loaded by the default deployment. Use an external S3 provider for
+# production. If you enable this, expose RustFS through a separate HTTPS
+# reverse proxy/domain and point S3_ENDPOINT at that public HTTPS URL.
+#
+# Usage:
+#   docker compose -f docker-compose.yaml -f docker-compose.rustfs.yaml --profile bundled-s3 up -d
+
+services:
+  volume-permission-helper:
+    image: ${ALPINE_IMAGE:-alpine:3.22}
+    profiles: ["bundled-s3"]
+    command: >
+      sh -c "mkdir -p /data/rustfs0 /data/rustfs1 /data/rustfs2 /data/rustfs3 /logs &&
+      chown -R 10001:10001 /data /logs"
+    volumes:
+      - rustfs_data:/data
+      - rustfs_logs:/logs
+    restart: "no"
+    networks: [folio]
+
+  rustfs:
+    image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7}
+    profiles: ["bundled-s3"]
+    depends_on:
+      volume-permission-helper:
+        condition: service_completed_successfully
+    ports:
+      - "${RUSTFS_BIND_ADDRESS:-127.0.0.1}:${RUSTFS_PORT:-9000}:9000"
+    environment:
+      RUSTFS_VOLUMES: "/data/rustfs{0...3}"
+      RUSTFS_ADDRESS: "0.0.0.0:9000"
+      RUSTFS_CONSOLE_ADDRESS: "0.0.0.0:9001"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: "${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in deployment/.env}"
+      RUSTFS_SECRET_KEY: "${S3_SECRET_KEY:?Set S3_SECRET_KEY in deployment/.env}"
+      RUSTFS_OBS_LOGGER_LEVEL: "info"
+      RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "true"
+    volumes:
+      - rustfs_data:/data
+      - rustfs_logs:/logs
+    security_opt:
+      - "no-new-privileges:true"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks: [folio]
+
+volumes:
+  rustfs_data:
+  rustfs_logs:

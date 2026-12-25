@@ -1,0 +1,25 @@
+# Optional Collabora Online editor override.
+# Not loaded by the default deployment. Collabora must be reachable by user
+# browsers over HTTPS; this compose file binds it to loopback by default so you
+# can put a TLS reverse proxy in front of it on a separate domain.
+#
+# Set WOPI_EDITOR_INTERNAL_URL=http://collabora:9980,
+# WOPI_EDITOR_PUBLIC_URL=https://collabora.example.com,
+# WOPI_TOKEN_SECRET=<long random value> in deployment/.env before starting.
+
+services:
+  collabora:
+    image: ${COLLABORA_IMAGE:-collabora/code:latest}
+    environment:
+      aliasgroup1: "http://backend:8080"
+      DONT_GEN_SSL_CERT: "true"
+      extra_params: "--o:ssl.enable=false --o:ssl.termination=false --o:welcome.enable=false --o:net.proto=IPv4"
+    ports:
+      - "127.0.0.1:${COLLABORA_HTTP_PORT:-9980}:9980"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks: [folio]

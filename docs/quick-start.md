@@ -1,72 +1,311 @@
 # Quick Start
 
-This guide covers **deploying Folio with Docker Compose** and changing common configuration such as your domain, SMTP server, AI models, and office editor.
+This guide covers deploying Folio with Docker Compose. There are two supported setups:
+
+- **Production deployment** in `deployment/` using published registry images, external S3 storage, real SMTP, and automatic HTTPS. Use this for real installations.
+- **Development stack** in the repository root using `docker-compose.yaml`. This builds the app locally and includes development-only services such as Mailpit and bundled RustFS. The root compose file is intentionally kept for development only.
+
+See `deployment/README.md` for the full production reference.
 
 ## Contents
 
 1. [Requirements](#requirements)
-2. [Deploy with Docker Compose](#deploy-with-docker-compose)
-3. [Create the first account](#create-the-first-account)
-4. [Where configuration lives](#where-configuration-lives)
-5. [Configure `.env`](#configure-env)
-6. [Configure your own SMTP server](#configure-your-own-smtp-server)
-7. [Configure a domain and HTTPS](#configure-a-domain-and-https)
-8. [Configure Ollama and AI models](#configure-ollama-and-ai-models)
-9. [Enable the office editor](#enable-the-office-editor)
-10. [Configure external S3 storage](#configure-external-s3-storage)
-11. [Runtime configuration in the admin panel](#runtime-configuration-in-the-admin-panel)
-12. [Update, stop, and back up](#update-stop-and-back-up)
-13. [Troubleshooting configuration](#troubleshooting-configuration)
+2. [Production deployment](#production-deployment)
+3. [Production configuration](#production-configuration)
+4. [Optional production services](#optional-production-services)
+5. [Production updates and backups](#production-updates-and-backups)
+6. [Development stack](#development-stack)
+7. [Create the first account](#create-the-first-account)
+8. [Runtime configuration in the admin panel](#runtime-configuration-in-the-admin-panel)
+9. [Troubleshooting](#troubleshooting)
 
 ---
 
 ## Requirements
 
-- **Docker Desktop** on Windows or macOS, or **Docker Engine + Docker Compose v2** on Linux.
-- **Git** to clone the repository.
-- At least **8 GB of RAM** recommended for the full development stack.
-- An **SMTP server** for production email delivery (for local development, Mailpit is included).
-- **Ollama** on the host if you want AI search and chat.
-- A reverse proxy with TLS in production.
+### Production
 
-The bundled `docker-compose.yaml` starts:
+- Docker Engine with Docker Compose v2 on a Linux host (or equivalent).
+- A domain name pointing at the server.
+- Inbound TCP `80` and `443` reachable from the internet for Caddy automatic HTTPS; UDP `443` is optional for HTTP/3.
+- An external S3-compatible bucket reachable over HTTPS from both the backend and user browsers.
+- A real SMTP server for backend invitations and Kratos account emails.
+- Access to `ghcr.io` (run `docker login ghcr.io` if the packages are private).
+- Optional external Ollama for AI search/chat.
 
-- Folio backend (API + WebDAV/CalDAV)
-- Folio web frontend via Caddy
-- PostgreSQL
-- Ory Kratos (authentication) and Mailpit (development email catcher)
-- RustFS (S3-compatible file storage)
-- OpenSearch (full-text search)
-- Qdrant (vector search for AI)
-- KeyDB (background queues)
-- Collabora (optional office document editor)
+### Development
+
+- Docker Desktop on Windows/macOS, or Docker Engine + Docker Compose v2 on Linux.
+- Git to clone the repository.
+- At least 8 GB RAM recommended for the full development stack.
+- Optional Ollama on the host for AI search/chat.
 
 ---
 
-## Deploy with Docker Compose
+## Production deployment
 
-### 1. Clone the repository
+The production stack is in `deployment/`. It uses:
+
+- `ghcr.io/flameinthedark/folio-backend:${FOLIO_VERSION}`
+- `ghcr.io/flameinthedark/folio-frontend:${FOLIO_VERSION}`
+- PostgreSQL, Ory Kratos, OpenSearch, Qdrant, and KeyDB
+- Caddy in the frontend container for automatic HTTPS and same-origin routing
+- External S3-compatible object storage (TLS required)
+- External SMTP
+
+It does not run Mailpit, RustFS, or Collabora by default. Optional overrides exist for self-hosted RustFS and Collabora.
+
+### 1. Prepare configuration
+
+From the repository checkout:
 
 ```bash
-git clone https://github.com/FlameInTheDark/folio.git
-cd folio
+cd deployment
+cp .env.example .env
+chmod 600 .env
 ```
 
-### 2. Create `.env`
+Fill in every required blank value in `deployment/.env`. Use hex/alphanumeric secrets to avoid URL-encoding and Compose interpolation problems, for example:
 
-Linux / macOS:
+```bash
+openssl rand -hex 32   # database, application, Kratos, and webhook secrets
+openssl rand -hex 16   # KRATOS_CIPHER_SECRET: must be exactly 32 characters
+```
+
+Key values to set:
+
+```dotenv
+FOLIO_VERSION=1.0.0
+FOLIO_DOMAIN=folio.example.com
+ACME_EMAIL=admin@example.com
+
+POSTGRES_PASSWORD=...
+KRATOS_DB_PASSWORD=...
+APP_DB_PASSWORD=...
+QDRANT_API_KEY=...
+KEYDB_PASSWORD=...
+OPENSEARCH_ADMIN_PASS=...
+APP_ENCRYPTION_KEY=...
+KRATOS_WEBHOOK_SECRET=...
+KRATOS_COOKIE_SECRET=...
+KRATOS_CIPHER_SECRET=...
+KRATOS_PAGINATION_SECRET=...
+
+S3_ENDPOINT=https://s3.example.com
+S3_ACCESS_KEY=...
+S3_SECRET_KEY=...
+S3_BUCKET=folio-files
+S3_REGION=us-east-1
+
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=...
+SMTP_PASSWORD=...
+SMTP_FROM_ADDRESS=no-reply@example.com
+SMTP_FROM_NAME=Folio
+KRATOS_SMTP_CONNECTION_URI=smtp://user%40example.com:password@smtp.example.com:587/?disable_starttls=false
+```
+
+`FOLIO_DOMAIN` must be a hostname only, without `https://` or a trailing slash. `FOLIO_VERSION` should be an exact published release tag, not `latest`.
+
+Keep `APP_ENCRYPTION_KEY` stable after the first start: it encrypts stored secrets such as AI provider API keys. Use hex/alphanumeric passwords where possible; if a value contains `$`, escape it as `$$` for Docker Compose.
+
+### 2. Prepare external S3
+
+Before starting Folio:
+
+- Create the bucket, for example `folio-files`.
+- Use an HTTPS S3-compatible endpoint reachable from the backend container and from user browsers. Presigned upload/download URLs go directly from browsers to S3.
+- Grant bucket-scoped permissions: `HeadBucket` plus object `Get`, `Put`, `Delete`, `Copy`, and `Head`. The backend does not require account-wide `ListBuckets` at startup.
+- Configure bucket CORS for `https://${FOLIO_DOMAIN}` allowing `GET`, `PUT`, and `HEAD` with signed headers. Adapt `deployment/s3-cors.json.example` and apply it with your S3 provider/CLI.
+
+### 3. Configure SMTP
+
+Folio sends email from two services:
+
+1. **Folio backend** — workspace invitation emails, using `SMTP_*` variables. Port `587` with STARTTLS is recommended.
+2. **Ory Kratos** — account verification, password recovery, and other identity emails, using `KRATOS_SMTP_CONNECTION_URI` and `SMTP_FROM_ADDRESS` / `SMTP_FROM_NAME`.
+
+For `KRATOS_SMTP_CONNECTION_URI`, URL-encode the username and password (`@` becomes `%40`, etc.). Use `smtp://...:587/?disable_starttls=false` for STARTTLS or `smtps://` for implicit TLS. `SMTP_FROM_ADDRESS` should be an address your SMTP provider allows you to send from.
+
+### 4. Validate and start
+
+From `deployment/`:
+
+```bash
+docker compose config
+docker compose pull
+docker compose up -d
+docker compose ps
+docker compose logs -f backend
+```
+
+Expected one-shot services:
+
+- `kratos-config` exits after rendering `/etc/config/kratos/kratos.yml` from `deployment/.env` and the Kratos template.
+- `kratos-migrate` exits after applying Kratos migrations.
+- Folio database migrations run automatically when the backend starts.
+
+Caddy obtains the TLS certificate automatically on first start if DNS and ports `80`/`443` are correct. Open:
+
+```text
+https://folio.example.com
+```
+
+Only the frontend publishes host ports. PostgreSQL, OpenSearch, Qdrant, KeyDB, Kratos, and the backend stay on the private Compose network.
+
+### 5. Verify
+
+- `https://folio.example.com/api/v1/instance` returns JSON.
+- Registration/login emails arrive via your SMTP server.
+- Uploading a file completes, and the browser can fetch the S3 presigned URL.
+- WebDAV and CalDAV respond at:
+  - `https://folio.example.com/dav/`
+  - `https://folio.example.com/caldav/`
+  - `https://folio.example.com/.well-known/caldav`
+
+---
+
+## Production configuration
+
+### Where configuration lives
+
+| File / place | Controls |
+| --- | --- |
+| `deployment/.env` | Image version, domain, ACME email, database/cache/search secrets, S3, SMTP, Ollama, WOPI, optional overrides |
+| `deployment/docker-compose.yaml` | Production services, networks, volumes, healthchecks |
+| `deployment/Caddyfile` | Public HTTPS site, API/Kratos proxy routes, SSE flushing, WebDAV/CalDAV routes, static frontend |
+| `deployment/kratos/kratos.yml.template` | Kratos URLs, CORS, registration webhook, secrets, courier sender; rendered at startup |
+| `deployment/kratos/identity.schema.json` | Kratos identity traits |
+| `deployment/kratos/after-registration.jsonnet` | Registration webhook payload |
+| `deployment/postgres/init.sh` | First-start creation of `kratos` and `app` databases/users |
+| **Admin panel** | Runtime settings in PostgreSQL: workspace, invitations, storage, AI providers/models, security, Calendar/WebDAV toggles |
+
+### Domain, HTTPS, and Caddy
+
+`deployment/Caddyfile` uses `{$FOLIO_DOMAIN}` and `{$ACME_EMAIL}`. Caddy automatically redirects HTTP to HTTPS and obtains certificates. The frontend image supplies `/srv` static files; the deployment compose file mounts the production `Caddyfile` and persists `/data` and `/config` for certificates.
+
+If an external load balancer terminates TLS, forward it to the frontend container's HTTP port and adjust `deployment/Caddyfile` accordingly. For the default setup, keep DNS pointing at the server and ports `80`/`443` open.
+
+`PUBLIC_BASE_URL` and Kratos public URLs are both derived from `FOLIO_DOMAIN`; keep them consistent with the browser URL.
+
+### Kratos production config
+
+The `kratos-config` one-shot service renders `deployment/kratos/kratos.yml.template` with `envsubst` from the deployment environment and writes it to the `kratos_config` volume. `kratos-migrate` and `kratos` mount that volume read-only. `kratos` runs without the development `--dev` flag.
+
+Kratos URLs all use `https://${FOLIO_DOMAIN}`. Its registration webhook calls `http://backend:8080/internal/kratos/after-registration` internally and uses the same `KRATOS_WEBHOOK_SECRET` as the backend.
+
+If you change Kratos-related `.env` values, re-render and recreate:
+
+```bash
+docker compose up -d --force-recreate kratos-config kratos
+```
+
+### Database password changes
+
+`POSTGRES_PASSWORD`, `KRATOS_DB_PASSWORD`, and `APP_DB_PASSWORD` are used by `postgres/init.sh` only when the PostgreSQL volume is initialized for the first time. Changing them later does not update existing database roles. Update them in PostgreSQL or recreate the volume only during initial setup.
+
+### AI / Ollama
+
+AI is external to the production compose stack. By default the backend uses `OLLAMA_HOST=http://host.docker.internal:11434`; the compose file maps the host gateway on Linux. Change `OLLAMA_HOST` if Ollama runs elsewhere.
+
+Keep `QDRANT_EMBEDDING_DIMENSIONS` and `OLLAMA_EMBEDDING_DIMENSIONS` consistent. Changing embedding dimensions requires re-indexing and usually a new Qdrant collection.
+
+---
+
+## Optional production services
+
+### Self-hosted RustFS (optional)
+
+External S3 is recommended for production. For a single-host setup with a separate HTTPS reverse proxy/domain, start the optional override:
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.rustfs.yaml \
+  --profile bundled-s3 up -d
+```
+
+RustFS binds to `127.0.0.1:9000` by default and uses `S3_ACCESS_KEY`/`S3_SECRET_KEY`. Put an HTTPS reverse proxy on a separate domain in front of it, set `S3_ENDPOINT` to that public HTTPS URL, create the bucket, and configure CORS. Do not expose the console port publicly; the default production override disables the RustFS web console.
+
+### Collabora office editor (optional)
+
+Collabora is not included by default. Start the optional override:
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.office.yaml up -d
+```
+
+Configure `.env`:
+
+```dotenv
+WOPI_EDITOR_INTERNAL_URL=http://collabora:9980
+WOPI_EDITOR_PUBLIC_URL=https://collabora.example.com
+WOPI_BASE_URL=http://backend:8080
+WOPI_TOKEN_SECRET=replace-with-a-long-random-value
+WOPI_TOKEN_TTL_SECONDS=3600
+```
+
+The override binds Collabora to `127.0.0.1:9980`; put an HTTPS reverse proxy on a separate domain in front of it and set `WOPI_EDITOR_PUBLIC_URL` to that public URL. Recreate the backend after changing `WOPI_*` values.
+
+---
+
+## Production updates and backups
+
+### Update Folio
+
+1. Back up PostgreSQL, external S3 data, and `deployment/.env`.
+2. Change `FOLIO_VERSION` in `deployment/.env` to the new release tag.
+3. From `deployment/`:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Images are never built on the production host. Backend migrations run automatically on startup; back up first.
+
+### Backup
+
+Back up:
+
+- PostgreSQL (`pgdata` volume) via `pg_dump`/`pg_dumpall` or a volume-aware backup.
+- External S3 bucket via provider versioning/lifecycle/backup policy.
+- `deployment/.env` and any external secrets/CORS configuration.
+
+Project volumes are prefixed with `folio-prod_` by default:
+
+| Volume | Contents |
+| --- | --- |
+| `pgdata` | PostgreSQL databases |
+| `qdrant_data` | Vector index (rebuildable by re-indexing) |
+| `opensearch_data` | Full-text index (rebuildable by re-indexing) |
+| `keydb_data` | Queue state |
+| `kratos_config` | Rendered Kratos configuration |
+| `caddy_data` / `caddy_config` | TLS certificates and Caddy state |
+
+---
+
+## Development stack
+
+The repository root `docker-compose.yaml` is for local development only and is unchanged by the production deployment setup.
+
+It starts:
+
+- Folio backend built from the local Dockerfile and web frontend via Caddy
+- PostgreSQL
+- Ory Kratos + Mailpit (development email catcher)
+- RustFS (bundled S3-compatible storage)
+- OpenSearch, Qdrant, KeyDB
+- Collabora (optional editor config)
+
+### 1. Create development `.env`
+
+From the repository root:
 
 ```bash
 cp .env.example .env
 ```
 
-Windows PowerShell:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Open `.env` and replace the required placeholder values with long random secrets:
+Set at least:
 
 ```dotenv
 POSTGRES_PASSWORD=replace-with-a-long-random-value
@@ -81,362 +320,56 @@ APP_ENCRYPTION_KEY=replace-with-a-long-random-value
 PUBLIC_BASE_URL=http://localhost:3000
 ```
 
-Use **alphanumeric** passwords to avoid URL-encoding issues in database connection strings. Keep `APP_ENCRYPTION_KEY` stable after first start — it encrypts stored secrets such as AI provider API keys.
-
-### 3. Start the stack
+### 2. Start
 
 ```bash
 docker compose up -d --build
 ```
 
-The first build downloads images and compiles the backend and frontend. Check startup:
+Check startup:
 
 ```bash
 docker compose ps
 docker compose logs -f backend
 ```
 
-`kratos-migrate` and `volume-permission-helper` exit after completing their setup; this is expected. When the backend is ready, open:
+`kratos-migrate` and `volume-permission-helper` exit after setup; this is expected. Open:
 
 ```text
 http://localhost:3000
 ```
 
-Database migrations run automatically when the backend starts.
-
-### 4. Check the default local addresses
+Development addresses:
 
 | Address | Purpose |
 | --- | --- |
 | `http://localhost:3000` | Folio web app / API |
-| `http://localhost:3000/dav/` | WebDAV (when enabled) |
-| `http://localhost:3000/caldav/` | CalDAV (when enabled) |
-| `http://localhost:3000/.well-known/caldav` | CalDAV discovery |
-| `http://localhost:8025` | Mailpit — catches all local development email |
-| `http://localhost:9980` | Collabora editor (when enabled) |
+| `http://localhost:3000/dav/` | WebDAV |
+| `http://localhost:3000/caldav/` | CalDAV |
+| `http://localhost:8025` | Mailpit email catcher |
+| `http://localhost:9980` | Collabora (when enabled) |
 
----
+With development defaults, verification emails go to Mailpit instead of a real inbox.
 
-## Create the first account
+### 3. Development SMTP, Ollama, and office editor
 
-Open `http://localhost:3000`, choose **Create account**, and register.
+- Dev SMTP defaults to Mailpit (`SMTP_HOST=mailpit`, port `1025`, `KRATOS_SMTP_CONNECTION_URI=smtp://mailpit:1025/?disable_starttls=true`). To test real email, set the same SMTP variables described in the production section and edit `kratos/kratos.yml` sender settings if needed.
+- Dev AI uses Ollama on the host via `host.docker.internal:11434`; set `OLLAMA_HOST`/models in `.env` or Admin panel → AI.
+- Dev office editor: set `WOPI_EDITOR_INTERNAL_URL=http://collabora:9980`, `WOPI_EDITOR_PUBLIC_URL=http://localhost:9980`, `WOPI_BASE_URL=http://backend:8080`, and `WOPI_TOKEN_SECRET=...` in `.env`, then `docker compose up -d backend proxy`.
 
-- With the default development configuration, verification emails are delivered to **Mailpit** at `http://localhost:8025`, not to a real inbox.
-- The **first registered account automatically becomes a system administrator** and gets access to **Admin panel**.
-- If you configure your own SMTP server (see below), verification and invitation emails will go to real inboxes instead.
+### 4. Development data and reset
 
----
+Development volumes:
 
-## Where configuration lives
-
-| File / place | What it controls |
+| Volume | Contains |
 | --- | --- |
-| `.env` | Docker Compose inputs: database passwords, public URL, SMTP, Ollama, S3, WOPI, encryption key, webhook secret |
-| `docker-compose.yaml` | Services, ports, container environment mappings, volumes |
-| `kratos/kratos.yml` | Public auth URLs, allowed browser origins, Kratos secrets, courier sender address |
-| **Admin panel** in the app | Runtime settings stored in PostgreSQL: workspace, invitation policy, feature toggles, quotas, AI provider/models, security |
-| `config.yml` | Alternative config file for running the backend directly without Docker Compose (ignored by Git) |
-
-Docker Compose reads `.env` and passes those values into the backend and Kratos containers. After changing `.env`, recreate affected containers with `docker compose up -d` — `docker compose restart` does **not** reload changed environment variables.
-
----
-
-## Configure `.env`
-
-### Core variables
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `POSTGRES_PASSWORD` | — | PostgreSQL superuser password |
-| `KRATOS_DB_PASSWORD` | — | Password for the `kratos` database user |
-| `APP_DB_PASSWORD` | — | Password for the `app` database user |
-| `QDRANT_API_KEY` | — | Qdrant API key |
-| `OPENSEARCH_ADMIN_PASS` | — | Initial OpenSearch admin password |
-| `KEYDB_PASSWORD` | `change_me_keydb` | KeyDB password |
-| `RUSTFS_ACCESS_KEY` | `rustfsadmin` | Bundled S3 storage access key |
-| `RUSTFS_SECRET_KEY` | `rustfsadmin` | Bundled S3 storage secret key |
-| `APP_ENCRYPTION_KEY` | placeholder | Encrypts stored secrets (AI API keys, etc.) |
-| `PUBLIC_BASE_URL` | `http://localhost:3000` | Public URL used in invitation links |
-| `SERVER_CORS_ORIGIN` | `http://localhost:3000,http://storage.localhost:9000` | Comma-separated allowed browser origins |
-| `KRATOS_ADMIN_URL` | `http://kratos:4434` | Kratos admin URL used by the backend |
-| `KRATOS_WEBHOOK_SECRET` | dev placeholder | Must match the registration webhook secret in `kratos/kratos.yml` |
-| `WEBDAV_ADDRESS` | `:8081` | Internal WebDAV/CalDAV listener address |
-
-### Keeping values consistent
-
-When changing a password in `.env`, change the matching value everywhere it is used:
-
-- `POSTGRES_PASSWORD` is only used when PostgreSQL initializes a fresh data volume.
-- `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` are used by both RustFS and the backend (unless you override `S3_ACCESS_KEY` / `S3_SECRET_KEY`).
-- `KRATOS_DB_PASSWORD` is used by Kratos and `kratos-migrate`.
-- `KRATOS_WEBHOOK_SECRET` must stay identical to the `hook: web_hook` value in `kratos/kratos.yml`.
-
-If you change database passwords **after** the Postgres volume was created, the existing database keeps the old passwords. For a development reset, see [Troubleshooting configuration](#troubleshooting-configuration).
-
-Apply `.env` changes:
-
-```bash
-docker compose up -d
-```
-
----
-
-## Configure your own SMTP server
-
-Folio sends email from **two services**:
-
-1. **Folio backend** — workspace invitation emails.
-2. **Ory Kratos** — account verification, password recovery, and other identity emails.
-
-Configure both so all account and invitation emails use your real SMTP server instead of the development Mailpit container.
-
-### 1. Add SMTP settings to `.env`
-
-Use port **587 with STARTTLS** (recommended). The backend SMTP client supports STARTTLS and optional username/password authentication; implicit TLS on port 465 is not supported for backend invitations.
-
-```dotenv
-# Folio backend — workspace invitations
-SMTP_HOST=smtp.example.com
-SMTP_PORT=587
-SMTP_USERNAME=folio@example.com
-SMTP_PASSWORD=replace-with-your-smtp-password
-SMTP_FROM_ADDRESS=no-reply@example.com
-SMTP_FROM_NAME=Folio
-
-# Ory Kratos — account verification and recovery emails
-KRATOS_SMTP_CONNECTION_URI=smtp://folio%40example.com:replace-with-your-smtp-password@smtp.example.com:587/?disable_starttls=false
-```
-
-Notes:
-
-- In `KRATOS_SMTP_CONNECTION_URI`, **URL-encode** the username and password. For example, `@` becomes `%40`, and many special characters must be percent-encoded. Using an app-specific password without special characters avoids most issues.
-- If your Kratos courier uses implicit TLS on port 465, use `smtps://...` for `KRATOS_SMTP_CONNECTION_URI`; backend invitations should still use port 587 with STARTTLS.
-- `SMTP_FROM_ADDRESS` should be an address your SMTP provider allows you to send from.
-
-### 2. Set the Kratos sender address
-
-Edit `kratos/kratos.yml` so the courier sender matches your domain:
-
-```yaml
-courier:
-  smtp:
-    from_address: no-reply@example.com
-    from_name: Folio
-```
-
-### 3. Recreate the services
-
-```bash
-docker compose up -d backend kratos
-```
-
-Changing `.env` requires recreating containers; a simple `restart` will not pick up the new values.
-
-### 4. Verify
-
-Trigger an invitation from **Admin panel → Members** or register a new user, then check:
-
-```bash
-docker compose logs backend
-docker compose logs kratos
-```
-
-If sending fails, backend logs show a warning for invitation delivery and Kratos logs show courier errors.
-
-### Local development defaults
-
-If you leave the SMTP variables unset, the stack uses Mailpit:
-
-```text
-SMTP_HOST=mailpit
-SMTP_PORT=1025
-KRATOS_SMTP_CONNECTION_URI=smtp://mailpit:1025/?disable_starttls=true
-```
-
-Mailpit's web UI is available at `http://localhost:8025`. If you switch to a real SMTP server, don't expose Mailpit's port publicly.
-
----
-
-## Configure a domain and HTTPS
-
-For production, run Folio behind a reverse proxy with TLS and update the public URLs everywhere they appear.
-
-### 1. Update `.env`
-
-```dotenv
-PUBLIC_BASE_URL=https://folio.example.com
-SERVER_CORS_ORIGIN=https://folio.example.com,https://storage.example.com
-```
-
-### 2. Update `kratos/kratos.yml`
-
-Replace the development `http://localhost:3000` values with your public HTTPS URL:
-
-- `serve.public.base_url`
-- `serve.public.cors.allowed_origins`
-- `selfservice.default_browser_return_url`
-- `selfservice.allowed_return_urls`
-- every self-service `ui_url` (`error`, `settings`, `recovery`, `verification`, `logout`, `login`, `registration`)
-- `selfservice.flows.logout.after.default_browser_return_url`
-
-Keep Kratos served under the same public origin as Folio so cookies and redirects work.
-
-### 3. Secure Kratos secrets
-
-In `kratos/kratos.yml`, replace the development secrets:
-
-```yaml
-secrets:
-  cookie:
-    - "replace-with-a-long-random-secret"
-  cipher:
-    - "32-character-long-secret-here!!!"   # must be exactly 32 characters
-  pagination:
-    - "replace-with-a-long-random-secret"
-```
-
-Also update the webhook secret in the registration hook and set the same value in `.env`:
-
-```dotenv
-KRATOS_WEBHOOK_SECRET=your-new-webhook-secret
-```
-
-### 4. Reverse proxy and ports
-
-Terminate HTTPS at your reverse proxy and forward to the Folio proxy container on port `3000`. In production, avoid publishing internal ports for PostgreSQL, OpenSearch, Qdrant, KeyDB, RustFS, Mailpit, Collabora, and the backend API.
-
-If you change `PUBLIC_BASE_URL`, `SERVER_CORS_ORIGIN`, or `KRATOS_WEBHOOK_SECRET`:
-
-```bash
-docker compose up -d backend kratos
-```
-
----
-
-## Configure Ollama and AI models
-
-AI search and chat run through an Ollama server. The backend reaches the host machine via `host.docker.internal`.
-
-### Option A — configure defaults in `.env`
-
-```dotenv
-OLLAMA_HOST=http://host.docker.internal:11434
-OLLAMA_TEXT_MODEL=gemma4:e4b
-OLLAMA_EMBEDDING=embeddinggemma-2:latest
-OLLAMA_EMBEDDING_DIMENSIONS=768
-OLLAMA_MAX_CONCURRENT=1
-OLLAMA_CHAT_MAX_CONCURRENT=1
-OLLAMA_TIMEOUT_SECONDS=180
-```
-
-Pull the models on the host:
-
-```bash
-ollama pull gemma4:e4b
-ollama pull embeddinggemma-2:latest
-```
-
-Recreate the backend:
-
-```bash
-docker compose up -d backend
-```
-
-If `OLLAMA_EMBEDDING_DIMENSIONS` changes, keep it consistent with the embedding model and Qdrant collection dimensions; existing files need to be re-indexed, and a fresh Qdrant collection may be needed if the vector size changed.
-
-### Option B — configure in the admin panel
-
-After signing in as an administrator, open **Admin panel → AI**:
-
-- Toggle **AI search and chat**.
-- Add or edit Ollama servers with **Add a server** and **Test connection**.
-- Choose the **Chat** model and the **File search** (embedding) model.
-- Change indexing, media processing, descriptions, and retrieval thresholds.
-- Use **Index all files again** after changing embedding settings.
-
-AI provider settings and selected models are stored in the database. Prefer configuring them in the admin panel when Folio is already running; use `.env` mainly for initial defaults and the Ollama address.
-
----
-
-## Enable the office editor
-
-Collabora is included in `docker-compose.yaml`, but WOPI integration is disabled by default.
-
-Add these values to `.env`:
-
-```dotenv
-WOPI_EDITOR_INTERNAL_URL=http://collabora:9980
-WOPI_EDITOR_PUBLIC_URL=http://localhost:9980
-WOPI_BASE_URL=http://backend:8080
-WOPI_TOKEN_SECRET=replace-with-a-long-random-value
-WOPI_TOKEN_TTL_SECONDS=3600
-```
-
-Apply the change:
-
-```bash
-docker compose up -d --build backend proxy
-```
-
-For production, set `WOPI_EDITOR_PUBLIC_URL` to the HTTPS URL your browser uses to reach Collabora, and make sure Collabora and the backend can reach each other. Check backend logs for `office editor enabled`.
-
----
-
-## Configure external S3 storage
-
-The bundled RustFS container is the default S3-compatible storage. To use an external S3-compatible service, set these in `.env`:
-
-```dotenv
-S3_ENDPOINT=https://s3.example.com
-S3_ACCESS_KEY=your-access-key
-S3_SECRET_KEY=your-secret-key
-S3_BUCKET=folio-files
-S3_REGION=us-east-1
-```
-
-Recreate the backend after changing storage:
-
-```bash
-docker compose up -d backend
-```
-
-The `S3_ENDPOINT` must be reachable from both the backend container (for uploads/downloads) and the user's browser (for previews/downloads). Configure the bucket's CORS policy to allow your Folio origin. Existing files in the bundled RustFS volume do not migrate automatically to the new bucket.
-
----
-
-## Runtime configuration in the admin panel
-
-Some settings are stored in PostgreSQL and configured from the web UI rather than `.env`. Sign in as an administrator and open **Admin panel**:
-
-- **General** — workspace name, contact email, invitation-only registration, Calendar and Network drives (WebDAV) toggles.
-- **Members** — invite users, choose admin roles, expiry, disable/reactivate accounts, revoke sessions.
-- **Storage** — per-member quota, maximum upload size, Trash retention days, versioning.
-- **AI** — provider server, models, indexing rules, re-indexing, media limits, retrieval thresholds.
-- **Security** — require two-step verification (TOTP), session lifetime, activity log retention.
-- **Activity** — review admin audit events.
-
-Personal settings such as avatar, timezone, password, MFA, and device passwords are configured by each user under **Settings**.
-
----
-
-## Update, stop, and back up
-
-### Update Folio
-
-```bash
-git pull
-docker compose up -d --build
-```
-
-### Useful Makefile targets
-
-```bash
-make restart-backend    # rebuild and restart the backend container
-make restart-frontend   # rebuild and restart the frontend (proxy) container
-make help
-```
-
-### Stop or remove containers
+| `folio_pgdata` | PostgreSQL |
+| `folio_rustfs_data` | Uploaded file blobs |
+| `folio_qdrant` | AI embeddings |
+| `folio_opensearch_data` | Full-text index |
+| `folio_keydb_data` | Queue state |
+
+Useful commands:
 
 ```bash
 docker compose stop          # stop, keep containers and data
@@ -444,74 +377,71 @@ docker compose down          # remove containers and networks, keep volumes
 docker compose down -v       # DESTRUCTIVE: also delete all data volumes
 ```
 
-### Data volumes
-
-| Volume | Contains |
-| --- | --- |
-| `folio_pgdata` | PostgreSQL databases (users, nodes, settings, calendar, chat history) |
-| `folio_rustfs_data` | Uploaded file blobs |
-| `folio_qdrant` | AI embeddings |
-| `folio_opensearch_data` | Full-text search index |
-| `folio_keydb_data` | Background queue state |
-
-Back up at least PostgreSQL and the object storage volume (or configure external S3 backups), along with `.env`, `kratos/kratos.yml`, and `APP_ENCRYPTION_KEY`. Search and vector indexes can be rebuilt from files.
+`down -v` permanently deletes all local data. The development compose file and `.env.example` remain the development defaults; production uses `deployment/`.
 
 ---
 
-## Troubleshooting configuration
+## Create the first account
 
-### My `.env` changes are not applied
+Open your deployment URL and choose **Create account** and register.
 
-Environment variables are read when containers are created. Use:
+- The first registered account automatically becomes a system administrator and gets access to **Admin panel**.
+- In production, registration emails use your configured SMTP server.
+- In the development stack, emails are caught by Mailpit at `http://localhost:8025`.
 
-```bash
-docker compose up -d backend kratos
-```
+---
 
-Do not rely on `docker compose restart` after changing `.env`.
+## Runtime configuration in the admin panel
 
-### Database authentication fails after changing passwords
+Some settings are stored in PostgreSQL and configured from the web UI rather than `.env`. Sign in as administrator and open **Admin panel**:
 
-PostgreSQL only runs `postgres/init.sh` on a fresh volume. If you changed `POSTGRES_PASSWORD`, `KRATOS_DB_PASSWORD`, or `APP_DB_PASSWORD` after first boot, either update the existing database roles to match or, on a development install only, recreate volumes:
+- **General** — workspace name, contact email, invitation-only registration, Calendar and WebDAV toggles.
+- **Members** — invitations, admin roles, expiry, disable/reactivate accounts, revoke sessions.
+- **Storage** — per-member quota, maximum upload size, Trash retention days, versioning.
+- **AI** — provider servers, models, indexing rules, re-indexing, media limits, retrieval thresholds.
+- **Security** — two-step verification (TOTP), session lifetime, activity log retention.
+- **Activity** — admin audit events.
+
+Personal settings such as avatar, timezone, password, MFA, and device passwords are under **Settings**.
+
+---
+
+## Troubleshooting
+
+### TLS certificate not issued (production)
+
+- Confirm DNS points at the host.
+- Confirm inbound TCP `80` and `443` are reachable from the internet.
+- Check `docker compose logs frontend`.
+
+### Backend cannot reach S3 (production)
+
+- Check `docker compose logs backend`.
+- Confirm the bucket exists and `S3_ENDPOINT` is HTTPS and reachable inside the backend container.
+- Confirm credentials allow `HeadBucket` and object operations.
+- Check bucket CORS if browser uploads/downloads fail while backend logs are clean.
+
+### Kratos emails or login redirects fail
+
+- Confirm `FOLIO_DOMAIN` matches the browser URL.
+- Confirm `KRATOS_SMTP_CONNECTION_URI` credentials are URL-encoded.
+- Confirm `KRATOS_WEBHOOK_SECRET` matches backend configuration.
+- After changing Kratos env values, run `docker compose up -d --force-recreate kratos-config kratos`.
+- Check `docker compose logs kratos`.
+
+### Development `.env` changes are not applied
+
+Environment variables are read when containers are created. Use `docker compose up -d backend kratos`; a plain `restart` does not reload changed environment variables.
+
+### Development database authentication fails after changing passwords
+
+PostgreSQL only runs `postgres/init.sh` on a fresh volume. Update database roles manually, or on a development install recreate volumes with `docker compose down -v` (destructive).
+
+### Complete reset of a development installation
 
 ```bash
 docker compose down -v
 docker compose up -d --build
 ```
 
-**Warning:** `down -v` permanently deletes all local data.
-
-### SMTP emails are not arriving
-
-1. Check `docker compose logs backend kratos`.
-2. Confirm `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, and `SMTP_PASSWORD` are set and the backend container was recreated.
-3. Use port `587` with STARTTLS for backend invitations.
-4. Check that the username and password in `KRATOS_SMTP_CONNECTION_URI` are URL-encoded.
-5. Verify `SMTP_FROM_ADDRESS` and `courier.smtp.from_address` are allowed by your SMTP provider.
-6. Remember that with the default Mailpit configuration, emails never leave the local stack and appear at `http://localhost:8025`.
-
-### AI is unavailable after changing Ollama settings
-
-1. Confirm Ollama is reachable on the host: `curl http://localhost:11434/api/tags`.
-2. Confirm the configured models exist: `ollama list`.
-3. Inside Docker, the host is `host.docker.internal`; if Ollama runs in another container, use that service's URL.
-4. Recreate the backend after `.env` changes: `docker compose up -d backend`.
-5. Check **Admin panel → AI** status lines and use **Test connection**.
-6. Re-index files after changing the embedding model or dimensions.
-
-### First login doesn't show Admin panel
-
-The first registered account becomes administrator automatically. If an older database has users but no administrator, restart the backend; startup promotes the oldest user when no admin exists:
-
-```bash
-docker compose restart backend
-```
-
-### Complete reset of a local installation
-
-```bash
-docker compose down -v
-docker compose up -d --build
-```
-
-This deletes all containers, networks, and data volumes. You will need to create the first account again.
+This deletes local development containers, networks, and data volumes. You will need to create the first account again.

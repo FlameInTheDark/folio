@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<EOSQL
+CREATE USER kratos WITH PASSWORD '${KRATOS_DB_PASSWORD}';
+CREATE DATABASE kratos OWNER kratos;
+
+CREATE USER app WITH PASSWORD '${APP_DB_PASSWORD}';
+CREATE DATABASE app OWNER app;
+EOSQL

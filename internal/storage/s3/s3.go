@@ -64,12 +64,14 @@ func NewS3Storage(ctx context.Context, auth S3Auth) (*S3Storage, error) {
 		},
 	)
 
-	// Check if S3 is reachable
+	// Check if the configured bucket is reachable. HeadBucket requires only
+	// bucket-scoped permissions, unlike ListBuckets which needs account-wide
+	// access and is often unavailable with external S3 providers.
 	ctxPing, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	_, err = client.ListBuckets(ctxPing, &s3.ListBucketsInput{})
+	_, err = client.HeadBucket(ctxPing, &s3.HeadBucketInput{Bucket: aws.String(auth.Bucket)})
 	if err != nil {
-		return nil, errors.Wrap(err, "s3 storage is unreachable")
+		return nil, errors.Wrap(err, "s3 bucket is unreachable")
 	}
 
 	presign := s3.NewPresignClient(client)

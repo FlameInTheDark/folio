@@ -1,0 +1,66 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$FOLIO_DOMAIN} {
+	encode zstd gzip
+
+	log {
+		output stdout
+		format console
+	}
+
+	@health path /healthz
+	handle @health {
+		respond "ok" 200
+	}
+
+	@kratos path /self-service/* /sessions/* /.well-known/ory/*
+	handle @kratos {
+		reverse_proxy kratos:4433
+	}
+
+	@chat_stream path /api/v1/chat/messages
+	handle @chat_stream {
+		reverse_proxy backend:8080 {
+			flush_interval -1
+		}
+	}
+
+	@notification_stream path /api/v1/notifications/stream
+	handle @notification_stream {
+		reverse_proxy backend:8080 {
+			flush_interval -1
+		}
+	}
+
+	@api path /api/v1 /api/v1/*
+	handle @api {
+		reverse_proxy backend:8080
+	}
+
+	@wopi path /wopi /wopi/*
+	handle @wopi {
+		reverse_proxy backend:8080
+	}
+
+	@webdav path /dav /dav/*
+	handle @webdav {
+		reverse_proxy backend:8081 {
+			flush_interval -1
+		}
+	}
+
+	@caldav path /caldav /caldav/* /.well-known/caldav
+	handle @caldav {
+		reverse_proxy backend:8081 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

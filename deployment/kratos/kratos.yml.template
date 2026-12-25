@@ -1,0 +1,105 @@
+# Rendered by the kratos-config one-shot service from deployment/.env.
+# Do not edit the rendered copy inside the container volume.
+
+log:
+  level: info
+  format: text
+
+serve:
+  public:
+    base_url: ${FOLIO_PUBLIC_URL}/
+    cors:
+      enabled: true
+      allowed_origins:
+      - ${FOLIO_PUBLIC_URL}
+      allowed_methods: [GET, POST, PUT, PATCH, DELETE]
+      allowed_headers: [Authorization, Cookie, Content-Type]
+      exposed_headers: [Content-Type, Set-Cookie]
+      allow_credentials: true
+  admin:
+    base_url: http://kratos:4434/
+
+selfservice:
+  default_browser_return_url: ${FOLIO_PUBLIC_URL}/
+  allowed_return_urls:
+  - ${FOLIO_PUBLIC_URL}
+
+  methods:
+    password:
+      enabled: true
+    code:
+      enabled: true
+    totp:
+      enabled: true
+      config:
+        issuer: Folio
+
+  flows:
+    error:
+      ui_url: ${FOLIO_PUBLIC_URL}/error
+
+    settings:
+      ui_url: ${FOLIO_PUBLIC_URL}/settings
+      privileged_session_max_age: 15m
+      required_aal: highest_available
+
+    recovery:
+      enabled: true
+      ui_url: ${FOLIO_PUBLIC_URL}/recovery
+      use: code
+
+    verification:
+      enabled: true
+      ui_url: ${FOLIO_PUBLIC_URL}/verification
+      use: code
+
+    logout:
+      after:
+        default_browser_return_url: ${FOLIO_PUBLIC_URL}/login
+
+    login:
+      ui_url: ${FOLIO_PUBLIC_URL}/login
+      lifespan: 10m
+
+    registration:
+      ui_url: ${FOLIO_PUBLIC_URL}/registration
+      lifespan: 10m
+      after:
+        password:
+          hooks:
+          - hook: web_hook
+            config:
+              url: http://backend:8080/internal/kratos/after-registration
+              method: POST
+              body: file:///etc/config/kratos/after-registration.jsonnet
+              response:
+                ignore: false
+                parse: false
+              auth:
+                type: api_key
+                config:
+                  name: X-Webhook-Secret
+                  value: ${KRATOS_WEBHOOK_SECRET}
+                  in: header
+
+session:
+  lifespan: 720h
+
+identity:
+  default_schema_id: default
+  schemas:
+  - id: default
+    url: file:///etc/config/kratos/identity.schema.json
+
+courier:
+  smtp:
+    from_address: ${SMTP_FROM_ADDRESS}
+    from_name: ${SMTP_FROM_NAME}
+
+secrets:
+  cookie:
+  - "${KRATOS_COOKIE_SECRET}"
+  cipher:
+  - "${KRATOS_CIPHER_SECRET}"
+  pagination:
+  - "${KRATOS_PAGINATION_SECRET}"
