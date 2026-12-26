@@ -2,13 +2,18 @@ package filesearch
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/ingest"
@@ -17,6 +22,11 @@ import (
 	"github.com/FlameInTheDark/folio/internal/vector"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const (
+	queryEmbeddingTTL = time.Hour
+	searchResultTTL   = 20 * time.Second
 )
 
 var (
@@ -93,15 +103,18 @@ type RetrieveResult struct {
 }
 
 type Service struct {
-	mu           sync.RWMutex
-	nodes        *nodes.Queries
-	files        *dbfiles.Queries
-	embedder     llm.Embedding
-	vectors      vector.Storage
-	minScore     float64
-	scoreRatio   float64
-	enabled      bool
-	processMedia bool
+	mu             sync.RWMutex
+	nodes          *nodes.Queries
+	files          *dbfiles.Queries
+	embedder       llm.Embedding
+	vectors        vector.Storage
+	minScore       float64
+	scoreRatio     float64
+	enabled        bool
+	processMedia   bool
+	cache          *cache.Cache
+	embeddingModel string
+	embeddingDims  int
 }
 
 func New(
@@ -160,6 +173,70 @@ func (s *Service) SetThresholds(minScore, scoreRatio float64) {
 	s.scoreRatio = scoreRatio
 }
 
+func (s *Service) SetCache(c *cache.Cache) {
+	if s != nil {
+		s.mu.Lock()
+		s.cache = c
+		s.mu.Unlock()
+	}
+}
+
+func (s *Service) SetEmbeddingConfig(model string, dims int) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.embeddingModel = model
+	s.embeddingDims = dims
+	s.mu.Unlock()
+}
+
+func (s *Service) embeddingIdentity() (string, int) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.embeddingModel, s.embeddingDims
+}
+
+func (s *Service) embedInputs(ctx context.Context, embedder llm.Embedding, inputs []llm.EmbedInput) ([][]float32, error) {
+	model, dims := s.embeddingIdentity()
+	cacheStore := s.cache
+	if cacheStore == nil {
+		return embedder.Embed(ctx, inputs)
+	}
+	h := sha256.New()
+	for _, input := range inputs {
+		_, _ = h.Write([]byte(input.Text))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(input.MediaKind))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write(input.Media)
+		_, _ = h.Write([]byte{0})
+	}
+	key := "embed:inputs:" + cache.HashString(model, strconv.Itoa(dims), hex.EncodeToString(h.Sum(nil)))
+	return cache.GetOrLoad(ctx, cacheStore, key, queryEmbeddingTTL, func(ctx context.Context) ([][]float32, error) {
+		return embedder.Embed(ctx, inputs)
+	})
+}
+
+func requestCacheHash(req Request) string {
+	h := sha256.New()
+	write := func(value string) { _, _ = h.Write([]byte(value)); _, _ = h.Write([]byte{0}) }
+	write(req.Query)
+	write(strconv.Itoa(req.Limit))
+	if req.FolderID != nil {
+		write(fmt.Sprintf("folder:%d", *req.FolderID))
+	}
+	if req.FileID != nil {
+		write(fmt.Sprintf("file:%d", *req.FileID))
+	}
+	if req.Reference != nil {
+		write(req.Reference.Name)
+		write(req.Reference.MimeType)
+		_, _ = h.Write(req.Reference.Data)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 func (s *Service) runtimeConfig() (llm.Embedding, vector.Storage, float64, float64, bool, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -175,6 +252,23 @@ func (s *Service) Available() bool {
 }
 
 func (s *Service) Search(ctx context.Context, req Request) (Result, error) {
+	if s == nil {
+		return Result{}, ErrAIUnavailable
+	}
+	s.mu.RLock()
+	cacheStore := s.cache
+	s.mu.RUnlock()
+	if cacheStore == nil {
+		return s.searchUncached(ctx, req)
+	}
+	version := cacheStore.Version(ctx, cache.SearchIndexVersionKey)
+	key := fmt.Sprintf("search:result:%d:%d:%d:%s", version, req.UserID, req.Limit, requestCacheHash(req))
+	return cache.GetOrLoad(ctx, cacheStore, key, searchResultTTL, func(ctx context.Context) (Result, error) {
+		return s.searchUncached(ctx, req)
+	})
+}
+
+func (s *Service) searchUncached(ctx context.Context, req Request) (Result, error) {
 	started := time.Now()
 	if s == nil {
 		return Result{}, ErrAIUnavailable
@@ -210,7 +304,7 @@ func (s *Service) Search(ctx context.Context, req Request) (Result, error) {
 	queryVectors := make([][]float32, 0, 5)
 	if text != "" {
 		queryText := "task: search result | query: " + text
-		vectors, embedErr := embedder.Embed(ctx, []llm.EmbedInput{{Text: queryText}})
+		vectors, embedErr := s.embedInputs(ctx, embedder, []llm.EmbedInput{{Text: queryText}})
 		if embedErr != nil || len(vectors) == 0 {
 			return Result{}, ErrUnableToEmbed
 		}
@@ -231,7 +325,7 @@ func (s *Service) Search(ctx context.Context, req Request) (Result, error) {
 				return Result{}, ErrReferenceInvalid
 			}
 		}
-		vectors, embedErr := embedder.Embed(ctx, inputs)
+		vectors, embedErr := s.embedInputs(ctx, embedder, inputs)
 		if embedErr != nil || len(vectors) != len(inputs) || len(vectors) == 0 {
 			return Result{}, ErrUnableToEmbed
 		}
@@ -478,6 +572,23 @@ func (s *Service) resolveScope(ctx context.Context, req Request) (searchScope, e
 // current file version and ACLs, and keeps multiple passages from the same
 // file so answers can be grounded in complete context.
 func (s *Service) Retrieve(ctx context.Context, req Request) (RetrieveResult, error) {
+	if s == nil {
+		return RetrieveResult{}, ErrAIUnavailable
+	}
+	s.mu.RLock()
+	cacheStore := s.cache
+	s.mu.RUnlock()
+	if cacheStore == nil {
+		return s.retrieveUncached(ctx, req)
+	}
+	version := cacheStore.Version(ctx, cache.SearchIndexVersionKey)
+	key := fmt.Sprintf("search:retrieve:%d:%d:%d:%s", version, req.UserID, req.Limit, requestCacheHash(req))
+	return cache.GetOrLoad(ctx, cacheStore, key, searchResultTTL, func(ctx context.Context) (RetrieveResult, error) {
+		return s.retrieveUncached(ctx, req)
+	})
+}
+
+func (s *Service) retrieveUncached(ctx context.Context, req Request) (RetrieveResult, error) {
 	started := time.Now()
 	if s == nil {
 		return RetrieveResult{}, ErrAIUnavailable
@@ -505,7 +616,7 @@ func (s *Service) Retrieve(ctx context.Context, req Request) (RetrieveResult, er
 		return RetrieveResult{Items: []Chunk{}, Total: 0, TookMS: time.Since(started).Milliseconds()}, nil
 	}
 
-	queryVectors, err := embedder.Embed(ctx, []llm.EmbedInput{{Text: "task: search result | query: " + text}})
+	queryVectors, err := s.embedInputs(ctx, embedder, []llm.EmbedInput{{Text: "task: search result | query: " + text}})
 	if err != nil || len(queryVectors) == 0 {
 		return RetrieveResult{}, ErrUnableToEmbed
 	}

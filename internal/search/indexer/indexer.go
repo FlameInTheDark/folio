@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/queue"
 	"github.com/FlameInTheDark/folio/internal/search"
@@ -57,6 +58,7 @@ type Indexer struct {
 	pollInterval time.Duration
 	batchSize    int
 	maxAttempts  int
+	cache        *cache.Cache
 }
 
 func New(pool *pgxpool.Pool, store storage.Storage, engine search.Engine, tasks queue.Queue) *Indexer {
@@ -68,6 +70,12 @@ func New(pool *pgxpool.Pool, store storage.Storage, engine search.Engine, tasks 
 		pollInterval: defaultPollInterval,
 		batchSize:    defaultBatchSize,
 		maxAttempts:  defaultMaxAttempts,
+	}
+}
+
+func (i *Indexer) SetCache(c *cache.Cache) {
+	if i != nil {
+		i.cache = c
 	}
 }
 
@@ -184,6 +192,9 @@ func (i *Indexer) processEvent(ctx context.Context, event files.Outbox) error {
 			if err := i.engine.Delete(ctx, event.AggregateID); err != nil {
 				return i.failEvent(ctx, event, err)
 			}
+			if i.cache != nil {
+				i.cache.Bump(ctx, cache.SearchIndexVersionKey)
+			}
 			return i.completeEvent(ctx, event)
 		}
 		return i.failEvent(ctx, event, err)
@@ -238,6 +249,9 @@ func (i *Indexer) processEvent(ctx context.Context, event files.Outbox) error {
 	}
 	if err := i.engine.Index(ctx, doc); err != nil {
 		return i.failEvent(ctx, event, err)
+	}
+	if i.cache != nil {
+		i.cache.Bump(ctx, cache.SearchIndexVersionKey)
 	}
 	return i.completeEvent(ctx, event)
 }

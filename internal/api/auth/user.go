@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/FlameInTheDark/folio/internal/admin"
+	"github.com/FlameInTheDark/folio/internal/cache"
 	"github.com/FlameInTheDark/folio/internal/database/users"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
@@ -25,8 +26,11 @@ const (
 // webhook and stores its snowflake ID and system-admin flag in the request locals.
 // It also enforces disabled accounts, session lifetime, and records whether MFA
 // is required for this request.
-func ResolveUser(store users.Querier, settings *admin.Service, kratosAdmin *KratosAdmin) fiber.Handler {
+func ResolveUser(store users.Querier, settings *admin.Service, kratosAdmin *KratosAdmin, cacheStore *cache.Cache) fiber.Handler {
 	return func(c fiber.Ctx) error {
+		if fiber.Locals[bool](c, authResolvedKey) {
+			return c.Next()
+		}
 		if IsShareLinkRequest(c) {
 			s := SessionFrom(c)
 			if s == nil || s.Identity == nil {
@@ -42,6 +46,12 @@ func ResolveUser(store users.Querier, settings *admin.Service, kratosAdmin *Krat
 			if err == nil && !user.DisabledAt.Valid {
 				c.Locals(userIDKey, user.ID)
 				c.Locals(systemAdminKey, user.SystemAdmin)
+				if credentialKey := credentialCacheKey(c); cacheStore != nil && credentialKey != "" {
+					cacheStore.SetJSON(ctx, authContextCacheKey(ctx, cacheStore, credentialKey), cachedAuthContext{
+						UserID:      user.ID,
+						SystemAdmin: user.SystemAdmin,
+					}, authCacheTTL)
+				}
 			}
 			return c.Next()
 		}
@@ -98,6 +108,14 @@ func ResolveUser(store users.Querier, settings *admin.Service, kratosAdmin *Krat
 		c.Locals(userIDKey, user.ID)
 		c.Locals(systemAdminKey, user.SystemAdmin)
 		c.Locals(mfaRequiredKey, mfaRequired)
+		c.Locals(authResolvedKey, true)
+		if credentialKey := credentialCacheKey(c); cacheStore != nil && credentialKey != "" {
+			cacheStore.SetJSON(ctx, authContextCacheKey(ctx, cacheStore, credentialKey), cachedAuthContext{
+				UserID:      user.ID,
+				SystemAdmin: user.SystemAdmin,
+				MFARequired: mfaRequired,
+			}, authCacheTTL)
+		}
 		return c.Next()
 	}
 }

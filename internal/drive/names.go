@@ -3,13 +3,16 @@ package drive
 import (
 	"context"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/ingest"
 	"github.com/jackc/pgx/v5"
@@ -67,7 +70,15 @@ func SplitTreePath(rel string) ([]string, error) {
 }
 
 func (s *Service) Root(ctx context.Context, userID int64) (nodes.Node, error) {
-	root, err := s.nodes.GetRootNode(ctx, userID)
+	var root nodes.Node
+	var err error
+	if s.cache != nil {
+		root, err = cache.GetOrLoad(ctx, s.cache, fmt.Sprintf("drive:root:%d", userID), 10*time.Minute, func(ctx context.Context) (nodes.Node, error) {
+			return s.nodes.GetRootNode(ctx, userID)
+		})
+	} else {
+		root, err = s.nodes.GetRootNode(ctx, userID)
+	}
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nodes.Node{}, httpError(http.StatusNotFound, "root not found")
@@ -102,6 +113,55 @@ func (s *Service) Resolve(ctx context.Context, userID int64, rel string) (nodes.
 			return nodes.Node{}, httpError(http.StatusNotFound, "not found")
 		}
 		n = child
+	}
+	return n, nil
+}
+
+// ResolveCached resolves a relative tree path using short-lived positive
+// path/node caches. It is intended for safe read paths such as WebDAV
+// PROPFIND/GET, not for writes.
+func (s *Service) ResolveCached(ctx context.Context, userID int64, rel string) (nodes.Node, error) {
+	parts, err := SplitTreePath(rel)
+	if err != nil {
+		return nodes.Node{}, err
+	}
+	n, err := s.Root(ctx, userID)
+	if err != nil {
+		return nodes.Node{}, err
+	}
+	prefix := ""
+	for _, part := range parts {
+		if n.Kind == nodes.NodeKindFile {
+			return nodes.Node{}, httpError(http.StatusNotFound, "not found")
+		}
+		if prefix == "" {
+			prefix = part
+		} else {
+			prefix = prefix + "/" + part
+		}
+		parentID := n.ID
+		name := part
+		load := func(ctx context.Context) (nodes.Node, error) {
+			child, err := s.nodes.GetChildByName(ctx, nodes.GetChildByNameParams{ParentID: parentID, Name: name})
+			if err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return nodes.Node{}, httpError(http.StatusNotFound, "not found")
+				}
+				return nodes.Node{}, unexpected(err, "resolve path")
+			}
+			if child.DeletedAt.Valid || child.OwnerID != userID {
+				return nodes.Node{}, httpError(http.StatusNotFound, "not found")
+			}
+			return child, nil
+		}
+		if s.cache != nil {
+			n, err = cache.GetOrLoad(ctx, s.cache, fmt.Sprintf("drive:path:%d:%s", userID, prefix), 5*time.Second, load)
+		} else {
+			n, err = load(ctx)
+		}
+		if err != nil {
+			return nodes.Node{}, err
+		}
 	}
 	return n, nil
 }

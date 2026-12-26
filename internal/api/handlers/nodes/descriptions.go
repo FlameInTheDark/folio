@@ -315,7 +315,7 @@ func (e *Entity) RegenerateAIDescription(c fiber.Ctx) error {
 	if err != nil {
 		return api.Error(c, fiber.StatusBadRequest, ErrInvalidNodeID)
 	}
-	node, status, message := e.ownFileNode(c.Context(), uid, id)
+	_, status, message := e.ownFileNode(c.Context(), uid, id)
 	if status != 0 {
 		return api.Error(c, status, message)
 	}
@@ -347,7 +347,7 @@ func (e *Entity) RegenerateAIDescription(c fiber.Ctx) error {
 	if err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetNode)
 	}
-	node, err = e.nodes.GetNode(c.Context(), id)
+	node, err := e.nodes.GetNode(c.Context(), id)
 	if err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetNode)
 	}

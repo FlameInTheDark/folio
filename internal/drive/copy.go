@@ -122,7 +122,6 @@ func (s *Service) Copy(ctx context.Context, userID int64, src nodes.Node, destPa
 
 		newIDs := make(map[int64]int64, len(subtree))
 		var totalBytes int64
-		var copyErr error
 		for _, old := range subtree {
 			isRoot := old.ID == lockedSrc.ID
 			if !isRoot && noRecursive && lockedSrc.Kind != nodes.NodeKindFile {
@@ -166,7 +165,6 @@ func (s *Service) Copy(ctx context.Context, userID int64, src nodes.Node, destPa
 			blobID := s.id.Generate().Int64()
 			newKey := blobKey(parent.OwnerID, blobID)
 			if err := s.storage.Copy(ctx, oldBlob.S3Key, newKey); err != nil {
-				copyErr = err
 				return err
 			}
 			copiedKeys = append(copiedKeys, newKey)
@@ -209,9 +207,6 @@ func (s *Service) Copy(ctx context.Context, userID int64, src nodes.Node, destPa
 				}
 				ingestEventIDs = append(ingestEventIDs, ingestID)
 			}
-		}
-		if copyErr != nil {
-			return copyErr
 		}
 		if totalBytes > 0 {
 			if err := fq.EnsureStorageUsage(ctx, parent.OwnerID); err != nil {

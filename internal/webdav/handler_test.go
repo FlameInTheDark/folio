@@ -63,7 +63,8 @@ func TestCredentialsTokenFormat(t *testing.T) {
 	if !strings.HasPrefix(token, "folio_dav_") || len(token) < 50 {
 		t.Fatalf("unexpected token format: %q", token)
 	}
-	if hashToken(token) != hashToken(token) || len(hashToken(token)) != 64 {
+	hash := hashToken(token)
+	if hash != hashToken(token) || len(hash) != 64 {
 		t.Fatal("hashToken should be deterministic SHA-256 hex")
 	}
 	if hashToken(token) == token {

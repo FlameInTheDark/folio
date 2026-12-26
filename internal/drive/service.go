@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	adminservice "github.com/FlameInTheDark/folio/internal/admin"
+	"github.com/FlameInTheDark/folio/internal/cache"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/nodelocks"
@@ -41,17 +41,6 @@ func httpError(status int, message string) error {
 	return &Error{Status: status, Message: message}
 }
 
-func wrapError(err error) error {
-	if err == nil {
-		return nil
-	}
-	var de *Error
-	if errors.As(err, &de) {
-		return de
-	}
-	return &Error{Status: http.StatusInternalServerError, Cause: err}
-}
-
 // StatusOf returns the HTTP status for an error.
 func StatusOf(err error) int {
 	var de *Error
@@ -73,6 +62,7 @@ type Service struct {
 	queue       queue.Queue
 	ingestQueue queue.Queue
 	id          *snowflake.Node
+	cache       *cache.Cache
 }
 
 func New(pool *pgxpool.Pool, store storage.Storage, tasks, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service) *Service {
@@ -93,6 +83,12 @@ func (s *Service) Files() *dbfiles.Queries {
 	return s.files
 }
 func (s *Service) Pool() *pgxpool.Pool { return s.pool }
+
+func (s *Service) SetCache(c *cache.Cache) {
+	if s != nil {
+		s.cache = c
+	}
+}
 
 type Policy struct {
 	Mode                 dbfiles.IngestMode
@@ -255,13 +251,6 @@ func (s *Service) hasForeignLock(ctx context.Context, q nodelocks.Querier, nodeI
 		}
 	}
 	return false, nil
-}
-
-func formatTime(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	return t.UTC().Format(time.RFC3339)
 }
 
 func unexpected(err error, action string) error {

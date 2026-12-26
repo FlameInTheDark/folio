@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/FlameInTheDark/folio/internal/llm"
-	"github.com/ollama/ollama/api"
 	"github.com/pkg/errors"
 )
 
@@ -17,7 +16,7 @@ import (
 type Provider struct {
 	baseURL string
 	apiKey  string
-	client  *api.Client
+	client  *Client
 	timeout time.Duration
 }
 
@@ -29,7 +28,7 @@ func NewProvider(ctx context.Context, cfg llm.ProviderConfig, timeout time.Durat
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	client := api.NewClient(ou, &http.Client{Timeout: timeout})
+	client := NewClient(ou, &http.Client{Timeout: timeout})
 	return &Provider{
 		baseURL: strings.TrimRight(cfg.BaseURL, "/"),
 		apiKey:  cfg.APIKey,
@@ -56,15 +55,11 @@ func (p *Provider) ListModels(ctx context.Context) ([]llm.Model, error) {
 	}
 	models := make([]llm.Model, 0, len(resp.Models))
 	for _, m := range resp.Models {
-		caps := make([]string, 0, len(m.Capabilities))
-		for _, capability := range m.Capabilities {
-			caps = append(caps, capability.String())
-		}
 		name := m.Name
 		if name == "" {
 			name = m.Model
 		}
-		models = append(models, llm.Model{Name: name, Capabilities: caps})
+		models = append(models, llm.Model{Name: name, Capabilities: append([]string(nil), m.Capabilities...)})
 	}
 	return models, nil
 }
@@ -116,10 +111,6 @@ func IsEmbeddingModel(m llm.Model) bool {
 }
 
 // CapabilityList is a helper kept for callers that want a stable copy.
-func CapabilityList(m api.ListModelResponse) []string {
-	caps := make([]string, 0, len(m.Capabilities))
-	for _, capability := range m.Capabilities {
-		caps = append(caps, capability.String())
-	}
-	return caps
+func CapabilityList(m ListModelResponse) []string {
+	return append([]string(nil), m.Capabilities...)
 }

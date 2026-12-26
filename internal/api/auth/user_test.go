@@ -46,7 +46,7 @@ func TestRequireSystemAdmin(t *testing.T) {
 			t.Fatalf("%s: %v", tc.path, err)
 		}
 		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if resp.StatusCode != tc.code {
 			t.Fatalf("%s status = %d, want %d", tc.path, resp.StatusCode, tc.code)
 		}

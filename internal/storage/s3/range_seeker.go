@@ -104,7 +104,7 @@ func (r *rangeSeeker) fetchRaw(rangeHeader string, maxBytes int64) ([]byte, *s3.
 	if err != nil {
 		return nil, nil, fmt.Errorf("unable to read object range: %w", err)
 	}
-	defer out.Body.Close()
+	defer func() { _ = out.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(out.Body, maxBytes+1))
 	if err != nil {
 		return nil, nil, fmt.Errorf("unable to read object range: %w", err)

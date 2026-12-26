@@ -3,11 +3,13 @@ package ingest
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	archivepkg "github.com/FlameInTheDark/folio/internal/archive"
+	"github.com/FlameInTheDark/folio/internal/cache"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/llm"
 	"github.com/FlameInTheDark/folio/internal/notifications"
@@ -61,6 +64,7 @@ type Ingester struct {
 	queue          queue.Queue
 	id             *snowflake.Node
 	model          string
+	embeddingDims  int
 	describerModel string
 	enabled        bool
 	processMedia   bool
@@ -71,6 +75,7 @@ type Ingester struct {
 	maxAttempts    int
 	notifier       *notifications.Service
 	archives       *archivepkg.Service
+	cache          *cache.Cache
 }
 
 func New(
@@ -106,6 +111,18 @@ func (i *Ingester) SetNotifier(service *notifications.Service) {
 	i.notifier = service
 }
 
+func (i *Ingester) SetCache(c *cache.Cache) {
+	if i == nil {
+		return
+	}
+	i.mu.Lock()
+	i.cache = c
+	i.mu.Unlock()
+	if i.archives != nil {
+		i.archives.SetCache(c)
+	}
+}
+
 func (i *Ingester) notifyIndexResult(ctx context.Context, data dbfiles.GetFileIngestDataRow, status string) {
 	i.mu.RLock()
 	notifier := i.notifier
@@ -138,12 +155,15 @@ func (i *Ingester) notifyIndexResult(ctx context.Context, data dbfiles.GetFileIn
 	}
 }
 
-func (i *Ingester) UpdateRuntime(embedder llm.Embedding, model string, enabled, processMedia bool, describer llm.Describer, describerModel string, vision, audio bool) {
+func (i *Ingester) UpdateRuntime(embedder llm.Embedding, model string, embeddingDims int, enabled, processMedia bool, describer llm.Describer, describerModel string, vision, audio bool) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.embedder = embedder
 	if strings.TrimSpace(model) != "" {
 		i.model = model
+	}
+	if embeddingDims > 0 {
+		i.embeddingDims = embeddingDims
 	}
 	i.describer = describer
 	i.describerModel = describerModel
@@ -157,6 +177,12 @@ func (i *Ingester) runtimeConfig() (llm.Embedding, string, bool, bool) {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	return i.embedder, i.model, i.enabled, i.processMedia
+}
+
+func (i *Ingester) embeddingCacheIdentity() (string, int, *cache.Cache) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.model, i.embeddingDims, i.cache
 }
 
 func (i *Ingester) descriptionConfig() (llm.Describer, string, bool, bool) {
@@ -308,6 +334,7 @@ func (i *Ingester) processEvent(ctx context.Context, event dbfiles.Outbox) error
 			if err := i.files.DeleteChunksForFile(ctx, event.AggregateID); err != nil {
 				return i.failEvent(ctx, event, err)
 			}
+			i.bumpSearchIndex(ctx)
 			return i.completeEvent(ctx, event)
 		}
 		return i.failEvent(ctx, event, err)
@@ -330,12 +357,14 @@ func (i *Ingester) processEvent(ctx context.Context, event dbfiles.Outbox) error
 			}
 			_ = i.files.MarkFileVersionSkipped(ctx, data.VersionID)
 			i.notifyIndexResult(ctx, data, "skipped")
+			i.bumpSearchIndex(ctx)
 			return i.completeEvent(ctx, event)
 		default:
 			_ = i.files.SetFileVersionIndexStatus(ctx, dbfiles.SetFileVersionIndexStatusParams{
 				ID:     data.VersionID,
 				Status: dbfiles.IndexStatusFailed,
 			})
+			i.bumpSearchIndex(ctx)
 			i.notifyIndexResult(ctx, data, "failed")
 			return i.failEvent(ctx, event, err)
 		}
@@ -343,13 +372,21 @@ func (i *Ingester) processEvent(ctx context.Context, event dbfiles.Outbox) error
 	if count == 0 {
 		_ = i.files.MarkFileVersionSkipped(ctx, data.VersionID)
 		i.notifyIndexResult(ctx, data, "skipped")
+		i.bumpSearchIndex(ctx)
 		return i.completeEvent(ctx, event)
 	}
 	if err := i.files.MarkFileVersionIndexed(ctx, data.VersionID); err != nil {
 		return i.failEvent(ctx, event, err)
 	}
+	i.bumpSearchIndex(ctx)
 	i.notifyIndexResult(ctx, data, "indexed")
 	return i.completeEvent(ctx, event)
+}
+
+func (i *Ingester) bumpSearchIndex(ctx context.Context) {
+	if i != nil && i.cache != nil {
+		i.cache.Bump(ctx, cache.SearchIndexVersionKey)
+	}
 }
 
 type pendingChunk struct {
@@ -415,6 +452,7 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 	archiveService := i.archives
 	if archiveService == nil {
 		archiveService = archivepkg.NewService(i.storage)
+		archiveService.SetCache(i.cache)
 	}
 	archiveFormat := archivepkg.DetectFormat(data.Name, mimeType)
 
@@ -578,9 +616,8 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		}
 	}
 	if len(chunks) > 0 && effectiveGenerate && !hasValidAI {
-		updated, generated, genErr := i.generateDescription(ctx, data, chunks, cfg, desc, descExists)
+		updated, _, genErr := i.generateDescription(ctx, data, chunks, cfg, desc, descExists)
 		desc = updated
-		descExists = descExists || generated
 		if genErr != nil {
 			slog.Warn("file description generation failed", slog.Int64("node_id", data.ID), slog.String("error", genErr.Error()))
 		}
@@ -623,22 +660,8 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		return 0, nil
 	}
 
-	for start := 0; start < len(chunks); start += embedBatchSize {
-		end := min(start+embedBatchSize, len(chunks))
-		inputs := make([]llm.EmbedInput, 0, end-start)
-		for _, chunk := range chunks[start:end] {
-			inputs = append(inputs, chunk.Input)
-		}
-		vectors, err := embedder.Embed(ctx, inputs)
-		if err != nil {
-			return 0, err
-		}
-		if len(vectors) != len(inputs) {
-			return 0, errors.New("embedding provider returned an unexpected number of vectors")
-		}
-		for offset := range inputs {
-			chunks[start+offset].Vector = vectors[offset]
-		}
+	if err := i.embedPendingChunks(ctx, embedder, model, chunks); err != nil {
+		return 0, err
 	}
 
 	for index := range chunks {
@@ -683,6 +706,95 @@ func (i *Ingester) ingestFile(ctx context.Context, data dbfiles.GetFileIngestDat
 		return 0, err
 	}
 	return len(chunks), nil
+}
+
+func (i *Ingester) embedPendingChunks(ctx context.Context, embedder llm.Embedding, model string, chunks []pendingChunk) error {
+	modelName, dims, cacheStore := i.embeddingCacheIdentity()
+	if cacheStore == nil {
+		for start := 0; start < len(chunks); start += embedBatchSize {
+			end := min(start+embedBatchSize, len(chunks))
+			inputs := make([]llm.EmbedInput, 0, end-start)
+			for _, chunk := range chunks[start:end] {
+				inputs = append(inputs, chunk.Input)
+			}
+			vectors, err := embedder.Embed(ctx, inputs)
+			if err != nil {
+				return err
+			}
+			if len(vectors) != len(inputs) {
+				return errors.New("embedding provider returned an unexpected number of vectors")
+			}
+			for offset := range inputs {
+				chunks[start+offset].Vector = vectors[offset]
+			}
+		}
+		return nil
+	}
+	if modelName == "" {
+		modelName = model
+	}
+	for start := 0; start < len(chunks); start += embedBatchSize {
+		end := min(start+embedBatchSize, len(chunks))
+		missingInputs := make([]llm.EmbedInput, 0, end-start)
+		missingIndexes := make([]int, 0, end-start)
+		missingKeys := make([]string, 0, end-start)
+		for index := start; index < end; index++ {
+			key := chunkEmbeddingKey(modelName, dims, chunks[index].Input)
+			if raw, ok := cacheStore.Get(ctx, key); ok {
+				if vector, ok := decodeVector(raw); ok && (dims <= 0 || len(vector) == dims) {
+					chunks[index].Vector = vector
+					continue
+				}
+			}
+			missingInputs = append(missingInputs, chunks[index].Input)
+			missingIndexes = append(missingIndexes, index)
+			missingKeys = append(missingKeys, key)
+		}
+		if len(missingInputs) == 0 {
+			continue
+		}
+		vectors, err := embedder.Embed(ctx, missingInputs)
+		if err != nil {
+			return err
+		}
+		if len(vectors) != len(missingInputs) {
+			return errors.New("embedding provider returned an unexpected number of vectors")
+		}
+		for offset, vector := range vectors {
+			chunks[missingIndexes[offset]].Vector = vector
+			cacheStore.Set(ctx, missingKeys[offset], encodeVector(vector), 12*time.Hour)
+		}
+	}
+	return nil
+}
+
+func encodeVector(vector []float32) []byte {
+	raw := make([]byte, len(vector)*4)
+	for index, value := range vector {
+		binary.LittleEndian.PutUint32(raw[index*4:], math.Float32bits(value))
+	}
+	return raw
+}
+
+func decodeVector(raw []byte) ([]float32, bool) {
+	if len(raw) == 0 || len(raw)%4 != 0 {
+		return nil, false
+	}
+	vector := make([]float32, len(raw)/4)
+	for index := range vector {
+		vector[index] = math.Float32frombits(binary.LittleEndian.Uint32(raw[index*4:]))
+	}
+	return vector, true
+}
+
+func chunkEmbeddingKey(model string, dims int, input llm.EmbedInput) string {
+	h := sha256.New()
+	_, _ = h.Write([]byte(input.Text))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(input.MediaKind))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write(input.Media)
+	return "embed:chunk:" + cache.HashString(model, strconv.Itoa(dims), hex.EncodeToString(h.Sum(nil)))
 }
 
 func archiveStructureChunks(name, text string, cfg ProfileConfig) []pendingChunk {

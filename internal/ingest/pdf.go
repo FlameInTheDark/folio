@@ -227,7 +227,7 @@ func renderPDFPage(ctx context.Context, data []byte, page int) ([]byte, error) {
 			return nil, errors.Wrap(err, "unable to create pdf render directory")
 		}
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	prefix := filepath.Join(dir, fmt.Sprintf("render-%d", page))
 	cmd := exec.CommandContext(ctx, "pdftoppm",
 		"-jpeg",

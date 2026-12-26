@@ -430,7 +430,7 @@ func (s *Service) Mkdir(ctx context.Context, userID int64, parentID int64, name 
 			}
 		}
 		existing, err := nq.GetChildByName(ctx, nodes.GetChildByNameParams{ParentID: parentID, Name: name})
-		if err == nil && existing.DeletedAt.Valid == false {
+		if err == nil && !existing.DeletedAt.Valid {
 			return httpError(http.StatusMethodNotAllowed, "a file or folder with this name already exists")
 		}
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {

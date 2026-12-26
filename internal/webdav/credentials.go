@@ -8,9 +8,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	dbwebdav "github.com/FlameInTheDark/folio/internal/database/webdav"
 	"github.com/bwmarrin/snowflake"
 	"github.com/jackc/pgx/v5"
@@ -40,12 +43,21 @@ type AuthPrincipal struct {
 }
 
 type CredentialStore struct {
-	q  *dbwebdav.Queries
-	id *snowflake.Node
+	q       *dbwebdav.Queries
+	id      *snowflake.Node
+	cache   *cache.Cache
+	touchMu sync.Mutex
+	touched map[int64]time.Time
 }
 
 func NewCredentialStore(pool *pgxpool.Pool, id *snowflake.Node) *CredentialStore {
-	return &CredentialStore{q: dbwebdav.New(pool), id: id}
+	return &CredentialStore{q: dbwebdav.New(pool), id: id, touched: make(map[int64]time.Time)}
+}
+
+func (s *CredentialStore) SetCache(c *cache.Cache) {
+	if s != nil {
+		s.cache = c
+	}
 }
 
 func credentialFromRow(id int64, label string, readOnly bool, createdAt, lastUsedAt pgtype.Timestamptz) Credential {
@@ -117,7 +129,27 @@ func (s *CredentialStore) Delete(ctx context.Context, userID, id int64) (bool, e
 	if err != nil {
 		return false, err
 	}
+	if affected > 0 && s.cache != nil {
+		s.cache.Bump(ctx, cache.WebDAVCredsVersionKey)
+	}
 	return affected > 0, nil
+}
+
+func (s *CredentialStore) touchLastUsed(ctx context.Context, credentialID int64) {
+	if credentialID <= 0 {
+		return
+	}
+	now := time.Now()
+	s.touchMu.Lock()
+	if last, ok := s.touched[credentialID]; ok && now.Sub(last) < 5*time.Minute {
+		s.touchMu.Unlock()
+		return
+	}
+	s.touched[credentialID] = now
+	s.touchMu.Unlock()
+	touchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	_ = s.q.TouchWebDAVCredentialLastUsed(touchCtx, credentialID)
 }
 
 // Authenticate validates an email + app password pair and returns the active
@@ -127,27 +159,44 @@ func (s *CredentialStore) Authenticate(ctx context.Context, email, password stri
 	if email == "" || password == "" {
 		return AuthPrincipal{}, ErrUnauthorized
 	}
-	row, err := s.q.AuthenticateWebDAVCredential(ctx, dbwebdav.AuthenticateWebDAVCredentialParams{
-		PasswordHash: hashToken(password),
-		Email:        email,
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+	passwordHash := hashToken(password)
+	load := func(ctx context.Context) (AuthPrincipal, error) {
+		row, err := s.q.AuthenticateWebDAVCredential(ctx, dbwebdav.AuthenticateWebDAVCredentialParams{
+			PasswordHash: passwordHash,
+			Email:        email,
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return AuthPrincipal{}, ErrUnauthorized
+			}
+			return AuthPrincipal{}, err
+		}
+		if row.DisabledAt.Valid {
 			return AuthPrincipal{}, ErrUnauthorized
 		}
+		return AuthPrincipal{
+			CredentialID: row.ID,
+			UserID:       row.UserID,
+			Email:        row.Email,
+			Name:         row.Name,
+			ReadOnly:     row.ReadOnly,
+		}, nil
+	}
+	if s.cache == nil {
+		principal, err := load(ctx)
+		if err == nil {
+			s.touchLastUsed(ctx, principal.CredentialID)
+		}
+		return principal, err
+	}
+	version := s.cache.Version(ctx, cache.WebDAVCredsVersionKey)
+	key := "webdav:auth:" + cache.HashString(strconv.FormatInt(version, 10), strings.ToLower(email), passwordHash)
+	principal, err := cache.GetOrLoad(ctx, s.cache, key, 5*time.Minute, load)
+	if err != nil {
 		return AuthPrincipal{}, err
 	}
-	if row.DisabledAt.Valid {
-		return AuthPrincipal{}, ErrUnauthorized
-	}
-	_ = s.q.TouchWebDAVCredentialLastUsed(ctx, row.ID)
-	return AuthPrincipal{
-		CredentialID: row.ID,
-		UserID:       row.UserID,
-		Email:        row.Email,
-		Name:         row.Name,
-		ReadOnly:     row.ReadOnly,
-	}, nil
+	s.touchLastUsed(ctx, principal.CredentialID)
+	return principal, nil
 }
 
 func writeUnauthorized(w http.ResponseWriter) {

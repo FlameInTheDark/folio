@@ -52,10 +52,7 @@ func extractVideoMedia(ctx context.Context, name string, data []byte, cfg Profil
 			}
 			page := int32(index)
 			timestamp := frame.TimestampSeconds
-			label := strconv.FormatFloat(timestamp, 'f', 1, 64)
-			if strings.HasSuffix(label, ".0") {
-				label = strings.TrimSuffix(label, ".0")
-			}
+			label := strings.TrimSuffix(strconv.FormatFloat(timestamp, 'f', 1, 64), ".0")
 			text := fmt.Sprintf("title: %s | text: video frame at %ss", name, label)
 			inputs = append(inputs, mediaInput{
 				Kind:             "image",

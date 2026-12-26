@@ -2,6 +2,7 @@ package nodes
 
 import (
 	adminservice "github.com/FlameInTheDark/folio/internal/admin"
+	"github.com/FlameInTheDark/folio/internal/cache"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/notifications"
@@ -22,6 +23,7 @@ type Entity struct {
 	ingestQueue queue.Queue
 	id          *snowflake.Node
 	notifier    *notifications.Service
+	cache       *cache.Cache
 }
 
 func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service) *Entity {
@@ -39,6 +41,10 @@ func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks 
 
 func (e *Entity) SetNotifications(service *notifications.Service) {
 	e.notifier = service
+}
+
+func (e *Entity) SetCache(c *cache.Cache) {
+	e.cache = c
 }
 
 func (e *Entity) Name() string {

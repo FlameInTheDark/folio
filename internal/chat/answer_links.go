@@ -9,8 +9,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/FlameInTheDark/folio/internal/database/nodes"
 )
 
 type pathLinkTarget struct {
@@ -62,7 +60,7 @@ func (s *Service) answerLinkTargets(ctx context.Context, userID int64, state *re
 	}
 	targets := make([]pathLinkTarget, 0, len(ids))
 	for _, id := range ids {
-		allowed, err := s.nodes.CanReadNode(ctx, nodes.CanReadNodeParams{NodeID: id, UserID: userID})
+		allowed, err := s.canReadNode(ctx, id, userID)
 		if err != nil || !allowed {
 			continue
 		}
@@ -138,7 +136,7 @@ func normalizeExistingPathLinks(answer string, byPath map[string]pathLinkTarget)
 			continue
 		}
 		b.WriteString(answer[last:match[0]])
-		b.WriteString(fmt.Sprintf("[%s](folio://breadcrumb/%d)", target.Path, target.ID))
+		_, _ = fmt.Fprintf(&b, "[%s](folio://breadcrumb/%d)", target.Path, target.ID)
 		last = match[1]
 	}
 	if last == 0 {

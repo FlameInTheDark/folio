@@ -105,7 +105,7 @@ func (h *Handler) enhancePropfind(ctx context.Context, userID int64, body []byte
 		if !isCollection {
 			return block
 		}
-		node, _, _, err := fs.statNode(ctx, userID, href)
+		node, _, _, err := fs.statNode(ctx, userID, href, true)
 		if err != nil {
 			return block
 		}

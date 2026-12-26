@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 )
 
@@ -26,47 +28,60 @@ func (s *Service) pathInfoForNode(ctx context.Context, userID, nodeID int64) nod
 	if s == nil || s.nodes == nil {
 		return nodePathInfo{Crumbs: []map[string]any{}}
 	}
-	node, err := s.nodes.GetNode(ctx, nodeID)
-	if err != nil {
-		return info
-	}
-	rows, err := s.nodes.ListAncestors(ctx, nodeID)
-	if err != nil || len(rows) == 0 {
-		rows = []nodes.ListAncestorsRow{{ID: node.ID, Name: node.Name, Kind: node.Kind, Path: node.Path}}
-	}
-	shared := node.OwnerID != userID
-	if shared {
-		if shareRoot, err := s.nodes.FindShareRoot(ctx, nodes.FindShareRootParams{NodeID: nodeID, UserID: userID}); err == nil {
-			for i, row := range rows {
-				if row.ID == shareRoot {
-					rows = rows[i:]
-					break
+	load := func(ctx context.Context) (nodePathInfo, error) {
+		result := info
+		node, err := s.getNode(ctx, nodeID)
+		if err != nil {
+			return result, nil
+		}
+		rows, err := s.ancestors(ctx, nodeID)
+		if err != nil || len(rows) == 0 {
+			rows = []nodes.ListAncestorsRow{{ID: node.ID, Name: node.Name, Kind: node.Kind, Path: node.Path}}
+		}
+		shared := node.OwnerID != userID
+		if shared {
+			if shareRoot, err := s.findShareRoot(ctx, nodeID, userID); err == nil {
+				for i, row := range rows {
+					if row.ID == shareRoot {
+						rows = rows[i:]
+						break
+					}
 				}
 			}
 		}
-	}
-	parts := make([]string, 0, len(rows)+1)
-	crumbs := make([]map[string]any, 0, len(rows))
-	if shared {
-		parts = append(parts, "Shared with me")
-	}
-	for _, row := range rows {
-		name := row.Name
-		if row.Kind == nodes.NodeKindRoot {
-			if shared {
-				name = "Shared with me"
-			} else {
-				name = "My files"
-			}
+		parts := make([]string, 0, len(rows)+1)
+		crumbs := make([]map[string]any, 0, len(rows))
+		if shared {
+			parts = append(parts, "Shared with me")
 		}
-		parts = append(parts, name)
-		crumbs = append(crumbs, map[string]any{
-			"name": name,
-			"kind": string(row.Kind),
-		})
+		for _, row := range rows {
+			name := row.Name
+			if row.Kind == nodes.NodeKindRoot {
+				if shared {
+					name = "Shared with me"
+				} else {
+					name = "My files"
+				}
+			}
+			parts = append(parts, name)
+			crumbs = append(crumbs, map[string]any{
+				"name": name,
+				"kind": string(row.Kind),
+			})
+		}
+		result.Path = strings.Join(parts, " / ")
+		result.Crumbs = crumbs
+		return result, nil
 	}
-	info.Path = strings.Join(parts, " / ")
-	info.Crumbs = crumbs
+	key := fmt.Sprintf("chat:path:%d:%d", userID, nodeID)
+	if s.cache != nil {
+		if cached, err := cache.GetOrLoad(ctx, s.cache, key, time.Minute, load); err == nil {
+			return cached
+		}
+	}
+	if loaded, err := load(ctx); err == nil {
+		return loaded
+	}
 	return info
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	notifdb "github.com/FlameInTheDark/folio/internal/database/notifications"
 	dbsettings "github.com/FlameInTheDark/folio/internal/database/settings"
 	"github.com/FlameInTheDark/folio/internal/userprefs"
@@ -46,17 +47,26 @@ type Service struct {
 	pool     *pgxpool.Pool
 	q        *notifdb.Queries
 	settings *dbsettings.Queries
+	prefs    *userprefs.Store
 	id       *snowflake.Node
 	hub      *Hub
 }
 
 func NewService(pool *pgxpool.Pool, id *snowflake.Node) *Service {
+	settings := dbsettings.New(pool)
 	return &Service{
 		pool:     pool,
 		q:        notifdb.New(pool),
-		settings: dbsettings.New(pool),
+		settings: settings,
+		prefs:    userprefs.NewStore(settings, nil),
 		id:       id,
 		hub:      NewHub(),
+	}
+}
+
+func (s *Service) SetCache(c *cache.Cache) {
+	if s != nil && s.prefs != nil {
+		s.prefs.SetCache(c)
 	}
 }
 
@@ -77,6 +87,9 @@ func (s *Service) Queries() *notifdb.Queries {
 func (s *Service) UserPreferences(ctx context.Context, userID int64) userprefs.Settings {
 	if s == nil {
 		return userprefs.Defaults()
+	}
+	if s.prefs != nil {
+		return s.prefs.Parsed(ctx, userID)
 	}
 	row, err := s.settings.GetUserSettings(ctx, userID)
 	if err != nil {

@@ -28,6 +28,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/api/handlers/users"
 	webdavhandler "github.com/FlameInTheDark/folio/internal/api/handlers/webdav"
 	wopihandler "github.com/FlameInTheDark/folio/internal/api/handlers/wopi"
+	"github.com/FlameInTheDark/folio/internal/cache"
 	caldav "github.com/FlameInTheDark/folio/internal/caldav"
 	calendarservice "github.com/FlameInTheDark/folio/internal/calendar"
 	chatservice "github.com/FlameInTheDark/folio/internal/chat"
@@ -97,7 +98,7 @@ func main() {
 		slog.Error("opensearch connection error", slog.String("error", err.Error()))
 		return
 	}
-	defer searchEngine.Close()
+	defer func() { _ = searchEngine.Close() }()
 
 	taskQueue, err := keydb.New(ctx, keydb.Config{
 		Address:  cfg.KeyDB.Address,
@@ -109,7 +110,7 @@ func main() {
 		slog.Error("keydb connection error", slog.String("error", err.Error()))
 		return
 	}
-	defer taskQueue.Close()
+	defer func() { _ = taskQueue.Close() }()
 
 	ingestQueue, err := keydb.New(ctx, keydb.Config{
 		Address:  cfg.KeyDB.Address,
@@ -121,9 +122,18 @@ func main() {
 		slog.Error("ingest queue connection error", slog.String("error", err.Error()))
 		return
 	}
-	defer ingestQueue.Close()
+	defer func() { _ = ingestQueue.Close() }()
+
+	cacheStore, cacheErr := cache.New(ctx, cfg.KeyDB.Address, cfg.KeyDB.Password, cfg.KeyDB.DB)
+	if cacheErr != nil {
+		slog.Warn("cache unavailable; continuing without caching", slog.String("error", cacheErr.Error()))
+		cacheStore = nil
+	} else {
+		defer func() { _ = cacheStore.Close() }()
+	}
 
 	indexerService := indexer.New(db.Pool, storage, searchEngine, taskQueue)
+	indexerService.SetCache(cacheStore)
 	go indexerService.Run(ctx)
 
 	var vectors vector.Storage
@@ -176,6 +186,7 @@ func main() {
 		slog.Error("unable to initialize admin service", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
+	adminService.SetCache(cacheStore)
 
 	wopiTTL := time.Duration(cfg.WOPI.TokenTTLSeconds) * time.Second
 	if wopiTTL <= 0 {
@@ -191,8 +202,11 @@ func main() {
 	})
 
 	searchService := filesearch.New(db.Pool, nil, vectors, cfg.AISearch.MinScore, cfg.AISearch.ScoreRatio)
+	searchService.SetCache(cacheStore)
 	calendarService := calendarservice.New(db.Pool, node)
+	calendarService.SetCache(cacheStore)
 	notificationService := notificationservice.NewService(db.Pool, node)
+	notificationService.SetCache(cacheStore)
 	chatTimeout := time.Duration(cfg.Chat.RequestTimeoutSeconds) * time.Second
 	if chatTimeout <= 0 {
 		chatTimeout = 5 * time.Minute
@@ -229,6 +243,8 @@ func main() {
 		os.Exit(1)
 	}
 	adminService.InjectRuntime(aiRuntime)
+	aiRuntime.Ingester().SetCache(cacheStore)
+	aiRuntime.Chat().SetCache(cacheStore)
 	go aiRuntime.Ingester().Run(ctx)
 
 	chatService := aiRuntime.Chat()
@@ -248,7 +264,9 @@ func main() {
 	go notificationservice.NewScheduler(notificationService, calendarService).Run(ctx)
 
 	driveService := drive.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
+	driveService.SetCache(cacheStore)
 	webdavHandler := webdavsvc.NewHandler(db.Pool, driveService, adminService, node)
+	webdavHandler.Credentials().SetCache(cacheStore)
 	caldavHandler := caldav.NewHandler(calendarService, adminService, webdavHandler.Credentials())
 	davMux := http.NewServeMux()
 	davMux.Handle("/caldav", caldavHandler)
@@ -270,23 +288,29 @@ func main() {
 			AllowHeaders:     []string{"Content-Type", "Authorization"},
 			AllowCredentials: true,
 		}),
-		auth.RequireSession(kratos),
-		auth.ResolveUser(db.Users, adminService, kratosAdmin),
+		auth.RequireSession(kratos, cacheStore),
+		auth.ResolveUser(db.Users, adminService, kratosAdmin, cacheStore),
 		auth.RequireMFA(),
 	)
 	nodesEntity := nodes.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
 	nodesEntity.SetNotifications(notificationService)
+	nodesEntity.SetCache(cacheStore)
 	filesEntity := files.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
 	filesEntity.SetWOPI(wopiService)
 	filesEntity.SetNotifications(notificationService)
+	filesEntity.SetCache(cacheStore)
+	usersEntity := users.New(db.Pool)
+	usersEntity.SetCache(cacheStore)
+	searchEntity := searchhandler.New(db.Pool, searchEngine, searchService)
+	searchEntity.SetCache(cacheStore)
 	server.RegisterHandlers(
 		adminhandler.NewPublic(adminService),
 		adminhandler.New(adminService, kratosAdmin),
-		users.New(db.Pool),
+		usersEntity,
 		nodesEntity,
 		nodes.NewPublicShareLinkHandler(nodesEntity),
 		filesEntity,
-		searchhandler.New(db.Pool, searchEngine, searchService),
+		searchEntity,
 		chathandler.New(chatService),
 		notificationhandler.New(notificationService),
 		webdavhandler.New(db.Pool, adminService, webdavHandler.Credentials()),

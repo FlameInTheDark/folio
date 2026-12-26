@@ -2,14 +2,60 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	"github.com/gofiber/fiber/v3"
 	ory "github.com/ory/client-go"
 )
 
-const sessionKey = "kratos.session"
+const (
+	sessionKey      = "kratos.session"
+	authResolvedKey = "auth.resolved"
+	authCacheTTL    = 20 * time.Second
+)
+
+type cachedAuthContext struct {
+	UserID      int64 `json:"user_id"`
+	SystemAdmin bool  `json:"system_admin"`
+	MFARequired bool  `json:"mfa_required"`
+}
+
+func credentialCacheKey(c fiber.Ctx) string {
+	if token, ok := strings.CutPrefix(c.Get(fiber.HeaderAuthorization), "Bearer "); ok && token != "" {
+		return cache.HashString("bearer", token)
+	}
+	if cookie := c.Get(fiber.HeaderCookie); cookie != "" {
+		return cache.HashString("cookie", cookie)
+	}
+	return ""
+}
+
+func authContextCacheKey(ctx context.Context, cacheStore *cache.Cache, credentialKey string) string {
+	version := cacheStore.Version(ctx, cache.AuthGlobalVersionKey)
+	return fmt.Sprintf("auth:ctx:%d:%s", version, credentialKey)
+}
+
+func applyCachedAuth(c fiber.Ctx, cached cachedAuthContext) {
+	c.Locals(userIDKey, cached.UserID)
+	c.Locals(systemAdminKey, cached.SystemAdmin)
+	c.Locals(mfaRequiredKey, cached.MFARequired)
+	c.Locals(authResolvedKey, true)
+}
+
+func cachedAuthFrom(c fiber.Ctx, cacheStore *cache.Cache) (cachedAuthContext, bool) {
+	credentialKey := credentialCacheKey(c)
+	if cacheStore == nil || credentialKey == "" {
+		return cachedAuthContext{}, false
+	}
+	var cached cachedAuthContext
+	if !cacheStore.GetJSON(c.Context(), authContextCacheKey(c.Context(), cacheStore, credentialKey), &cached) || cached.UserID <= 0 {
+		return cachedAuthContext{}, false
+	}
+	return cached, true
+}
 
 func IsShareLinkRequest(c fiber.Ctx) bool {
 	if c.Method() != fiber.MethodGet && c.Method() != fiber.MethodHead {
@@ -63,9 +109,13 @@ func loadSession(k *ory.APIClient, c fiber.Ctx, ctx context.Context) (*ory.Sessi
 	return session, true
 }
 
-func RequireSession(k *ory.APIClient) fiber.Handler {
+func RequireSession(k *ory.APIClient, cacheStore *cache.Cache) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		if IsShareLinkRequest(c) {
+			if cached, ok := cachedAuthFrom(c, cacheStore); ok {
+				applyCachedAuth(c, cached)
+				return c.Next()
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			if session, ok := loadSession(k, c, ctx); ok {
 				c.Locals(sessionKey, session)
@@ -74,6 +124,10 @@ func RequireSession(k *ory.APIClient) fiber.Handler {
 			return c.Next()
 		}
 		if IsPublicRequest(c) {
+			return c.Next()
+		}
+		if cached, ok := cachedAuthFrom(c, cacheStore); ok {
+			applyCachedAuth(c, cached)
 			return c.Next()
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

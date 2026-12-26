@@ -147,7 +147,7 @@ func (e *Engine) Index(ctx context.Context, doc search.Document) error {
 		Index:  e.index,
 		ID:     strconv.FormatInt(doc.FileID, 10),
 		Body:   bytes.NewReader(body),
-		Params: &opensearchapi.IndexParams{Refresh: opensearchapi.RefreshTrue},
+		Params: &opensearchapi.IndexParams{Refresh: opensearchapi.RefreshFalse},
 	}); err != nil {
 		return errors.Wrap(err, "unable to index file document")
 	}
@@ -158,7 +158,7 @@ func (e *Engine) Delete(ctx context.Context, fileID int64) error {
 	resp, err := e.client.Doc.Delete(ctx, opensearchapi.DeleteReq{
 		Index:  e.index,
 		ID:     strconv.FormatInt(fileID, 10),
-		Params: &opensearchapi.DeleteParams{Refresh: opensearchapi.RefreshTrue},
+		Params: &opensearchapi.DeleteParams{Refresh: opensearchapi.RefreshFalse},
 	})
 	if err != nil {
 		if resp != nil && resp.Inspect().Response != nil && resp.Inspect().Response.StatusCode == http.StatusNotFound {

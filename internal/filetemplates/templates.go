@@ -91,9 +91,7 @@ func buildZip(entries []zipEntry) ([]byte, error) {
 				Name:               entry.name,
 				Method:             zip.Store,
 				CRC32:              crc32.ChecksumIEEE(data),
-				CompressedSize:     uint32(len(data)),
 				CompressedSize64:   uint64(len(data)),
-				UncompressedSize:   uint32(len(data)),
 				UncompressedSize64: uint64(len(data)),
 			}
 			w, err = zw.CreateRaw(header)

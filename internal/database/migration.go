@@ -20,7 +20,7 @@ func Migrate(pool *pgxpool.Pool) error {
 	}
 
 	db := stdlib.OpenDBFromPool(pool)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if err := goose.Up(db, "migrations"); err != nil {
 		return errors.Wrap(err, "unable to apply migrations")

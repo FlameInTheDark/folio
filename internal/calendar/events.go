@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	dbcalendar "github.com/FlameInTheDark/folio/internal/database/calendar"
 	"github.com/FlameInTheDark/folio/internal/userprefs"
 	"github.com/emersion/go-ical"
@@ -42,10 +43,6 @@ func cloneComponent(c *ical.Component) *ical.Component {
 		clone.Children = append(clone.Children, cloneComponent(child))
 	}
 	return clone
-}
-
-func cloneCalendar(cal *ical.Calendar) *ical.Calendar {
-	return &ical.Calendar{Component: cloneComponent(cal.Component)}
 }
 
 func eventTimezone(master *ical.Component, calendarTZ string) string {
@@ -186,7 +183,7 @@ func expandObject(obj EventObject, cal Calendar, rangeStart, rangeEnd time.Time,
 			end = start.Add(time.Hour)
 		}
 		if !start.Before(rangeEnd) || !end.After(rangeStart) {
-			if !(end.Equal(start) && !start.Before(rangeStart) && start.Before(rangeEnd)) {
+			if !end.Equal(start) || start.Before(rangeStart) || !start.Before(rangeEnd) {
 				return
 			}
 		}
@@ -308,6 +305,26 @@ func eventDetailFromObject(obj EventObject, cal Calendar) (EventDetail, error) {
 }
 
 func (s *Service) ListOccurrences(ctx context.Context, userID int64, calendarIDs []int64, start, end time.Time) ([]Occurrence, error) {
+	if s.cache == nil {
+		return s.listOccurrences(ctx, userID, calendarIDs, start, end)
+	}
+	idPart := "all"
+	if len(calendarIDs) > 0 {
+		ids := append([]int64(nil), calendarIDs...)
+		for i := 1; i < len(ids); i++ {
+			for j := i; j > 0 && ids[j] < ids[j-1]; j-- {
+				ids[j], ids[j-1] = ids[j-1], ids[j]
+			}
+		}
+		idPart = fmt.Sprint(ids)
+	}
+	key := fmt.Sprintf("calendar:occ:%d:%d:%s:%d:%d", userID, s.userVersion(ctx, userID), idPart, start.UTC().UnixNano(), end.UTC().UnixNano())
+	return cache.GetOrLoad(ctx, s.cache, key, calendarOccurrenceTTL, func(ctx context.Context) ([]Occurrence, error) {
+		return s.listOccurrences(ctx, userID, calendarIDs, start, end)
+	})
+}
+
+func (s *Service) listOccurrences(ctx context.Context, userID int64, calendarIDs []int64, start, end time.Time) ([]Occurrence, error) {
 	calendars, err := s.ListCalendars(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -317,6 +334,7 @@ func (s *Service) ListOccurrences(ctx context.Context, userID int64, calendarIDs
 		allowed[cal.ID] = cal
 	}
 	if len(calendarIDs) == 0 {
+		calendarIDs = make([]int64, 0, len(allowed))
 		for id := range allowed {
 			calendarIDs = append(calendarIDs, id)
 		}
@@ -656,7 +674,9 @@ func (s *Service) CreateEvent(ctx context.Context, userID, calendarID int64, pat
 
 func (s *Service) defaultReminders(ctx context.Context, userID int64, allDay bool) *[]Reminder {
 	prefs := userprefs.Defaults()
-	if s.settings != nil {
+	if s.prefs != nil {
+		prefs = s.prefs.Parsed(ctx, userID)
+	} else if s.settings != nil {
 		if row, err := s.settings.GetUserSettings(ctx, userID); err == nil {
 			prefs = userprefs.Parse(row.Settings)
 		}
@@ -1315,16 +1335,4 @@ func (s *Service) ValidateObjectData(cal Calendar, data []byte) error {
 	}
 	_, _, err = inspectCalendar(parsed, cal.Timezone, true)
 	return err
-}
-
-func (s *Service) getObjectForUser(ctx context.Context, userID, eventID int64) (EventObject, Calendar, error) {
-	obj, err := s.GetObjectByID(ctx, eventID)
-	if err != nil {
-		return EventObject{}, Calendar{}, err
-	}
-	cal, err := s.calendarAccess(ctx, userID, obj.CalendarID)
-	if err != nil {
-		return EventObject{}, Calendar{}, err
-	}
-	return obj, cal, nil
 }

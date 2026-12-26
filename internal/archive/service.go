@@ -3,22 +3,28 @@ package archive
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	"github.com/FlameInTheDark/folio/internal/storage"
 )
 
 var ErrRangeUnsupported = errors.New("storage does not support ranged reads")
 
-const defaultParseTimeout = 45 * time.Second
+const (
+	defaultParseTimeout = 45 * time.Second
+	archiveStructureTTL = 6 * time.Hour
+)
 
 type Service struct {
 	storage storage.Storage
 	limits  Limits
+	cache   *cache.Cache
 }
 
 func NewService(store storage.Storage) *Service {
@@ -27,6 +33,12 @@ func NewService(store storage.Storage) *Service {
 
 func (s *Service) SetLimits(limits Limits) {
 	s.limits = limits.normalized()
+}
+
+func (s *Service) SetCache(c *cache.Cache) {
+	if s != nil {
+		s.cache = c
+	}
 }
 
 // Structure reads and parses the archive structure directly from storage. Only
@@ -48,8 +60,25 @@ func (s *Service) Structure(ctx context.Context, storageKey, format string) (*St
 		ctx, cancel = context.WithTimeout(ctx, defaultParseTimeout)
 		defer cancel()
 	}
-
 	limits := s.limits.normalized()
+	if s.cache != nil {
+		key := fmt.Sprintf("archive:structure:%s:%s:%d:%d:%d:%d", storageKey, format, limits.MaxEntries, limits.MaxNameBytes, limits.MaxMetadataBytes, limits.MaxHeaderBytes)
+		structure, err := cache.GetOrLoad(ctx, s.cache, key, archiveStructureTTL, func(ctx context.Context) (Structure, error) {
+			parsed, err := s.parseStructure(ctx, storageKey, format, limits)
+			if err != nil {
+				return Structure{}, err
+			}
+			return *parsed, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		return &structure, nil
+	}
+	return s.parseStructure(ctx, storageKey, format, limits)
+}
+
+func (s *Service) parseStructure(ctx context.Context, storageKey, format string, limits Limits) (*Structure, error) {
 	var (
 		structure *Structure
 		err       error

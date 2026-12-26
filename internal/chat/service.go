@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	calendarservice "github.com/FlameInTheDark/folio/internal/calendar"
 	chatdb "github.com/FlameInTheDark/folio/internal/database/chat"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
@@ -28,8 +29,10 @@ import (
 	storageusage "github.com/FlameInTheDark/folio/internal/database/storageeusage"
 	userdb "github.com/FlameInTheDark/folio/internal/database/users"
 	"github.com/FlameInTheDark/folio/internal/filesearch"
+	"github.com/FlameInTheDark/folio/internal/nodecache"
 	searchengine "github.com/FlameInTheDark/folio/internal/search"
 	"github.com/FlameInTheDark/folio/internal/storage"
+	"github.com/FlameInTheDark/folio/internal/userprefs"
 )
 
 type Config struct {
@@ -106,6 +109,9 @@ type Service struct {
 	calendar      *calendarservice.Service
 	calendarOn    func(context.Context) bool
 	skills        []skillDefinition
+	cache         *cache.Cache
+	nodeCache     *nodecache.Store
+	prefs         *userprefs.Store
 }
 
 func New(
@@ -120,12 +126,13 @@ func New(
 	cfg Config,
 ) *Service {
 	cfg = normalizeConfig(cfg)
+	settingsQ := settings.New(pool)
 	s := &Service{
 		pool:       pool,
 		chatQ:      chatdb.New(pool),
 		nodes:      nodes.New(pool),
 		files:      dbfiles.New(pool),
-		settings:   settings.New(pool),
+		settings:   settingsQ,
 		storage:    storageusage.New(pool),
 		users:      userdb.New(pool),
 		blobs:      objects,
@@ -138,9 +145,49 @@ func New(
 		calendar:   calendar,
 		calendarOn: calendarOn,
 		skills:     loadEmbeddedSkills(),
+		prefs:      userprefs.NewStore(settingsQ, nil),
 	}
 	s.defineTools()
 	return s
+}
+
+func (s *Service) SetCache(c *cache.Cache) {
+	if s == nil {
+		return
+	}
+	s.cache = c
+	s.nodeCache = nodecache.New(s.nodes, c)
+	if s.prefs != nil {
+		s.prefs.SetCache(c)
+	}
+}
+
+func (s *Service) getNode(ctx context.Context, id int64) (nodes.Node, error) {
+	if s.nodeCache != nil {
+		return s.nodeCache.GetNode(ctx, id)
+	}
+	return s.nodes.GetNode(ctx, id)
+}
+
+func (s *Service) canReadNode(ctx context.Context, nodeID, userID int64) (bool, error) {
+	if s.nodeCache != nil {
+		return s.nodeCache.CanRead(ctx, nodeID, userID)
+	}
+	return s.nodes.CanReadNode(ctx, nodes.CanReadNodeParams{NodeID: nodeID, UserID: userID})
+}
+
+func (s *Service) ancestors(ctx context.Context, id int64) ([]nodes.ListAncestorsRow, error) {
+	if s.nodeCache != nil {
+		return s.nodeCache.Ancestors(ctx, id)
+	}
+	return s.nodes.ListAncestors(ctx, id)
+}
+
+func (s *Service) findShareRoot(ctx context.Context, nodeID, userID int64) (int64, error) {
+	if s.nodeCache != nil {
+		return s.nodeCache.FindShareRoot(ctx, nodeID, userID)
+	}
+	return s.nodes.FindShareRoot(ctx, nodes.FindShareRootParams{NodeID: nodeID, UserID: userID})
 }
 
 func (s *Service) config() Config {
@@ -236,7 +283,13 @@ func (s *Service) RecoverInterrupted(ctx context.Context) error {
 }
 
 func (s *Service) saveHistory(ctx context.Context, uid int64) (bool, error) {
-	row, err := s.settings.GetUserSettings(ctx, uid)
+	var row settings.UserSetting
+	var err error
+	if s.prefs != nil {
+		row, err = s.prefs.Row(ctx, uid)
+	} else {
+		row, err = s.settings.GetUserSettings(ctx, uid)
+	}
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return true, nil
@@ -777,7 +830,7 @@ func (s *Service) resolveScope(ctx context.Context, uid int64, folderID, fileID 
 	if id <= 0 {
 		return nil, nil, ErrBadRequest
 	}
-	node, err := s.nodes.GetNode(ctx, id)
+	node, err := s.getNode(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil, ErrScopeDenied
@@ -793,7 +846,7 @@ func (s *Service) resolveScope(ctx context.Context, uid int64, folderID, fileID 
 	if kind == "folder" && node.Kind == nodes.NodeKindFile {
 		return nil, nil, ErrScopeDenied
 	}
-	allowed, err := s.nodes.CanReadNode(ctx, nodes.CanReadNodeParams{NodeID: id, UserID: uid})
+	allowed, err := s.canReadNode(ctx, id, uid)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -829,7 +882,7 @@ func (r *PreparedChat) Execute(ctx context.Context, emit func(Event) error) erro
 		meta.Title = r.conversationTitle
 	}
 	if err := emit(Event{Name: "meta", Data: meta}); err != nil {
-		svc.finishRun(r, "cancelled", "", "", nil, nil, Usage{}, ctx)
+		_, _ = svc.finishRun(r, "cancelled", "", "", nil, nil, Usage{}, ctx)
 		return err
 	}
 

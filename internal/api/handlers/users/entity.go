@@ -1,6 +1,7 @@
 package users
 
 import (
+	"github.com/FlameInTheDark/folio/internal/cache"
 	chatdb "github.com/FlameInTheDark/folio/internal/database/chat"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/settings"
@@ -16,6 +17,7 @@ type Entity struct {
 	files    *dbfiles.Queries
 	chat     *chatdb.Queries
 	storage  *storageusage.Queries
+	cache    *cache.Cache
 }
 
 func New(pool *pgxpool.Pool) *Entity {
@@ -26,6 +28,10 @@ func New(pool *pgxpool.Pool) *Entity {
 		chat:     chatdb.New(pool),
 		storage:  storageusage.New(pool),
 	}
+}
+
+func (e *Entity) SetCache(c *cache.Cache) {
+	e.cache = c
 }
 
 func (e *Entity) Name() string {

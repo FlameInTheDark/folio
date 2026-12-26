@@ -230,7 +230,7 @@ func (p *Provider) InspectChatModel(ctx context.Context, modelName string) (llm.
 // It lets the active provider switch at runtime without restarting the backend.
 func (p *Provider) RegisterChatModel(ctx context.Context, g *genkit.Genkit, modelName string, info llm.ChatModelInfo) error {
 	if g == nil {
-		return errors.New("Genkit is not initialized")
+		return errors.New("genkit is not initialized")
 	}
 	modelName = p.bareModel(modelName)
 	if modelName == "" {
@@ -345,7 +345,7 @@ func (p *Provider) doJSONWithClient(ctx context.Context, client *http.Client, me
 	if err != nil {
 		return fmt.Errorf("unable to connect to provider: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return fmt.Errorf("unable to read provider response: %w", err)
@@ -389,14 +389,4 @@ func providerErrorMessage(status int, raw []byte) string {
 		return fmt.Sprintf("provider error (%d)", status)
 	}
 	return fmt.Sprintf("provider error (%d): %s", status, text)
-}
-
-func providerName(p *Provider) string {
-	if p.name != "" {
-		return p.name
-	}
-	if p.kind == llm.KindOpenRouter {
-		return "OpenRouter"
-	}
-	return "OpenAI-compatible provider"
 }

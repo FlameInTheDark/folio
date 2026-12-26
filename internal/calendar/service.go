@@ -10,23 +10,84 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	dbcalendar "github.com/FlameInTheDark/folio/internal/database/calendar"
 	dbsettings "github.com/FlameInTheDark/folio/internal/database/settings"
+	"github.com/FlameInTheDark/folio/internal/userprefs"
 	"github.com/bwmarrin/snowflake"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const (
+	calendarListTTL       = 45 * time.Second
+	defaultCalendarTTL    = 60 * time.Second
+	calendarOccurrenceTTL = 30 * time.Second
+)
+
 type Service struct {
 	pool     *pgxpool.Pool
 	q        *dbcalendar.Queries
 	settings *dbsettings.Queries
+	prefs    *userprefs.Store
+	cache    *cache.Cache
 	id       *snowflake.Node
 }
 
 func New(pool *pgxpool.Pool, id *snowflake.Node) *Service {
-	return &Service{pool: pool, q: dbcalendar.New(pool), settings: dbsettings.New(pool), id: id}
+	settings := dbsettings.New(pool)
+	return &Service{
+		pool:     pool,
+		q:        dbcalendar.New(pool),
+		settings: settings,
+		prefs:    userprefs.NewStore(settings, nil),
+		id:       id,
+	}
+}
+
+func (s *Service) SetCache(c *cache.Cache) {
+	if s == nil {
+		return
+	}
+	s.cache = c
+	if s.prefs != nil {
+		s.prefs.SetCache(c)
+	}
+}
+
+func (s *Service) userVersion(ctx context.Context, userID int64) int64 {
+	if s.cache == nil {
+		return 0
+	}
+	return s.cache.Version(ctx, fmt.Sprintf("calendar:gen:%d", userID))
+}
+
+func (s *Service) bumpUsers(ctx context.Context, userIDs ...int64) {
+	if s.cache == nil {
+		return
+	}
+	seen := make(map[int64]struct{}, len(userIDs))
+	for _, userID := range userIDs {
+		if userID <= 0 {
+			continue
+		}
+		if _, ok := seen[userID]; ok {
+			continue
+		}
+		seen[userID] = struct{}{}
+		s.cache.Bump(ctx, fmt.Sprintf("calendar:gen:%d", userID))
+	}
+}
+
+func (s *Service) bumpCalendarUsers(ctx context.Context, calendarID int64, extra ...int64) {
+	users := append([]int64(nil), extra...)
+	if calendarID > 0 {
+		if members, err := s.q.ListCalendarMemberIDs(ctx, calendarID); err == nil {
+			users = append(users, members...)
+		}
+	}
+	s.bumpUsers(ctx, users...)
 }
 
 func (s *Service) Pool() *pgxpool.Pool          { return s.pool }
@@ -130,55 +191,67 @@ func eventObjectFromRow(row dbcalendar.CalendarObject) EventObject {
 }
 
 func (s *Service) EnsureDefaultCalendar(ctx context.Context, userID int64) (Calendar, error) {
-	var calendarID int64
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1::bigint)`, userID); err != nil {
-			return err
+	load := func(ctx context.Context) (Calendar, error) {
+		if row, err := s.q.GetDefaultCalendarByOwner(ctx, userID); err == nil {
+			return s.calendarAccess(ctx, userID, row.ID)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return Calendar{}, err
 		}
-		row, err := q.GetDefaultCalendarByOwner(ctx, userID)
-		if err == nil {
-			calendarID = row.ID
-			return nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		uri := "personal"
-		for attempt := 0; attempt < 100; attempt++ {
-			candidate := uri
-			if attempt > 0 {
-				candidate = uri + "-" + strconv.Itoa(attempt+1)
-			}
-			if _, err := q.GetCalendarByOwnerURI(ctx, dbcalendar.GetCalendarByOwnerURIParams{OwnerID: userID, UriName: candidate}); errors.Is(err, pgx.ErrNoRows) {
-				uri = candidate
-				break
-			} else if err != nil {
+		var calendarID int64
+		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			q := s.q.WithTx(tx)
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1::bigint)`, userID); err != nil {
 				return err
 			}
-		}
-		created, err := q.CreateCalendar(ctx, dbcalendar.CreateCalendarParams{
-			ID:          s.id.Generate().Int64(),
-			OwnerID:     userID,
-			UriName:     uri,
-			Name:        "Personal",
-			Description: "",
-			Color:       DefaultPalette(0),
-			Timezone:    "UTC",
-			Transparent: false,
-			IsDefault:   true,
-			DeadProps:   json.RawMessage("{}"),
+			row, err := q.GetDefaultCalendarByOwner(ctx, userID)
+			if err == nil {
+				calendarID = row.ID
+				return nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			uri := "personal"
+			for attempt := 0; attempt < 100; attempt++ {
+				candidate := uri
+				if attempt > 0 {
+					candidate = uri + "-" + strconv.Itoa(attempt+1)
+				}
+				if _, err := q.GetCalendarByOwnerURI(ctx, dbcalendar.GetCalendarByOwnerURIParams{OwnerID: userID, UriName: candidate}); errors.Is(err, pgx.ErrNoRows) {
+					uri = candidate
+					break
+				} else if err != nil {
+					return err
+				}
+			}
+			created, err := q.CreateCalendar(ctx, dbcalendar.CreateCalendarParams{
+				ID:          s.id.Generate().Int64(),
+				OwnerID:     userID,
+				UriName:     uri,
+				Name:        "Personal",
+				Description: "",
+				Color:       DefaultPalette(0),
+				Timezone:    "UTC",
+				Transparent: false,
+				IsDefault:   true,
+				DeadProps:   json.RawMessage("{}"),
+			})
+			if err != nil {
+				return err
+			}
+			calendarID = created.ID
+			return nil
 		})
 		if err != nil {
-			return err
+			return Calendar{}, err
 		}
-		calendarID = created.ID
-		return nil
-	})
-	if err != nil {
-		return Calendar{}, err
+		return s.calendarAccess(ctx, userID, calendarID)
 	}
-	return s.calendarAccess(ctx, userID, calendarID)
+	if s.cache == nil {
+		return load(ctx)
+	}
+	key := fmt.Sprintf("calendar:default:%d:%d", userID, s.userVersion(ctx, userID))
+	return cache.GetOrLoad(ctx, s.cache, key, defaultCalendarTTL, load)
 }
 
 func (s *Service) calendarAccess(ctx context.Context, userID, calendarID int64) (Calendar, error) {
@@ -193,18 +266,25 @@ func (s *Service) calendarAccess(ctx context.Context, userID, calendarID int64) 
 }
 
 func (s *Service) ListCalendars(ctx context.Context, userID int64) ([]Calendar, error) {
-	if _, err := s.EnsureDefaultCalendar(ctx, userID); err != nil {
-		return nil, err
+	load := func(ctx context.Context) ([]Calendar, error) {
+		if _, err := s.EnsureDefaultCalendar(ctx, userID); err != nil {
+			return nil, err
+		}
+		rows, err := s.q.ListCalendarsForUser(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]Calendar, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, calendarFromListRow(row))
+		}
+		return out, nil
 	}
-	rows, err := s.q.ListCalendarsForUser(ctx, userID)
-	if err != nil {
-		return nil, err
+	if s.cache == nil {
+		return load(ctx)
 	}
-	out := make([]Calendar, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, calendarFromListRow(row))
-	}
-	return out, nil
+	key := fmt.Sprintf("calendar:list:%d:%d", userID, s.userVersion(ctx, userID))
+	return cache.GetOrLoad(ctx, s.cache, key, calendarListTTL, load)
 }
 
 func (s *Service) GetCalendar(ctx context.Context, userID, calendarID int64) (Calendar, error) {
@@ -280,6 +360,7 @@ func (s *Service) CreateCalendarWithURI(ctx context.Context, ownerID int64, uriN
 	if err != nil {
 		return Calendar{}, err
 	}
+	s.bumpUsers(ctx, ownerID)
 	return s.calendarAccess(ctx, ownerID, row.ID)
 }
 
@@ -330,6 +411,7 @@ func (s *Service) UpdateCalendar(ctx context.Context, userID, calendarID int64, 
 		}
 		return Calendar{}, err
 	}
+	s.bumpCalendarUsers(ctx, calendarID)
 	return s.calendarAccess(ctx, userID, row.ID)
 }
 
@@ -353,6 +435,7 @@ func (s *Service) UpdateCalendarDeadProps(ctx context.Context, userID, calendarI
 		}
 		return Calendar{}, err
 	}
+	s.bumpCalendarUsers(ctx, calendarID)
 	return s.calendarAccess(ctx, userID, row.ID)
 }
 
@@ -364,6 +447,7 @@ func (s *Service) DeleteCalendar(ctx context.Context, userID, calendarID int64) 
 	if !current.Role.CanShare() {
 		return ErrForbidden
 	}
+	members, _ := s.q.ListCalendarMemberIDs(ctx, calendarID)
 	affected, err := s.q.DeleteCalendar(ctx, dbcalendar.DeleteCalendarParams{ID: calendarID, OwnerID: current.OwnerID})
 	if err != nil {
 		return err
@@ -371,6 +455,7 @@ func (s *Service) DeleteCalendar(ctx context.Context, userID, calendarID int64) 
 	if affected == 0 {
 		return ErrNotFound
 	}
+	s.bumpUsers(ctx, append(members, userID)...)
 	return nil
 }
 
@@ -413,6 +498,7 @@ func (s *Service) UpdatePreference(ctx context.Context, userID, calendarID int64
 	if _, err := s.q.BumpCalendarChange(ctx, calendarID); err != nil {
 		return Calendar{}, err
 	}
+	s.bumpUsers(ctx, userID)
 	return s.calendarAccess(ctx, userID, calendarID)
 }
 
@@ -502,6 +588,7 @@ func (s *Service) ShareCalendar(ctx context.Context, ownerID, calendarID int64, 
 	if err != nil {
 		return ShareItem{}, err
 	}
+	s.bumpCalendarUsers(ctx, calendarID, ownerID, user.ID)
 	_, _ = s.q.BumpCalendarChange(ctx, calendarID)
 	avatar := ""
 	if user.Avatar != nil {
@@ -533,6 +620,7 @@ func (s *Service) UpdateShare(ctx context.Context, ownerID, calendarID, shareID 
 		}
 		return ShareItem{}, err
 	}
+	s.bumpCalendarUsers(ctx, calendarID, ownerID)
 	_, _ = s.q.BumpCalendarChange(ctx, calendarID)
 	shares, err := s.ListShares(ctx, ownerID, calendarID)
 	if err == nil {
@@ -553,6 +641,7 @@ func (s *Service) RemoveShare(ctx context.Context, ownerID, calendarID, shareID 
 	if !current.Role.CanShare() {
 		return ErrForbidden
 	}
+	members, _ := s.q.ListCalendarMemberIDs(ctx, calendarID)
 	affected, err := s.q.DeleteCalendarShare(ctx, dbcalendar.DeleteCalendarShareParams{ID: shareID, CalendarID: calendarID})
 	if err != nil {
 		return err
@@ -561,6 +650,7 @@ func (s *Service) RemoveShare(ctx context.Context, ownerID, calendarID, shareID 
 		return ErrNotFound
 	}
 	_, _ = s.q.BumpCalendarChange(ctx, calendarID)
+	s.bumpUsers(ctx, append(members, ownerID)...)
 	return nil
 }
 
@@ -798,6 +888,7 @@ func (s *Service) PutObject(ctx context.Context, userID, calendarID int64, resou
 		}
 		return EventObject{}, false, err
 	}
+	s.bumpCalendarUsers(ctx, calendarID, userID)
 	return saved, !hasExisting, nil
 }
 
@@ -818,7 +909,7 @@ func (s *Service) DeleteObject(ctx context.Context, userID, calendarID int64, re
 	if ifMatch != "" && ifMatch != "*" && !etagMatches(ifMatch, object.ETag) {
 		return ErrPreconditionFailed
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		if _, err := q.LockCalendar(ctx, calendarID); err != nil {
 			return err
@@ -834,6 +925,10 @@ func (s *Service) DeleteObject(ctx context.Context, userID, calendarID int64, re
 			CalendarID: calendarID, Seq: bumped.ChangeSeq, ResourceName: resourceName, Action: "delete",
 		})
 	})
+	if err == nil {
+		s.bumpCalendarUsers(ctx, calendarID, userID)
+	}
+	return err
 }
 
 func isUniqueViolation(err error) bool {

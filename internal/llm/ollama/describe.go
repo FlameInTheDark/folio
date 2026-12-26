@@ -10,12 +10,11 @@ import (
 
 	"github.com/FlameInTheDark/folio/internal/llm"
 	"github.com/FlameInTheDark/folio/internal/mediautil"
-	"github.com/ollama/ollama/api"
 	"github.com/pkg/errors"
 )
 
 type Describer struct {
-	client  *api.Client
+	client  *Client
 	model   string
 	limiter chan struct{}
 }
@@ -35,7 +34,7 @@ func NewDescriber(ctx context.Context, host, modelName string, maxConcurrent int
 		maxConcurrent = 1
 	}
 	return &Describer{
-		client:  api.NewClient(ou, &http.Client{Timeout: timeout}),
+		client:  NewClient(ou, &http.Client{Timeout: timeout}),
 		model:   strings.TrimPrefix(strings.TrimSpace(modelName), "ollama/"),
 		limiter: make(chan struct{}, maxConcurrent),
 	}, nil
@@ -48,34 +47,27 @@ func (d *Describer) Describe(ctx context.Context, input llm.DescriptionInput) (s
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
-	stream := false
-	think := api.ThinkValue{Value: false}
 	images := prepareDescriptionImages(input.Images)
-	req := &api.ChatRequest{
+	think := false
+	req := &ChatRequest{
 		Model:  d.model,
-		Stream: &stream,
+		Stream: false,
 		Think:  &think,
 		Options: map[string]any{
 			"temperature": 0.2,
 			"num_predict": 600,
 		},
-		Messages: []api.Message{{
+		Messages: []Message{{
 			Role:    "user",
 			Content: descriptionPrompt(input),
 			Images:  descriptionMedia(images, input.Audio),
 		}},
 	}
-	var content strings.Builder
-	err := d.client.Chat(ctx, req, func(resp api.ChatResponse) error {
-		if resp.Message.Content != "" {
-			content.WriteString(resp.Message.Content)
-		}
-		return nil
-	})
+	resp, err := d.client.Chat(ctx, req)
 	if err != nil {
 		return "", errors.Wrap(err, "unable to generate description")
 	}
-	text := cleanDescription(content.String())
+	text := cleanDescription(resp.Message.Content)
 	if text == "" {
 		return "", errors.New("description model returned an empty response")
 	}
@@ -120,16 +112,16 @@ func prepareDescriptionImages(images [][]byte) [][]byte {
 	return prepared
 }
 
-func descriptionMedia(images [][]byte, audio []byte) []api.ImageData {
-	media := make([]api.ImageData, 0, len(images)+1)
+func descriptionMedia(images [][]byte, audio []byte) []ImageData {
+	media := make([]ImageData, 0, len(images)+1)
 	for _, img := range images {
 		if len(img) == 0 {
 			continue
 		}
-		media = append(media, api.ImageData(append([]byte(nil), img...)))
+		media = append(media, ImageData(append([]byte(nil), img...)))
 	}
 	if len(audio) > 0 {
-		media = append(media, api.ImageData(append([]byte(nil), audio...)))
+		media = append(media, ImageData(append([]byte(nil), audio...)))
 	}
 	return media
 }

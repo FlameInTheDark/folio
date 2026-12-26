@@ -508,7 +508,7 @@ func (e *Entity) ListRootChildren(c fiber.Ctx) error {
 	if cur == nil {
 		rows, err := e.nodes.ListRootFolders(c.Context(), uid)
 		if err != nil {
-			api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetRootNodeFolders)
+			return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetRootNodeFolders)
 		}
 
 		for _, f := range rows {

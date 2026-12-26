@@ -74,10 +74,10 @@ func (m *Mailer) SendInvitation(ctx context.Context, to, workspace, link string,
 	_ = conn.SetDeadline(deadline)
 	client, err := smtp.NewClient(conn, m.cfg.Host)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return fmt.Errorf("unable to start SMTP session: %w", err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	if ok, _ := client.Extension("STARTTLS"); ok {
 		if err := client.StartTLS(&tls.Config{ServerName: m.cfg.Host, MinVersion: tls.VersionTLS12}); err != nil {
 			return fmt.Errorf("unable to start SMTP TLS: %w", err)

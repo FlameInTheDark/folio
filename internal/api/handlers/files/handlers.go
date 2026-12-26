@@ -15,6 +15,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/database/storageeusage"
 	"github.com/FlameInTheDark/folio/internal/notifications"
+	storagepkg "github.com/FlameInTheDark/folio/internal/storage"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 )
@@ -439,13 +440,13 @@ func (e *Entity) Download(c fiber.Ctx) error {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetNodeBlob)
 	}
 
-	url, err := e.storage.PresignGet(c.Context(), b.S3Key, b.MimeType, fiber.Query[bool](c, "inline", false))
+	url, expiresAt, err := storagepkg.PresignGetCached(c.Context(), e.cache, e.storage, b.S3Key, b.MimeType, fiber.Query[bool](c, "inline", false))
 	if err != nil {
 		return api.Error(c, fiber.StatusInsufficientStorage, ErrUnableToGetObjectPresignedURL)
 	}
 	return c.JSON(DownloadResponse{
 		URL:       url,
-		ExpiresAt: time.Now().Add(30 * time.Minute),
+		ExpiresAt: expiresAt,
 	})
 }
 

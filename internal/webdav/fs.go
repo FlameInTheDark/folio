@@ -56,12 +56,17 @@ func infoFromNode(n nodes.Node, fullPath string) *dav.FileInfo {
 	}
 }
 
-func (fs *fileSystem) statNode(ctx context.Context, userID int64, fullPath string) (nodes.Node, string, *dav.FileInfo, error) {
+func (fs *fileSystem) statNode(ctx context.Context, userID int64, fullPath string, cached bool) (nodes.Node, string, *dav.FileInfo, error) {
 	_, rel, err := davPathToRel(fullPath)
 	if err != nil {
 		return nodes.Node{}, "", nil, err
 	}
-	n, err := fs.drive.Resolve(ctx, userID, rel)
+	var n nodes.Node
+	if cached {
+		n, err = fs.drive.ResolveCached(ctx, userID, rel)
+	} else {
+		n, err = fs.drive.Resolve(ctx, userID, rel)
+	}
 	if err != nil {
 		return nodes.Node{}, "", nil, driveError(err)
 	}
@@ -70,13 +75,13 @@ func (fs *fileSystem) statNode(ctx context.Context, userID int64, fullPath strin
 
 func (fs *fileSystem) Stat(ctx context.Context, name string) (*dav.FileInfo, error) {
 	info := requestInfoFrom(ctx)
-	_, _, fi, err := fs.statNode(ctx, info.UserID, name)
+	_, _, fi, err := fs.statNode(ctx, info.UserID, name, true)
 	return fi, err
 }
 
 func (fs *fileSystem) Open(ctx context.Context, name string) (io.ReadCloser, error) {
 	info := requestInfoFrom(ctx)
-	n, _, _, err := fs.statNode(ctx, info.UserID, name)
+	n, _, _, err := fs.statNode(ctx, info.UserID, name, true)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +97,7 @@ func (fs *fileSystem) Open(ctx context.Context, name string) (io.ReadCloser, err
 
 func (fs *fileSystem) ReadDir(ctx context.Context, name string, recursive bool) ([]dav.FileInfo, error) {
 	info := requestInfoFrom(ctx)
-	n, rel, _, err := fs.statNode(ctx, info.UserID, name)
+	n, rel, _, err := fs.statNode(ctx, info.UserID, name, true)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +253,7 @@ func (fs *fileSystem) Mkdir(ctx context.Context, name string) error {
 
 func (fs *fileSystem) RemoveAll(ctx context.Context, name string, opts *dav.RemoveAllOptions) error {
 	info := requestInfoFrom(ctx)
-	n, _, fi, err := fs.statNode(ctx, info.UserID, name)
+	n, _, fi, err := fs.statNode(ctx, info.UserID, name, false)
 	if err != nil {
 		return err
 	}

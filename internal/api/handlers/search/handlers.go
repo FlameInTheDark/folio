@@ -1,13 +1,17 @@
 package search
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
+	"github.com/FlameInTheDark/folio/internal/cache"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/filesearch"
 	searchengine "github.com/FlameInTheDark/folio/internal/search"
@@ -135,7 +139,7 @@ func (e *Entity) SearchFiles(c fiber.Ctx) error {
 		return api.Error(c, fiber.StatusBadRequest, ErrInvalidPagination)
 	}
 
-	result, err := e.search.Search(c.Context(), searchengine.Query{
+	query := searchengine.Query{
 		Text: text,
 		Filter: searchengine.FileFilter{
 			OwnerID:        ownerID,
@@ -152,7 +156,19 @@ func (e *Entity) SearchFiles(c fiber.Ctx) error {
 		Order:  order,
 		Limit:  limit,
 		Offset: offset,
-	})
+	}
+	load := func(ctx context.Context) (searchengine.Result, error) {
+		return e.search.Search(ctx, query)
+	}
+	var result searchengine.Result
+	if e.cache != nil {
+		raw, _ := json.Marshal(query)
+		version := e.cache.Version(c.Context(), cache.SearchIndexVersionKey)
+		key := fmt.Sprintf("search:lexical:%d:%d:%s", version, uid, cache.HashString(string(raw)))
+		result, err = cache.GetOrLoad(c.Context(), e.cache, key, 15*time.Second, load)
+	} else {
+		result, err = load(c.Context())
+	}
 	if err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToSearch)
 	}

@@ -66,7 +66,7 @@ func extractXLSXChunks(name, mimeType string, data []byte, cfg ProfileConfig) ([
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	chunks := make([]pendingChunk, 0, 4)
 	remainingText := cfg.MaxTextBytes
@@ -296,7 +296,7 @@ func extractOOXMLText(f *zip.File, spaces bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	decoder := xml.NewDecoder(rc)
 	var out strings.Builder
 	for {
@@ -343,7 +343,7 @@ func extractODFXML(files map[string]*zip.File, ext string) (string, [][]byte, er
 	if err != nil {
 		return "", nil, err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	decoder := xml.NewDecoder(rc)
 	var out strings.Builder
 	for {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"strconv"
 
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
@@ -180,7 +181,7 @@ func (e *Entity) UploadAvatar(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	data, err := io.ReadAll(io.LimitReader(f, maxAvatarSize+1))
 	if err != nil {
@@ -321,6 +322,9 @@ func (e *Entity) SetSettings(c fiber.Ctx) error {
 		}
 	}
 
+	if e.cache != nil {
+		e.cache.Delete(c.Context(), "userprefs:row:"+strconv.FormatInt(uid, 10))
+	}
 	return c.JSON(ResponseUserSettings{
 		Settings: param.Settings,
 		Version:  ns.Version,

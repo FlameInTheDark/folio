@@ -1,6 +1,7 @@
 package drive
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -40,6 +41,53 @@ func TestNormalizeMime(t *testing.T) {
 		if got := normalizeMime(tc.provided, tc.name); got != tc.want {
 			t.Fatalf("normalizeMime(%q, %q) = %q, want %q", tc.provided, tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestSplitTreePath(t *testing.T) {
+	valid := []struct {
+		rel  string
+		want []string
+	}{
+		{"", nil},
+		{"/", nil},
+		{"///", nil},
+		{"a", []string{"a"}},
+		{"/a/b/", []string{"a", "b"}},
+		{"Folder/File name.txt", []string{"Folder", "File name.txt"}},
+	}
+	for _, tc := range valid {
+		got, err := SplitTreePath(tc.rel)
+		if err != nil {
+			t.Fatalf("SplitTreePath(%q) error = %v", tc.rel, err)
+		}
+		if len(got) != len(tc.want) {
+			t.Fatalf("SplitTreePath(%q) = %v, want %v", tc.rel, got, tc.want)
+		}
+		for i := range tc.want {
+			if got[i] != tc.want[i] {
+				t.Fatalf("SplitTreePath(%q) = %v, want %v", tc.rel, got, tc.want)
+			}
+		}
+	}
+	for _, rel := range []string{"a/../b", "a/./b", "a//b", `/a\b`, "a\x00b"} {
+		if _, err := SplitTreePath(rel); err == nil {
+			t.Errorf("SplitTreePath(%q) = nil error, want error", rel)
+		}
+	}
+}
+
+func TestIngestDefaultConfigJSON(t *testing.T) {
+	raw := ingestDefaultConfig()
+	if len(raw) == 0 {
+		t.Fatal("ingestDefaultConfig() returned empty config")
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("ingestDefaultConfig() is not valid JSON: %v", err)
+	}
+	if parsed["chunk_size"] == nil {
+		t.Fatalf("ingestDefaultConfig() missing chunk_size: %s", raw)
 	}
 }
 

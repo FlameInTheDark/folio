@@ -355,9 +355,10 @@ func parseICalDuration(value string) (time.Duration, error) {
 		return 0, fmt.Errorf("empty duration")
 	}
 	sign := time.Duration(1)
-	if value[0] == '+' {
+	switch value[0] {
+	case '+':
 		value = value[1:]
-	} else if value[0] == '-' {
+	case '-':
 		sign = -1
 		value = value[1:]
 	}

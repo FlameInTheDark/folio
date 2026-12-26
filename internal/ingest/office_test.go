@@ -30,7 +30,7 @@ func zipBytes(t *testing.T, files map[string]string) []byte {
 
 func TestExtractOfficeChunksXLSX(t *testing.T) {
 	f := excelize.NewFile()
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if err := f.SetCellValue("Sheet1", "A1", "Quarterly report"); err != nil {
 		t.Fatal(err)
 	}

@@ -27,7 +27,7 @@ func parseSearchInput(c fiber.Ctx) (chatservice.SearchInput, error) {
 		if err != nil {
 			return chatservice.SearchInput{}, err
 		}
-		defer form.RemoveAll()
+		defer func() { _ = form.RemoveAll() }()
 		value := func(key string) string {
 			if values := form.Value[key]; len(values) > 0 {
 				return values[0]
@@ -106,7 +106,7 @@ func readReferenceFile(header *multipart.FileHeader) (*chatservice.ReferenceFile
 	if err != nil {
 		return nil, errBadReference
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, maxReferenceFileBytes+1))
 	if err != nil || len(data) == 0 {
 		return nil, errBadReference

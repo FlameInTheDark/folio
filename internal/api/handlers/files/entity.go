@@ -3,6 +3,7 @@ package files
 import (
 	adminservice "github.com/FlameInTheDark/folio/internal/admin"
 	archivepkg "github.com/FlameInTheDark/folio/internal/archive"
+	"github.com/FlameInTheDark/folio/internal/cache"
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/notifications"
@@ -26,6 +27,7 @@ type Entity struct {
 	wopi        *wopisvc.Service
 	notifier    *notifications.Service
 	archives    *archivepkg.Service
+	cache       *cache.Cache
 }
 
 func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service) *Entity {
@@ -48,6 +50,13 @@ func (e *Entity) SetWOPI(service *wopisvc.Service) {
 
 func (e *Entity) SetNotifications(service *notifications.Service) {
 	e.notifier = service
+}
+
+func (e *Entity) SetCache(c *cache.Cache) {
+	e.cache = c
+	if e.archives != nil {
+		e.archives.SetCache(c)
+	}
 }
 
 func (e *Entity) Name() string {

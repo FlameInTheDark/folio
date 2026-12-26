@@ -11,7 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
+	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/pkg/errors"
@@ -25,7 +25,7 @@ const (
 type S3Storage struct {
 	client   *s3.Client
 	presign  *s3.PresignClient
-	uploader *manager.Uploader
+	uploader *transfermanager.Client
 
 	bucket string
 }
@@ -79,7 +79,7 @@ func NewS3Storage(ctx context.Context, auth S3Auth) (*S3Storage, error) {
 	return &S3Storage{
 		client:   client,
 		presign:  presign,
-		uploader: manager.NewUploader(client),
+		uploader: transfermanager.New(client),
 		bucket:   auth.Bucket,
 	}, nil
 }
@@ -93,7 +93,7 @@ func (s *S3Storage) Put(ctx context.Context, object string, reader io.Reader) er
 		})
 		return err
 	}
-	_, err := s.uploader.Upload(ctx, &s3.PutObjectInput{
+	_, err := s.uploader.UploadObject(ctx, &transfermanager.UploadObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(object),
 		Body:   reader,
@@ -110,7 +110,7 @@ func (s *S3Storage) Get(ctx context.Context, object string) ([]byte, error) {
 		return nil, errors.Wrap(err, "unable to get object")
 	}
 
-	defer out.Body.Close()
+	defer func() { _ = out.Body.Close() }()
 
 	data, err := io.ReadAll(out.Body)
 	if err != nil {
@@ -168,7 +168,7 @@ func (s *S3Storage) Copy(ctx context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 	return s.Put(ctx, to, reader)
 }
 

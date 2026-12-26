@@ -10,13 +10,11 @@ import (
 	"time"
 
 	"github.com/FlameInTheDark/folio/internal/llm"
-	"github.com/ollama/ollama/api"
-	"github.com/ollama/ollama/types/model"
 	"github.com/pkg/errors"
 )
 
 type Ollama struct {
-	client     *api.Client
+	client     *Client
 	model      string
 	dimensions int
 	limiter    chan struct{}
@@ -39,7 +37,7 @@ func NewOllama(ctx context.Context, cfg Config) (*Ollama, error) {
 	if timeout <= 0 {
 		timeout = 3 * time.Minute
 	}
-	client := api.NewClient(ou, &http.Client{Timeout: timeout})
+	client := NewClient(ou, &http.Client{Timeout: timeout})
 	listCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -48,7 +46,7 @@ func NewOllama(ctx context.Context, cfg Config) (*Ollama, error) {
 		return nil, errors.Wrap(err, "unable to connect to ollama")
 	}
 
-	if exist := slices.ContainsFunc(resp.Models, func(m api.ListModelResponse) bool {
+	if exist := slices.ContainsFunc(resp.Models, func(m ListModelResponse) bool {
 		return m.Model == cfg.EmbeddingModel || m.Name == cfg.EmbeddingModel
 	}); !exist {
 		return nil, errors.New("selected ollama model not found")
@@ -97,7 +95,7 @@ func (o *Ollama) Embed(ctx context.Context, inputs []llm.EmbedInput) ([][]float3
 		in[i] = item
 	}
 
-	req := &api.EmbedRequest{
+	req := &EmbedRequest{
 		Model: o.model,
 		Input: in,
 	}
@@ -127,8 +125,8 @@ func (o *Ollama) ListModels(ctx context.Context, capFilter ...string) ([]llm.Mod
 	models := []llm.Model{}
 	for _, m := range resp.Models {
 		if len(capFilter) > 0 {
-			if !slices.ContainsFunc(m.Capabilities, func(c model.Capability) bool {
-				return slices.Contains(capFilter, c.String())
+			if !slices.ContainsFunc(m.Capabilities, func(c string) bool {
+				return slices.Contains(capFilter, c)
 			}) {
 				continue
 			}
@@ -140,13 +138,14 @@ func (o *Ollama) ListModels(ctx context.Context, capFilter ...string) ([]llm.Mod
 	return models, nil
 }
 
-func convertModel(m *api.ListModelResponse) llm.Model {
-	capabilities := []string{}
-	for _, c := range m.Capabilities {
-		capabilities = append(capabilities, c.String())
+func convertModel(m *ListModelResponse) llm.Model {
+	capabilities := append([]string(nil), m.Capabilities...)
+	name := m.Name
+	if name == "" {
+		name = m.Model
 	}
 	return llm.Model{
-		Name:         m.Name,
+		Name:         name,
 		Capabilities: capabilities,
 	}
 }

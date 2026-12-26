@@ -472,7 +472,7 @@ func parseToolID(value string) (int64, error) {
 }
 
 func (s *Service) readableNode(ctx context.Context, state *requestState, id int64) (nodes.Node, error) {
-	node, err := s.nodes.GetNode(ctx, id)
+	node, err := s.getNode(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nodes.Node{}, ErrScopeDenied
@@ -491,7 +491,7 @@ func (s *Service) readableNode(ctx context.Context, state *requestState, id int6
 			return nodes.Node{}, ErrScopeDenied
 		}
 	}
-	allowed, err := s.nodes.CanReadNode(ctx, nodes.CanReadNodeParams{NodeID: id, UserID: state.userID})
+	allowed, err := s.canReadNode(ctx, id, state.userID)
 	if err != nil {
 		return nodes.Node{}, err
 	}

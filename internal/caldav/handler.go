@@ -18,12 +18,6 @@ import (
 	webdavsvc "github.com/FlameInTheDark/folio/internal/webdav"
 )
 
-const (
-	nsDAV    = "DAV:"
-	nsCalDAV = "urn:ietf:params:xml:ns:caldav"
-	nsApple  = "http://apple.com/ns/ical/"
-)
-
 type Handler struct {
 	svc     *calendarservice.Service
 	admin   *adminservice.Service

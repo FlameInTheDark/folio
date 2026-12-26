@@ -44,7 +44,7 @@ func Parse7z(ctx context.Context, reader io.ReaderAt, size int64, limits Limits)
 		}
 		return nil, map7zError(ctx, err)
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }()
 
 	builder := newTreeBuilder(limits)
 	for entry, iterErr := range zr.Entries() {

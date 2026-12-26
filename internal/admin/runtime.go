@@ -16,6 +16,7 @@ import (
 
 	"github.com/bwmarrin/snowflake"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	calendarservice "github.com/FlameInTheDark/folio/internal/calendar"
 	chatservice "github.com/FlameInTheDark/folio/internal/chat"
 	admindb "github.com/FlameInTheDark/folio/internal/database/admin"
@@ -360,12 +361,13 @@ func (r *Runtime) applyLocked(ctx context.Context, previous, next Settings, acto
 	if r.search != nil {
 		r.search.SetProcessMedia(next.AI.ProcessMedia)
 		r.search.SetEmbedding(r.embedder)
+		r.search.SetEmbeddingConfig(next.AI.EmbeddingModel, next.AI.EmbeddingDimensions)
 		r.search.SetEnabled(next.AI.Enabled)
 		r.search.SetThresholds(next.AI.RetrievalMinScore, next.AI.RetrievalScoreRatio)
 	}
 	if r.ingester != nil {
 		enableIngest := next.AI.Enabled && r.embedder != nil
-		r.ingester.UpdateRuntime(r.embedder, next.AI.EmbeddingModel, enableIngest, next.AI.ProcessMedia, r.describer, next.AI.ChatModel, r.chatVision, r.chatAudio)
+		r.ingester.UpdateRuntime(r.embedder, next.AI.EmbeddingModel, next.AI.EmbeddingDimensions, enableIngest, next.AI.ProcessMedia, r.describer, next.AI.ChatModel, r.chatVision, r.chatAudio)
 	}
 	r.lastApplyAt = time.Now()
 
@@ -406,7 +408,14 @@ func (r *Runtime) ListModels(ctx context.Context, providerID int64) ([]llm.Model
 	if err != nil {
 		return nil, err
 	}
-	return adapter.ListModels(ctx)
+	cacheStore := r.svc.cacheStore
+	if cacheStore == nil {
+		return adapter.ListModels(ctx)
+	}
+	key := fmt.Sprintf("admin:models:%d:%d", row.ID, row.UpdatedAt.Time.UTC().UnixNano())
+	return cache.GetOrLoad(ctx, cacheStore, key, 10*time.Minute, func(ctx context.Context) ([]llm.Model, error) {
+		return adapter.ListModels(ctx)
+	})
 }
 
 func (r *Runtime) TestProvider(ctx context.Context, providerID int64) error {
@@ -525,7 +534,16 @@ func (r *Runtime) Status(ctx context.Context) (AIStatus, error) {
 	}
 	r.mu.RUnlock()
 
-	counts, err := r.svc.q.CountFileIndexStatuses(ctx)
+	loadCounts := func(ctx context.Context) (admindb.CountFileIndexStatusesRow, error) {
+		return r.svc.q.CountFileIndexStatuses(ctx)
+	}
+	var counts admindb.CountFileIndexStatusesRow
+	var err error
+	if r.svc.cacheStore != nil {
+		counts, err = cache.GetOrLoad(ctx, r.svc.cacheStore, "admin:ai:index-counts", 4*time.Second, loadCounts)
+	} else {
+		counts, err = loadCounts(ctx)
+	}
 	if err != nil {
 		return status, err
 	}

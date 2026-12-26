@@ -77,8 +77,12 @@ func (s *Scheduler) dispatchUser(ctx context.Context, userID int64) error {
 		return nil
 	}
 	now := time.Now()
-	rangeStart := now.Add(-48 * time.Hour)
-	rangeEnd := now.Add(s.lookahead)
+	// Align the query window to a bucket so repeated 20-second scheduler ticks
+	// can reuse the same cached occurrence range. Filtering below still uses
+	// the real current time.
+	const windowBucket = 15 * time.Minute
+	rangeStart := now.Add(-48 * time.Hour).UTC().Truncate(windowBucket)
+	rangeEnd := now.Add(s.lookahead).UTC().Truncate(windowBucket).Add(windowBucket)
 	items, err := s.calendar.ListOccurrences(ctx, userID, nil, rangeStart, rangeEnd)
 	if err != nil {
 		return err

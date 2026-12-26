@@ -15,12 +15,22 @@ import (
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	storagepkg "github.com/FlameInTheDark/folio/internal/storage"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const maxShareLinkTTLSeconds = int64(10 * 365 * 24 * time.Hour / time.Second)
+const (
+	maxShareLinkTTLSeconds = int64(10 * 365 * 24 * time.Hour / time.Second)
+	shareLinkCacheTTL      = 20 * time.Second
+	shareLinkVersionKey    = "sharelinks:version"
+)
+
+type cachedShareLinkResolution struct {
+	Link nodes.ShareLink `json:"link"`
+	Root nodes.Node      `json:"root"`
+}
 
 func newShareLinkToken() (string, error) {
 	buf := make([]byte, 32)
@@ -215,6 +225,9 @@ func (e *Entity) DeleteShareLink(c fiber.Ctx) error {
 	if n == 0 {
 		return api.Error(c, fiber.StatusNotFound, ErrNotFound)
 	}
+	if e.cache != nil {
+		e.cache.Bump(c.Context(), shareLinkVersionKey)
+	}
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
@@ -223,7 +236,19 @@ func (e *Entity) resolveShareLink(ctx context.Context, token string, userID int6
 	if token == "" {
 		return nodes.ShareLink{}, nodes.Node{}, fiber.StatusNotFound, ErrNotFound
 	}
-	link, err := e.nodes.GetShareLinkByTokenHash(ctx, hashShareLinkToken(token))
+	tokenHash := hashShareLinkToken(token)
+	cacheKey := ""
+	if e.cache != nil {
+		cacheKey = fmt.Sprintf("sharelinks:resolve:%d:%s:%d", e.cache.Version(ctx, shareLinkVersionKey), tokenHash, userID)
+		var cached cachedShareLinkResolution
+		if e.cache.GetJSON(ctx, cacheKey, &cached) {
+			if shareLinkExpired(cached.Link, time.Now()) {
+				return nodes.ShareLink{}, nodes.Node{}, fiber.StatusGone, ErrShareLinkExpired
+			}
+			return cached.Link, cached.Root, 0, ""
+		}
+	}
+	link, err := e.nodes.GetShareLinkByTokenHash(ctx, tokenHash)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nodes.ShareLink{}, nodes.Node{}, fiber.StatusNotFound, ErrNotFound
@@ -254,6 +279,9 @@ func (e *Entity) resolveShareLink(ctx context.Context, token string, userID int6
 		if !allowed {
 			return nodes.ShareLink{}, nodes.Node{}, fiber.StatusForbidden, ErrReadNotAllowed
 		}
+	}
+	if cacheKey != "" {
+		e.cache.SetJSON(ctx, cacheKey, cachedShareLinkResolution{Link: link, Root: root}, shareLinkCacheTTL)
 	}
 	return link, root, 0, ""
 }
@@ -430,11 +458,11 @@ func (e *Entity) DownloadShareLinkFile(c fiber.Ctx) error {
 		}
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetNodeBlob)
 	}
-	url, err := e.storage.PresignGet(c.Context(), blob.S3Key, blob.MimeType, fiber.Query[bool](c, "inline", false))
+	url, expiresAt, err := storagepkg.PresignGetCached(c.Context(), e.cache, e.storage, blob.S3Key, blob.MimeType, fiber.Query[bool](c, "inline", false))
 	if err != nil {
 		return api.Error(c, fiber.StatusInsufficientStorage, ErrUnableToGetObjectPresignedURL)
 	}
-	return c.JSON(ShareLinkDownloadResponse{URL: url, ExpiresAt: time.Now().Add(30 * time.Minute)})
+	return c.JSON(ShareLinkDownloadResponse{URL: url, ExpiresAt: expiresAt})
 }
 
 // PublicShareLinkHandler registers unauthenticated/optionally-authenticated share routes.

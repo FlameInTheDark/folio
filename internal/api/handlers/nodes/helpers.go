@@ -13,7 +13,6 @@ import (
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type FileCursor struct {
@@ -99,13 +98,6 @@ func parseNodeIDs(ids []string) ([]int64, error) {
 		result = append(result, id)
 	}
 	return result, nil
-}
-
-func textPtr(t pgtype.Text) *string {
-	if !t.Valid {
-		return nil
-	}
-	return &t.String
 }
 
 func paginate(files []FileItem, limit int32) ([]FileItem, string) {

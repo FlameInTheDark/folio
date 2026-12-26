@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/ollama/ollama/api"
 	"github.com/pkg/errors"
 )
 
@@ -18,7 +17,7 @@ func CheckChatModel(ctx context.Context, host, modelName string) (bool, []string
 	if err != nil {
 		return false, nil, errors.Wrap(err, "unable to parse ollama url")
 	}
-	client := api.NewClient(ou, &http.Client{Timeout: 10 * time.Second})
+	client := NewClient(ou, &http.Client{Timeout: 10 * time.Second})
 	listCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	resp, err := client.List(listCtx)
@@ -29,11 +28,7 @@ func CheckChatModel(ctx context.Context, host, modelName string) (bool, []string
 		if m.Model != modelName && m.Name != modelName {
 			continue
 		}
-		caps := make([]string, 0, len(m.Capabilities))
-		for _, capability := range m.Capabilities {
-			caps = append(caps, capability.String())
-		}
-		return true, caps, nil
+		return true, append([]string(nil), m.Capabilities...), nil
 	}
 	return false, nil, nil
 }

@@ -343,6 +343,7 @@ func (e *Entity) RevokeMemberSessions(c fiber.Ctx) error {
 		return api.Error(c, fiber.StatusBadGateway, "unable to revoke member sessions")
 	}
 	_ = e.svc.Audit(c.Context(), auth.UserIDFrom(c), "member.sessions_revoked", "member", strconv.FormatInt(id, 10), nil)
+	e.svc.InvalidateAuthCache(c.Context())
 	return c.SendStatus(fiber.StatusNoContent)
 }
 

@@ -1,6 +1,7 @@
 package search
 
 import (
+	"github.com/FlameInTheDark/folio/internal/cache"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/filesearch"
 	searchengine "github.com/FlameInTheDark/folio/internal/search"
@@ -12,6 +13,7 @@ type Entity struct {
 	search   searchengine.Engine
 	nodes    *nodes.Queries
 	aiSearch *filesearch.Service
+	cache    *cache.Cache
 }
 
 func New(
@@ -24,6 +26,10 @@ func New(
 		nodes:    nodes.New(pool),
 		aiSearch: aiSearch,
 	}
+}
+
+func (e *Entity) SetCache(c *cache.Cache) {
+	e.cache = c
 }
 
 func (e *Entity) Name() string {

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/FlameInTheDark/folio/internal/cache"
 	admindb "github.com/FlameInTheDark/folio/internal/database/admin"
 	"github.com/bwmarrin/snowflake"
 	"github.com/jackc/pgx/v5"
@@ -49,11 +50,12 @@ type Config struct {
 }
 
 type Service struct {
-	pool   *pgxpool.Pool
-	q      *admindb.Queries
-	node   *snowflake.Node
-	cfg    Config
-	mailer *Mailer
+	pool       *pgxpool.Pool
+	q          *admindb.Queries
+	node       *snowflake.Node
+	cfg        Config
+	mailer     *Mailer
+	cacheStore *cache.Cache
 
 	settingsMu      sync.RWMutex
 	settings        Settings
@@ -91,6 +93,19 @@ func (s *Service) Config() Config            { return s.cfg }
 func (s *Service) Queries() *admindb.Queries { return s.q }
 func (s *Service) Mailer() *Mailer           { return s.mailer }
 func (s *Service) PublicURL() string         { return s.cfg.PublicURL }
+
+func (s *Service) SetCache(c *cache.Cache) {
+	s.cacheStore = c
+}
+
+// InvalidateAuthCache forces authenticated requests to revalidate against
+// Kratos and the local user record after security-sensitive admin actions.
+func (s *Service) InvalidateAuthCache(ctx context.Context) {
+	if s != nil && s.cacheStore != nil {
+		s.cacheStore.Bump(ctx, cache.AuthGlobalVersionKey)
+		s.cacheStore.Bump(ctx, cache.WebDAVCredsVersionKey)
+	}
+}
 
 func (s *Service) Initialize(ctx context.Context) error {
 	if err := s.ensureDefaultProvider(ctx); err != nil {
@@ -245,6 +260,7 @@ func (s *Service) SaveSettings(ctx context.Context, actorID int64, expectedVersi
 	s.settingsVersion = row.Version
 	s.settingsLoaded = true
 	s.settingsMu.Unlock()
+	s.InvalidateAuthCache(ctx)
 
 	s.runtimeMu.RLock()
 	runtime := s.runtime
@@ -751,6 +767,9 @@ func (s *Service) UpdateMember(ctx context.Context, actorID, targetID int64, sys
 		}
 		return s.auditWith(ctx, q, actorID, "member.updated", "member", fmt.Sprintf("%d", targetID), metadata)
 	})
+	if err == nil {
+		s.InvalidateAuthCache(ctx)
+	}
 	return result, err
 }
 

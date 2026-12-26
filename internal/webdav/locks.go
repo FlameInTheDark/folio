@@ -159,7 +159,7 @@ func (ls *lockSystem) Create(ctx context.Context, lock dav.Lock) (dav.Lock, erro
 				return err
 			}
 			overlapping++
-			if !(lock.Shared && cand.Shared) {
+			if !lock.Shared || !cand.Shared {
 				conflicts++
 			}
 		}

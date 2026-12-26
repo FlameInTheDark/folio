@@ -94,7 +94,7 @@ func (r *rangeReaderAt) get(rangeHeader string, maxBytes int64) ([]byte, *s3.Get
 	if err != nil {
 		return nil, nil, fmt.Errorf("unable to read object range: %w", err)
 	}
-	defer out.Body.Close()
+	defer func() { _ = out.Body.Close() }()
 	if maxBytes <= 0 {
 		maxBytes = rangeChunkSize
 	}
