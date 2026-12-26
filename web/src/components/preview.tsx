@@ -33,6 +33,8 @@ import { Button } from './ui/button';
 import { FileIcon, Portrait } from './graphics';
 import { DocumentArt, hasDocumentArt } from './document-art';
 import { Markdown } from './markdown';
+import { AudioPreview } from './audio-player';
+import { VideoPreview } from './video-player';
 import { IndexBadge } from './file-cards';
 import { FileMenu } from './file-menu';
 import { downloadFile, fileApiError, getArchiveStructure } from '@/lib/file-api';
@@ -641,28 +643,24 @@ function Content({ item, startAt }: { item: Item; startAt?: number }) {
   }
   if (!unavailable && type === 'Video' && url)
     return (
-      <video
+      <VideoPreview
         key={`${url}:${startAt ?? 0}`}
-        poster={item.cover}
-        src={url}
-        controls
-        playsInline
-        autoPlay
-        muted
-        onLoadedMetadata={(event) => {
-          if (startAt === undefined || startAt <= 0) return;
-          const video = event.currentTarget;
-          const target = Number.isFinite(video.duration)
-            ? Math.min(startAt, Math.max(0, video.duration - 0.1))
-            : startAt;
-          video.currentTime = Math.max(0, target);
-        }}
+        item={item}
+        url={url}
+        startAt={startAt}
         onError={() => setUnavailable(true)}
-        className="max-h-full w-full"
       />
     );
   if (!unavailable && type === 'Audio' && url)
-    return <audio src={url} controls onError={() => setUnavailable(true)} className="max-w-full" />;
+    return (
+      <AudioPreview
+        key={`${url}:${startAt ?? 0}`}
+        item={item}
+        url={url}
+        startAt={startAt}
+        onError={() => setUnavailable(true)}
+      />
+    );
   if (!unavailable && url && (type === 'Image' || item.cover))
     return <ImagePreview item={item} url={url} onError={() => setUnavailable(true)} />;
   if (hasDocumentArt(item))

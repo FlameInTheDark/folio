@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { FileIcon, Logo } from '@/components/graphics';
+import { AudioPreview } from '@/components/audio-player';
+import { VideoPreview } from '@/components/video-player';
 import { Markdown } from '@/components/markdown';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -517,7 +519,13 @@ export function SharedLinkPage() {
                 ×
               </DialogClose>
             </div>
-            <div className="flex min-h-[320px] flex-1 items-center justify-center overflow-auto bg-muted/50 p-4">
+            <div
+              className={`flex min-h-[320px] flex-1 overflow-auto bg-muted/50 ${
+                previewType === 'Audio' || previewType === 'Video'
+                  ? 'items-stretch p-0'
+                  : 'items-center justify-center p-4'
+              } ${previewType === 'Video' ? 'h-[min(70dvh,560px)]' : ''}`}
+            >
               {previewLoading ? (
                 <div className="text-sm text-muted-foreground">Loading preview...</div>
               ) : previewError ? (
@@ -525,9 +533,9 @@ export function SharedLinkPage() {
               ) : previewType === 'Image' ? (
                 <img src={previewUrl} alt={previewNode.name} className="max-h-[70dvh] max-w-full object-contain" />
               ) : previewType === 'Video' ? (
-                <video src={previewUrl} controls className="max-h-[70dvh] max-w-full" />
+                <VideoPreview item={previewItem} url={previewUrl} />
               ) : previewType === 'Audio' ? (
-                <audio src={previewUrl} controls className="w-full max-w-lg" />
+                <AudioPreview item={previewItem} url={previewUrl} />
               ) : previewType === 'PDF' ? (
                 <iframe title={previewNode.name} src={previewUrl} className="h-[70dvh] w-full" />
               ) : isTextPreviewable(previewNode) ? (
