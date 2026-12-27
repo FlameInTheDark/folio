@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/nodelocks"
 	wopisvc "github.com/FlameInTheDark/folio/internal/wopi"
@@ -44,14 +45,14 @@ func (e *Entity) authenticate(c fiber.Ctx, nodeID int64, write bool) (authInfo, 
 	if node.DeletedAt.Valid || node.Kind != nodes.NodeKindFile {
 		return authInfo{}, fiber.StatusNotFound, ErrFileNotFound
 	}
-	var disabled bool
-	if err := e.pool.QueryRow(c.Context(), `SELECT disabled_at IS NOT NULL FROM users WHERE id = $1`, claims.UserID).Scan(&disabled); err != nil {
+	user, err := e.users.GetUserByID(c.Context(), claims.UserID)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return authInfo{}, fiber.StatusUnauthorized, ErrInvalidAccessToken
 		}
 		return authInfo{}, fiber.StatusInternalServerError, ErrUnableToLoadUser
 	}
-	if disabled {
+	if user.DisabledAt.Valid {
 		return authInfo{}, fiber.StatusForbidden, ErrUserDisabled
 	}
 	readAllowed, err := e.nodes.CanReadNode(c.Context(), nodes.CanReadNodeParams{NodeID: nodeID, UserID: claims.UserID})
@@ -92,8 +93,8 @@ func versionString(node nodes.Node) string {
 }
 
 func parseNodeID(c fiber.Ctx) (int64, error) {
-	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
-	if err != nil || id <= 0 {
+	id, err := api.PathID(c, "id")
+	if err != nil {
 		return 0, errors.New(ErrInvalidFileID)
 	}
 	return id, nil

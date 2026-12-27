@@ -1,7 +1,5 @@
 package files
 
-import "errors"
-
 const (
 	ErrVersionConflict               = "file version conflict"
 	ErrTextFileRequired              = "file is not a text file"
@@ -50,5 +48,3 @@ const (
 	ErrArchiveLimitExceeded          = "archive structure exceeds safe scan limits"
 	ErrArchiveTimeout                = "archive structure scan timed out"
 )
-
-var errObjectNotFound = errors.New("object not found")

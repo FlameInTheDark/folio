@@ -6,6 +6,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/cache"
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/drive"
 	"github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/FlameInTheDark/folio/internal/queue"
 	fs "github.com/FlameInTheDark/folio/internal/storage"
@@ -27,10 +28,14 @@ type Entity struct {
 	wopi        *wopisvc.Service
 	notifier    *notifications.Service
 	archives    *archivepkg.Service
+	drive       *drive.Service
 	cache       *cache.Cache
 }
 
-func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service) *Entity {
+func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service, driveService *drive.Service) *Entity {
+	if driveService == nil {
+		driveService = drive.New(pool, storage, tasks, ingestTasks, id, adminService)
+	}
 	return &Entity{
 		pool:        pool,
 		admin:       adminService,
@@ -41,6 +46,7 @@ func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks 
 		files:       files.New(pool),
 		id:          id,
 		archives:    archivepkg.NewService(storage),
+		drive:       driveService,
 	}
 }
 
@@ -56,6 +62,9 @@ func (e *Entity) SetCache(c *cache.Cache) {
 	e.cache = c
 	if e.archives != nil {
 		e.archives.SetCache(c)
+	}
+	if e.drive != nil {
+		e.drive.SetCache(c)
 	}
 }
 

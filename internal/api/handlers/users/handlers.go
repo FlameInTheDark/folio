@@ -52,16 +52,6 @@ func (e *Entity) GetUserById(c fiber.Ctx) error {
 	return c.JSON(ResponseUserById{ResponseUser: responseUser(user)})
 }
 
-func responseUser(user users.User) ResponseUser {
-	return ResponseUser{
-		ID:          user.ID,
-		Name:        user.Name,
-		Avatar:      user.Avatar,
-		SystemAdmin: user.SystemAdmin,
-		CreatedAt:   user.CreatedAt.Time,
-	}
-}
-
 // GetMe returns current user
 // @ID getMe
 // @Summary      Returns current user data

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/FlameInTheDark/folio/internal/database/files"
+	"github.com/FlameInTheDark/folio/internal/database/helpers/pgconv"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/jackc/pgx/v5"
 )
@@ -148,7 +149,7 @@ func (s *Service) Copy(ctx context.Context, userID int64, src nodes.Node, destPa
 					ID: s.id.Generate().Int64(), ParentID: newParentID, Name: name,
 				})
 				if err != nil {
-					if isUniqueViolation(err) {
+					if pgconv.IsUniqueViolation(err) {
 						return httpError(http.StatusConflict, "a file or folder with this name already exists")
 					}
 					return err
@@ -163,7 +164,7 @@ func (s *Service) Copy(ctx context.Context, userID int64, src nodes.Node, destPa
 				return err
 			}
 			blobID := s.id.Generate().Int64()
-			newKey := blobKey(parent.OwnerID, blobID)
+			newKey := BlobKey(parent.OwnerID, blobID)
 			if err := s.storage.Copy(ctx, oldBlob.S3Key, newKey); err != nil {
 				return err
 			}

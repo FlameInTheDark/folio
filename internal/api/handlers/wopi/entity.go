@@ -4,6 +4,7 @@ import (
 	adminservice "github.com/FlameInTheDark/folio/internal/admin"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	dbsusers "github.com/FlameInTheDark/folio/internal/database/users"
 	"github.com/FlameInTheDark/folio/internal/queue"
 	fs "github.com/FlameInTheDark/folio/internal/storage"
 	wopisvc "github.com/FlameInTheDark/folio/internal/wopi"
@@ -16,6 +17,7 @@ type Entity struct {
 	pool        *pgxpool.Pool
 	nodes       *nodes.Queries
 	files       *dbfiles.Queries
+	users       *dbsusers.Queries
 	storage     fs.Storage
 	admin       *adminservice.Service
 	service     *wopisvc.Service
@@ -29,6 +31,7 @@ func New(pool *pgxpool.Pool, store fs.Storage, service *wopisvc.Service, adminSe
 		pool:        pool,
 		nodes:       nodes.New(pool),
 		files:       dbfiles.New(pool),
+		users:       dbsusers.New(pool),
 		storage:     store,
 		admin:       adminService,
 		service:     service,

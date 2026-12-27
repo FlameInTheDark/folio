@@ -1,137 +1,13 @@
 package calendar
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"log/slog"
 	"strconv"
 
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
 	calendarservice "github.com/FlameInTheDark/folio/internal/calendar"
-	"github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/gofiber/fiber/v3"
 )
-
-func (e *Entity) notifyCalendarChange(ctx context.Context, actorID, calendarID, eventID int64, title, action string) {
-	if e.notifications == nil || calendarID == 0 {
-		return
-	}
-	recipients, err := e.svc.NotificationRecipients(ctx, calendarID)
-	if err != nil {
-		slog.Warn("unable to load calendar recipients", slog.Int64("calendar_id", calendarID), slog.String("error", err.Error()))
-		return
-	}
-	message := title + " was created"
-	label := "Created"
-	switch action {
-	case "updated":
-		message = title + " was updated"
-		label = "Updated"
-	case "deleted":
-		message = title + " was deleted"
-		label = "Deleted"
-	}
-	for _, userID := range recipients {
-		if userID == actorID {
-			continue
-		}
-		if _, _, err := e.notifications.Create(ctx, notifications.Input{
-			UserID:   userID,
-			Type:     "calendar_event_" + action,
-			Category: "calendar_changes",
-			Title:    message,
-			Body:     label + " in a shared calendar",
-			Data: notifications.TargetData("calendar_event", eventID, map[string]any{
-				"calendar_id": strconv.FormatInt(calendarID, 10),
-			}),
-		}); err != nil {
-			slog.Warn("unable to create calendar change notification", slog.Int64("user_id", userID), slog.Int64("event_id", eventID), slog.String("error", err.Error()))
-		}
-	}
-}
-
-func (e *Entity) notifyCalendarShared(ctx context.Context, actorID, calendarID, recipientID int64, calendarName, role string) {
-	if e.notifications == nil || recipientID == 0 || recipientID == actorID {
-		return
-	}
-	if calendarName == "" {
-		calendarName = "a calendar"
-	}
-	if _, _, err := e.notifications.Create(ctx, notifications.Input{
-		UserID:   recipientID,
-		Type:     "calendar_shared",
-		Category: "sharing",
-		Title:    calendarName + " was shared with you",
-		Body:     fmt.Sprintf("You have %s access", role),
-		Data: notifications.TargetData("calendar", calendarID, map[string]any{
-			"calendar_id": strconv.FormatInt(calendarID, 10),
-		}),
-	}); err != nil {
-		slog.Warn("unable to create calendar share notification", slog.Int64("user_id", recipientID), slog.Int64("calendar_id", calendarID), slog.String("error", err.Error()))
-	}
-}
-
-func (e *Entity) respondError(c fiber.Ctx, err error) error {
-	switch {
-	case errors.Is(err, calendarservice.ErrNotFound):
-		return api.Error(c, fiber.StatusNotFound, err.Error())
-	case errors.Is(err, calendarservice.ErrForbidden):
-		return api.Error(c, fiber.StatusForbidden, ErrCalendarAccessDenied)
-	case errors.Is(err, calendarservice.ErrPreconditionFailed):
-		return api.Error(c, fiber.StatusPreconditionFailed, ErrPreconditionFailed)
-	case errors.Is(err, calendarservice.ErrConflict), errors.Is(err, calendarservice.ErrUIDConflict):
-		return api.Error(c, fiber.StatusConflict, err.Error())
-	case errors.Is(err, calendarservice.ErrInvalidInput):
-		return api.Error(c, fiber.StatusBadRequest, err.Error())
-	default:
-		slog.Error("calendar request failed", slog.String("error", err.Error()))
-		return api.Error(c, fiber.StatusInternalServerError, ErrCalendarRequestFailed)
-	}
-}
-
-func (e *Entity) enabled(ctx context.Context) bool {
-	if e.admin == nil {
-		return false
-	}
-	settings, err := e.admin.GetSettings(ctx)
-	if err != nil {
-		return false
-	}
-	return settings.Calendar.Enabled
-}
-
-func (e *Entity) requireEnabled(c fiber.Ctx) error {
-	if !e.enabled(c.Context()) {
-		return api.Error(c, fiber.StatusNotFound, ErrCalendarDisabled)
-	}
-	return nil
-}
-
-func calendarIDParam(c fiber.Ctx) (int64, error) {
-	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
-	if err != nil || id <= 0 {
-		return 0, errors.New(ErrInvalidCalendarID)
-	}
-	return id, nil
-}
-
-func eventIDParam(c fiber.Ctx) (int64, error) {
-	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
-	if err != nil || id <= 0 {
-		return 0, errors.New(ErrInvalidEventID)
-	}
-	return id, nil
-}
-
-func shareIDParam(c fiber.Ctx) (int64, error) {
-	id, err := strconv.ParseInt(c.Params("shareId"), 10, 64)
-	if err != nil || id <= 0 {
-		return 0, errors.New(ErrInvalidShareID)
-	}
-	return id, nil
-}
 
 // Status returns calendar availability and CalDAV connection details
 // @ID getCalendarStatus

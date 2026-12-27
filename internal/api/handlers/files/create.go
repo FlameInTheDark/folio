@@ -12,35 +12,14 @@ import (
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
 	"github.com/FlameInTheDark/folio/internal/database/files"
+	"github.com/FlameInTheDark/folio/internal/database/helpers/pgconv"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/drive"
 	"github.com/FlameInTheDark/folio/internal/filetemplates"
 	"github.com/FlameInTheDark/folio/internal/search"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 )
-
-func textFileMIME(name string) string {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".md", ".markdown":
-		return "text/markdown"
-	case ".json":
-		return "application/json"
-	case ".xml":
-		return "application/xml"
-	case ".yaml", ".yml":
-		return "application/yaml"
-	case ".html", ".htm":
-		return "text/html"
-	case ".css":
-		return "text/css"
-	case ".csv":
-		return "text/csv"
-	case ".tsv":
-		return "text/tab-separated-values"
-	default:
-		return "text/plain"
-	}
-}
 
 // CreateFile creates a new empty text or office document
 // @ID createFile
@@ -99,7 +78,7 @@ func (e *Entity) CreateFile(c fiber.Ctx) error {
 	if filetemplates.IsTextFormat(format) {
 		mimeType = textFileMIME(name)
 	}
-	mimeType = normalizeMime(mimeType, name)
+	mimeType = drive.NormalizeMime(mimeType, name)
 
 	ok, err := e.nodes.CanWriteNode(c.Context(), nodes.CanWriteNodeParams{NodeID: param.ParentID, UserID: uid})
 	if err != nil {
@@ -130,7 +109,7 @@ func (e *Entity) CreateFile(c fiber.Ctx) error {
 	if err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetPolicy)
 	}
-	if err := pol.Allow(int64(len(data)), mimeType); err != nil {
+	if err := allowPolicy(pol, int64(len(data)), mimeType); err != nil {
 		return api.Error(c, fiber.StatusBadRequest, err.Error())
 	}
 	if _, err := e.nodes.GetChildByName(c.Context(), nodes.GetChildByNameParams{ParentID: param.ParentID, Name: name}); err == nil {
@@ -142,7 +121,7 @@ func (e *Entity) CreateFile(c fiber.Ctx) error {
 	nodeID := e.id.Generate().Int64()
 	blobID := e.id.Generate().Int64()
 	versionID := e.id.Generate().Int64()
-	key := blobKey(parent.OwnerID, blobID)
+	key := drive.BlobKey(parent.OwnerID, blobID)
 	if err := e.storage.Put(c.Context(), key, bytes.NewReader(data)); err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetObjectPresignedURL)
 	}
@@ -192,7 +171,7 @@ func (e *Entity) CreateFile(c fiber.Ctx) error {
 	})
 	if err != nil {
 		_ = e.storage.Delete(context.Background(), key)
-		if isUnique(err) {
+		if pgconv.IsUniqueViolation(err) {
 			return api.Error(c, fiber.StatusConflict, ErrNameAlreadyExists)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {

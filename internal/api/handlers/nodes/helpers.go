@@ -2,17 +2,14 @@ package nodes
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
+	"net/http"
 	"strconv"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/drive"
 	"github.com/gofiber/fiber/v3"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type FileCursor struct {
@@ -21,20 +18,15 @@ type FileCursor struct {
 }
 
 func (c FileCursor) Encode() string {
-	b, _ := json.Marshal(c)
-	return base64.RawURLEncoding.EncodeToString(b)
+	return api.EncodeCursor(c)
 }
 
 func DecodeFileCursor(s string) (*FileCursor, error) {
 	if s == "" {
 		return nil, nil
 	}
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil {
-		return nil, err
-	}
 	var c FileCursor
-	if err := json.Unmarshal(b, &c); err != nil {
+	if err := api.DecodeCursor(s, &c); err != nil {
 		return nil, err
 	}
 	if c.ID < 0 {
@@ -57,27 +49,15 @@ func pageParams(c fiber.Ctx) (*FileCursor, int32, error) {
 }
 
 func nodeID(c fiber.Ctx) (int64, error) {
-	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
-	if err != nil || id <= 0 {
+	id, err := api.PathID(c, "id")
+	if err != nil {
 		return 0, fiber.NewError(fiber.StatusBadRequest, "invalid node id")
 	}
 	return id, nil
 }
 
 func cleanNodeName(name string) (string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 255 || name == "." || name == ".." || !utf8.ValidString(name) {
-		return "", errors.New(ErrInvalidName)
-	}
-	if strings.ContainsAny(name, "/\\\x00") {
-		return "", errors.New(ErrInvalidName)
-	}
-	return name, nil
-}
-
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+	return drive.CleanName(name)
 }
 
 func parseNodeIDs(ids []string) ([]int64, error) {
@@ -118,4 +98,16 @@ func (e *Entity) requireRead(ctx context.Context, userID, nodeID int64) error {
 		return errors.New("not allowed")
 	}
 	return nil
+}
+
+func writeDriveError(c fiber.Ctx, err error) error {
+	status := drive.StatusOf(err)
+	if status == http.StatusOK {
+		status = http.StatusInternalServerError
+	}
+	message := err.Error()
+	if message == "" {
+		message = http.StatusText(status)
+	}
+	return api.Error(c, status, message)
 }

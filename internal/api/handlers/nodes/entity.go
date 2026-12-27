@@ -5,6 +5,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/cache"
 	dbfiles "github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/drive"
 	"github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/FlameInTheDark/folio/internal/queue"
 	fs "github.com/FlameInTheDark/folio/internal/storage"
@@ -23,10 +24,14 @@ type Entity struct {
 	ingestQueue queue.Queue
 	id          *snowflake.Node
 	notifier    *notifications.Service
+	drive       *drive.Service
 	cache       *cache.Cache
 }
 
-func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service) *Entity {
+func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service, driveService *drive.Service) *Entity {
+	if driveService == nil {
+		driveService = drive.New(pool, storage, tasks, ingestTasks, id, adminService)
+	}
 	return &Entity{
 		pool:        pool,
 		admin:       adminService,
@@ -36,6 +41,7 @@ func New(pool *pgxpool.Pool, storage fs.Storage, tasks queue.Queue, ingestTasks 
 		queue:       tasks,
 		ingestQueue: ingestTasks,
 		id:          id,
+		drive:       driveService,
 	}
 }
 
@@ -45,6 +51,9 @@ func (e *Entity) SetNotifications(service *notifications.Service) {
 
 func (e *Entity) SetCache(c *cache.Cache) {
 	e.cache = c
+	if e.drive != nil {
+		e.drive.SetCache(c)
+	}
 }
 
 func (e *Entity) Name() string {

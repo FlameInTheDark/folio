@@ -1,10 +1,8 @@
 package calendar
 
 import (
-	"errors"
 	"io"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/FlameInTheDark/folio/internal/api"
@@ -311,37 +309,4 @@ func (e *Entity) ImportICS(c fiber.Ctx) error {
 		return e.respondError(c, err)
 	}
 	return c.JSON(importResultFromService(result))
-}
-
-func parseRangeTime(value string) (time.Time, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return time.Time{}, errors.New(ErrRangeRequired)
-	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02"} {
-		if t, err := time.Parse(layout, value); err == nil {
-			return t, nil
-		}
-	}
-	return time.Time{}, errors.New(ErrInvalidDateTime)
-}
-
-func parseCalendarIDs(raw string) ([]int64, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil, nil
-	}
-	var ids []int64
-	for _, part := range strings.Split(raw, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		id, err := strconv.ParseInt(part, 10, 64)
-		if err != nil || id <= 0 {
-			return nil, errors.New(ErrInvalidCalendarID)
-		}
-		ids = append(ids, id)
-	}
-	return ids, nil
 }

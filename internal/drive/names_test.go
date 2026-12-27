@@ -38,8 +38,8 @@ func TestNormalizeMime(t *testing.T) {
 		{"", "unknown.folioext", "application/octet-stream"},
 	}
 	for _, tc := range cases {
-		if got := normalizeMime(tc.provided, tc.name); got != tc.want {
-			t.Fatalf("normalizeMime(%q, %q) = %q, want %q", tc.provided, tc.name, got, tc.want)
+		if got := NormalizeMime(tc.provided, tc.name); got != tc.want {
+			t.Fatalf("NormalizeMime(%q, %q) = %q, want %q", tc.provided, tc.name, got, tc.want)
 		}
 	}
 }

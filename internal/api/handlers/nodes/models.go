@@ -3,8 +3,8 @@ package nodes
 import (
 	"time"
 
+	"github.com/FlameInTheDark/folio/internal/database/helpers/pgconv"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type NodeInfo struct {
@@ -202,14 +202,6 @@ func folderFromFavorite(r nodes.ListFavoriteFoldersRow) FolderItem {
 	}
 }
 
-func timestampPtr(v pgtype.Timestamptz) *time.Time {
-	if !v.Valid {
-		return nil
-	}
-	value := v.Time
-	return &value
-}
-
 func recentFileFromRow(r nodes.ListRecentFilesRow) RecentFileItem {
 	return RecentFileItem{
 		ID:          r.ID,
@@ -218,7 +210,7 @@ func recentFileFromRow(r nodes.ListRecentFilesRow) RecentFileItem {
 		MimeType:    valueOrEmpty(r.MimeType),
 		IndexStatus: r.IndexStatus,
 		ModifiedAt:  r.ModifiedAt.Time,
-		IndexedAt:   timestampPtr(r.IndexedAt),
+		IndexedAt:   pgconv.TimePtr(r.IndexedAt),
 		HasACL:      r.HasAcl,
 		OpenedAt:    r.OpenedAt.Time,
 	}
@@ -232,7 +224,7 @@ func fileFromReadableNode(r nodes.GetReadableNodesByIDsRow) FileItem {
 		MimeType:    valueOrEmpty(r.MimeType),
 		IndexStatus: r.IndexStatus,
 		ModifiedAt:  r.ModifiedAt.Time,
-		IndexedAt:   timestampPtr(r.IndexedAt),
+		IndexedAt:   pgconv.TimePtr(r.IndexedAt),
 		HasACL:      r.HasAcl,
 	}
 }
@@ -256,7 +248,7 @@ func fileFromStarredNode(r nodes.ListStarredNodesRow) FileItem {
 		MimeType:    valueOrEmpty(r.MimeType),
 		IndexStatus: r.IndexStatus,
 		ModifiedAt:  r.ModifiedAt.Time,
-		IndexedAt:   timestampPtr(r.IndexedAt),
+		IndexedAt:   pgconv.TimePtr(r.IndexedAt),
 		HasACL:      r.HasAcl,
 	}
 }
@@ -316,7 +308,7 @@ func fileFromChild(r nodes.ListChildFilesRow) FileItem {
 		MimeType:    *r.MimeType,
 		IndexStatus: r.IndexStatus,
 		ModifiedAt:  r.ModifiedAt.Time,
-		IndexedAt:   timestampPtr(r.IndexedAt),
+		IndexedAt:   pgconv.TimePtr(r.IndexedAt),
 		HasACL:      r.HasAcl,
 	}
 }
@@ -329,7 +321,7 @@ func fileFromRoot(r nodes.ListRootFilesRow) FileItem {
 		MimeType:    *r.MimeType,
 		IndexStatus: r.IndexStatus,
 		ModifiedAt:  r.ModifiedAt.Time,
-		IndexedAt:   timestampPtr(r.IndexedAt),
+		IndexedAt:   pgconv.TimePtr(r.IndexedAt),
 		HasACL:      r.HasAcl,
 	}
 }

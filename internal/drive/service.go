@@ -100,7 +100,8 @@ type Policy struct {
 	ReingestOnUpdate     *bool
 }
 
-func mergePolicy(rows []dbfiles.FolderPolicy) Policy {
+// MergePolicy resolves a folder policy chain ordered deepest ancestor first.
+func MergePolicy(rows []dbfiles.FolderPolicy) Policy {
 	p := Policy{Mode: dbfiles.IngestModeInherit}
 	modeSet := false
 	for _, r := range rows {
@@ -135,22 +136,29 @@ func mergePolicy(rows []dbfiles.FolderPolicy) Policy {
 	return p
 }
 
-func (s *Service) policyFor(ctx context.Context, f *dbfiles.Queries, folderID int64) (Policy, error) {
+// PolicyFor loads and resolves the effective folder policy for a folder.
+func PolicyFor(ctx context.Context, f *dbfiles.Queries, folderID int64) (Policy, error) {
 	rows, err := f.ListPolicyChain(ctx, folderID)
 	if err != nil {
 		return Policy{}, err
 	}
-	return mergePolicy(rows), nil
+	return MergePolicy(rows), nil
 }
 
-func (p Policy) checkSize(size int64) error {
+func (s *Service) policyFor(ctx context.Context, f *dbfiles.Queries, folderID int64) (Policy, error) {
+	return PolicyFor(ctx, f, folderID)
+}
+
+// CheckSize enforces the folder size limit.
+func (p Policy) CheckSize(size int64) error {
 	if p.MaxFileSize > 0 && size > p.MaxFileSize {
 		return httpError(http.StatusRequestEntityTooLarge, "file exceeds the folder size limit")
 	}
 	return nil
 }
 
-func (p Policy) checkMime(mimeType string) error {
+// CheckMime enforces the folder allowed MIME patterns.
+func (p Policy) CheckMime(mimeType string) error {
 	if len(p.AllowedMimes) == 0 {
 		return nil
 	}

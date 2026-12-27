@@ -292,10 +292,10 @@ func main() {
 		auth.ResolveUser(db.Users, adminService, kratosAdmin, cacheStore),
 		auth.RequireMFA(),
 	)
-	nodesEntity := nodes.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
+	nodesEntity := nodes.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService, driveService)
 	nodesEntity.SetNotifications(notificationService)
 	nodesEntity.SetCache(cacheStore)
-	filesEntity := files.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
+	filesEntity := files.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService, driveService)
 	filesEntity.SetWOPI(wopiService)
 	filesEntity.SetNotifications(notificationService)
 	filesEntity.SetCache(cacheStore)

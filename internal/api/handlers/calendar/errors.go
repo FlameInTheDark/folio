@@ -1,5 +1,14 @@
 package calendar
 
+import (
+	"errors"
+	"log/slog"
+
+	"github.com/FlameInTheDark/folio/internal/api"
+	calendarservice "github.com/FlameInTheDark/folio/internal/calendar"
+	"github.com/gofiber/fiber/v3"
+)
+
 const (
 	ErrBadRequest               = "invalid request"
 	ErrCalendarDisabled         = "Calendar is disabled"
@@ -18,3 +27,21 @@ const (
 	ErrCalendarFileTooLarge     = "calendar file is too large"
 	ErrUnableToReadCalendarFile = "unable to read calendar file"
 )
+
+func (e *Entity) respondError(c fiber.Ctx, err error) error {
+	switch {
+	case errors.Is(err, calendarservice.ErrNotFound):
+		return api.Error(c, fiber.StatusNotFound, err.Error())
+	case errors.Is(err, calendarservice.ErrForbidden):
+		return api.Error(c, fiber.StatusForbidden, ErrCalendarAccessDenied)
+	case errors.Is(err, calendarservice.ErrPreconditionFailed):
+		return api.Error(c, fiber.StatusPreconditionFailed, ErrPreconditionFailed)
+	case errors.Is(err, calendarservice.ErrConflict), errors.Is(err, calendarservice.ErrUIDConflict):
+		return api.Error(c, fiber.StatusConflict, err.Error())
+	case errors.Is(err, calendarservice.ErrInvalidInput):
+		return api.Error(c, fiber.StatusBadRequest, err.Error())
+	default:
+		slog.Error("calendar request failed", slog.String("error", err.Error()))
+		return api.Error(c, fiber.StatusInternalServerError, ErrCalendarRequestFailed)
+	}
+}

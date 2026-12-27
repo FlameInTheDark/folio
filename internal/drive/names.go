@@ -51,6 +51,16 @@ func ValidateName(name string) error {
 	return nil
 }
 
+// CleanName trims a user-supplied file or folder name and validates it with the
+// same rules used by the drive service.
+func CleanName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if err := ValidateName(name); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
 // SplitTreePath splits a relative tree path into validated segments.
 func SplitTreePath(rel string) ([]string, error) {
 	rel = strings.Trim(rel, "/")
@@ -186,8 +196,8 @@ func (s *Service) ResolveParent(ctx context.Context, userID int64, rel string) (
 	return parent, parts[len(parts)-1], nil
 }
 
-// normalizeMime picks a useful MIME type for a WebDAV upload.
-func normalizeMime(provided, name string) string {
+// NormalizeMime picks a useful MIME type for an uploaded file.
+func NormalizeMime(provided, name string) string {
 	provided = strings.ToLower(strings.TrimSpace(provided))
 	if i := strings.IndexByte(provided, ';'); i >= 0 {
 		provided = strings.TrimSpace(provided[:i])

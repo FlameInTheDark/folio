@@ -13,6 +13,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/api/auth"
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/drive"
 	"github.com/FlameInTheDark/folio/internal/search"
 	wopisvc "github.com/FlameInTheDark/folio/internal/wopi"
 	"github.com/gofiber/fiber/v3"
@@ -113,62 +114,6 @@ func (e *Entity) OpenWopi(c fiber.Ctx) error {
 		URL: actionURL, AccessToken: token, AccessTokenTTL: ttl,
 		EditorOrigin: e.wopi.EditorOrigin(), Mode: mode, NodeID: id,
 	})
-}
-
-func isEditableTextFile(mimeType, name string) bool {
-	mimeType = strings.ToLower(strings.TrimSpace(mimeType))
-	if index := strings.IndexByte(mimeType, ';'); index >= 0 {
-		mimeType = strings.TrimSpace(mimeType[:index])
-	}
-	if strings.HasPrefix(mimeType, "text/") || mimeType == "application/json" ||
-		mimeType == "application/xml" || mimeType == "application/yaml" || mimeType == "application/x-yaml" {
-		return true
-	}
-	ext := search.Extension(name)
-	switch ext {
-	case "txt", "md", "markdown", "csv", "tsv", "json", "log", "yaml", "yml", "xml", "html", "htm",
-		"css", "js", "ts", "tsx", "jsx", "go", "py", "rs", "java", "sql", "toml", "ini", "conf":
-		return true
-	}
-	return false
-}
-
-func (e *Entity) loadTextFile(c fiber.Ctx) (nodes.Node, []byte, error) {
-	uid := auth.UserIDFrom(c)
-	id, err := idParam(c)
-	if err != nil {
-		return nodes.Node{}, nil, errors.New(ErrInvalidID)
-	}
-	node, err := e.nodes.GetNode(c.Context(), id)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nodes.Node{}, nil, errors.New(ErrNotFound)
-		}
-		return nodes.Node{}, nil, err
-	}
-	if node.DeletedAt.Valid || node.Kind != nodes.NodeKindFile {
-		return nodes.Node{}, nil, errors.New(ErrNotFound)
-	}
-	ok, err := e.nodes.CanReadNode(c.Context(), nodes.CanReadNodeParams{NodeID: id, UserID: uid})
-	if err != nil || !ok {
-		return nodes.Node{}, nil, errors.New(ErrAccessDenied)
-	}
-	mimeType := ""
-	if node.MimeType != nil {
-		mimeType = *node.MimeType
-	}
-	if !isEditableTextFile(mimeType, node.Name) {
-		return nodes.Node{}, nil, errors.New(ErrTextFileRequired)
-	}
-	blob, err := e.files.GetNodeBlob(c.Context(), id)
-	if err != nil {
-		return nodes.Node{}, nil, err
-	}
-	data, err := e.storage.Get(c.Context(), blob.S3Key)
-	if err != nil {
-		return nodes.Node{}, nil, err
-	}
-	return node, data, nil
 }
 
 // GetTextFile returns editable text content for a text file
@@ -294,7 +239,7 @@ func (e *Entity) SaveTextFile(c fiber.Ctx) error {
 	}
 	blobID := e.id.Generate().Int64()
 	newVersionID := e.id.Generate().Int64()
-	key := blobKey(node.OwnerID, blobID)
+	key := drive.BlobKey(node.OwnerID, blobID)
 	if err := e.storage.Put(c.Context(), key, bytes.NewReader(data)); err != nil {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetObjectPresignedURL)
 	}
@@ -328,7 +273,7 @@ func (e *Entity) SaveTextFile(c fiber.Ctx) error {
 			return errors.New(ErrFileLocked)
 		}
 		if _, err := fq.CreateBlob(c.Context(), files.CreateBlobParams{
-			ID: blobID, OwnerID: node.OwnerID, S3Key: key, SizeBytes: int64(len(data)), MimeType: normalizeMime(mimeType, node.Name),
+			ID: blobID, OwnerID: node.OwnerID, S3Key: key, SizeBytes: int64(len(data)), MimeType: drive.NormalizeMime(mimeType, node.Name),
 		}); err != nil {
 			return err
 		}

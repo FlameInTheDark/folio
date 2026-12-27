@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FlameInTheDark/folio/internal/database/helpers/pgconv"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/nodelocks"
 	"github.com/jackc/pgx/v5"
@@ -98,7 +99,7 @@ func (s *Service) Move(ctx context.Context, userID int64, src nodes.Node, destPa
 			return err
 		}
 		if err := nq.SetParent(ctx, nodes.SetParentParams{ID: lockedSrc.ID, ParentID: parent.ID, Name: &destName}); err != nil {
-			if isUniqueViolation(err) {
+			if pgconv.IsUniqueViolation(err) {
 				return httpError(http.StatusConflict, "a file or folder with this name already exists")
 			}
 			return err
@@ -153,8 +154,8 @@ func (s *Service) rejectWopiLocks(ctx context.Context, q nodelocks.Querier, node
 func (s *Service) softDeleteSubtree(ctx context.Context, nq *nodes.Queries, path string) ([]int64, []int64, error) {
 	now := time.Now().UTC()
 	if err := nq.SoftDeleteSubtree(ctx, nodes.SoftDeleteSubtreeParams{
-		DeletedAt:  ts(now),
-		PurgeAfter: ts(now.Add(time.Duration(s.retentionDays(ctx)) * 24 * time.Hour)),
+		DeletedAt:  pgconv.Timestamptz(now),
+		PurgeAfter: pgconv.Timestamptz(now.Add(time.Duration(s.retentionDays(ctx)) * 24 * time.Hour)),
 		Path:       path,
 	}); err != nil {
 		return nil, nil, err

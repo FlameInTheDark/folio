@@ -1,31 +1,13 @@
 package webdav
 
 import (
-	"context"
 	"errors"
-	"strconv"
 
 	"github.com/FlameInTheDark/folio/internal/api"
 	"github.com/FlameInTheDark/folio/internal/api/auth"
 	webdavsvc "github.com/FlameInTheDark/folio/internal/webdav"
 	"github.com/gofiber/fiber/v3"
 )
-
-func (e *Entity) featureStatus(ctx context.Context) (webdavEnabled, calendarEnabled bool) {
-	if e.admin == nil {
-		return false, false
-	}
-	settings, err := e.admin.GetSettings(ctx)
-	if err != nil {
-		return false, false
-	}
-	return settings.WebDAV.Enabled, settings.Calendar.Enabled
-}
-
-func (e *Entity) enabled(ctx context.Context) bool {
-	webdavEnabled, calendarEnabled := e.featureStatus(ctx)
-	return webdavEnabled || calendarEnabled
-}
 
 // Status returns WebDAV availability and connection details
 // @ID getWebDAVStatus
@@ -140,8 +122,8 @@ func (e *Entity) CreateCredential(c fiber.Ctx) error {
 // @Router       /webdav/credentials/{id} [delete]
 func (e *Entity) DeleteCredential(c fiber.Ctx) error {
 	uid := auth.UserIDFrom(c)
-	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
-	if err != nil || id <= 0 {
+	id, err := api.PathID(c, "id")
+	if err != nil {
 		return api.Error(c, fiber.StatusBadRequest, ErrInvalidID)
 	}
 	deleted, err := e.creds.Delete(c.Context(), uid, id)

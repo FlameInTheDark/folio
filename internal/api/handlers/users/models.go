@@ -5,7 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-ozzo/ozzo-validation/v4"
+	"github.com/FlameInTheDark/folio/internal/database/users"
+	validation "github.com/go-ozzo/ozzo-validation/v4"
 )
 
 const maxAvatarSize = 256 * 1024
@@ -30,6 +31,16 @@ type ResponseUser struct {
 
 type ResponseUserById struct {
 	ResponseUser
+}
+
+func responseUser(user users.User) ResponseUser {
+	return ResponseUser{
+		ID:          user.ID,
+		Name:        user.Name,
+		Avatar:      user.Avatar,
+		SystemAdmin: user.SystemAdmin,
+		CreatedAt:   user.CreatedAt.Time,
+	}
 }
 
 type RequestUpdateUserProfile struct {
