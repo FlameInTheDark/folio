@@ -9,6 +9,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Info,
   Maximize2,
   Minus,
   Minimize2,
@@ -822,15 +823,27 @@ export function FilePreview({ item, startAt }: { item: Item; startAt?: number })
               </div>
             )}
           </dl>
-          {!item.trash && !item.color && (admin.aiDescriptions || owned || item.shareRole === 'editor') && (
-            <button
-              type="button"
-              className="inline-flex w-fit items-center gap-1.5 rounded-md text-[12px] font-medium text-brand-text hover:underline"
-              onClick={() => setModal({ kind: 'description', id: item.id })}
-            >
-              <FileText size={14} />
-              Description
-            </button>
+          {!item.trash && !item.color && (
+            <div className="grid justify-start gap-2">
+              {(admin.aiDescriptions || owned || item.shareRole === 'editor') && (
+                <button
+                  type="button"
+                  className="inline-flex w-fit items-center gap-1.5 rounded-md text-[12px] font-medium text-brand-text hover:underline"
+                  onClick={() => setModal({ kind: 'description', id: item.id })}
+                >
+                  <FileText size={14} />
+                  Description
+                </button>
+              )}
+              <button
+                type="button"
+                className="inline-flex w-fit items-center gap-1.5 rounded-md text-[12px] font-medium text-brand-text hover:underline"
+                onClick={() => setModal({ kind: 'metadata', id: item.id })}
+              >
+                <Info size={14} />
+                File info
+              </button>
+            </div>
           )}
           {(item.cover || hasDocumentArt(item)) && item.text && !item.trash && (
             <div className="border-t pt-4">

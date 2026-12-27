@@ -2590,6 +2590,102 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/nodes/{id}/metadata:
+    get:
+      tags:
+        - files
+      summary: Get file metadata
+      description: Returns basic file information and normalized metadata extracted from the current file version. Requires authenticated read access; metadata is not exposed through public share links.
+      operationId: getFileMetadata
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileMetadataResponse'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+  /files/nodes/{id}/metadata/refresh:
+    post:
+      tags:
+        - files
+      summary: Refresh file metadata
+      description: Queues metadata extraction for the current file version. Requires write access. Existing metadata is kept while the refresh is pending, and the call is idempotent while extraction is already queued or running.
+      operationId: refreshFileMetadata
+      parameters:
+        - name: id
+          in: path
+          description: File id
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileMetadataResponse'
+        "400":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "401":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "403":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "404":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
+        "500":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ApiErrorResponse'
   /files/nodes/{id}/text:
     get:
       tags:
@@ -6412,6 +6508,77 @@ components:
         size_bytes:
           type: integer
           format: int64
+    FileMetadataBasic:
+      type: object
+      properties:
+        extension:
+          type: string
+          example: heic
+        index_status:
+          type: string
+          example: indexed
+        kind:
+          type: string
+          example: image
+        mime_type:
+          type: string
+          example: image/heic
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+          example: IMG_1234.HEIC
+        sha256:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+          example: "4820193"
+        version_created_at:
+          type: string
+          format: date-time
+        version_id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+        version_number:
+          type: integer
+          format: int32
+          example: "1"
+    FileMetadataResponse:
+      type: object
+      properties:
+        basic:
+          $ref: '#/components/schemas/FileMetadataBasic'
+        can_refresh:
+          type: boolean
+        error:
+          type: string
+        extracted_at:
+          type: string
+          format: date-time
+        extractor_version:
+          type: integer
+          format: int32
+        metadata:
+          type: object
+        node_id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+        stale:
+          type: boolean
+        status:
+          type: string
+          example: ready
+        updated_at:
+          type: string
+          format: date-time
+        version_id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
     FileSnapshot:
       type: object
       properties:
@@ -8742,6 +8909,77 @@ components:
         size_bytes:
           type: integer
           format: int64
+    files.FileMetadataBasic:
+      type: object
+      properties:
+        extension:
+          type: string
+          example: heic
+        index_status:
+          type: string
+          example: indexed
+        kind:
+          type: string
+          example: image
+        mime_type:
+          type: string
+          example: image/heic
+        modified_at:
+          type: string
+          format: date-time
+        name:
+          type: string
+          example: IMG_1234.HEIC
+        sha256:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+          example: "4820193"
+        version_created_at:
+          type: string
+          format: date-time
+        version_id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+        version_number:
+          type: integer
+          format: int32
+          example: "1"
+    files.FileMetadataResponse:
+      type: object
+      properties:
+        basic:
+          $ref: '#/components/schemas/FileMetadataBasic'
+        can_refresh:
+          type: boolean
+        error:
+          type: string
+        extracted_at:
+          type: string
+          format: date-time
+        extractor_version:
+          type: integer
+          format: int32
+        metadata:
+          type: object
+        node_id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
+        stale:
+          type: boolean
+        status:
+          type: string
+          example: ready
+        updated_at:
+          type: string
+          format: date-time
+        version_id:
+          type: string
+          format: int64
+          example: "7284105132478210048"
     files.RequestOpenWopi:
       type: object
       properties:

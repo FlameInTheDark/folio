@@ -32,6 +32,8 @@ import type { DownloadResponse } from '../models';
 // @ts-ignore
 import type { FileItem } from '../models';
 // @ts-ignore
+import type { FileMetadataResponse } from '../models';
+// @ts-ignore
 import type { RequestSaveTextFile } from '../models';
 // @ts-ignore
 import type { StartUploadRequest } from '../models';
@@ -187,6 +189,40 @@ export const FilesApiAxiosParamCreator = function (configuration?: Configuration
             };
         },
         /**
+         * Returns basic file information and normalized metadata extracted from the current file version. Requires authenticated read access; metadata is not exposed through public share links.
+         * @summary Get file metadata
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getFileMetadata: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('getFileMetadata', 'id', id)
+            const localVarPath = `/files/nodes/{id}/metadata`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'GET', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Returns the current text content and version for a readable text-like file.
          * @summary Get text file contents
          * @param {string} id File id
@@ -231,6 +267,40 @@ export const FilesApiAxiosParamCreator = function (configuration?: Configuration
             // verify required parameter 'id' is not null or undefined
             assertParamExists('indexFile', 'id', id)
             const localVarPath = `/files/nodes/{id}/index`
+                .replace('{id}', encodeURIComponent(String(id)));
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
+         * Queues metadata extraction for the current file version. Requires write access. Existing metadata is kept while the refresh is pending, and the call is idempotent while extraction is already queued or running.
+         * @summary Refresh file metadata
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        refreshFileMetadata: async (id: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'id' is not null or undefined
+            assertParamExists('refreshFileMetadata', 'id', id)
+            const localVarPath = `/files/nodes/{id}/metadata/refresh`
                 .replace('{id}', encodeURIComponent(String(id)));
             // use dummy base URL string because the URL constructor only accepts absolute URLs.
             const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
@@ -421,6 +491,19 @@ export const FilesApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
+         * Returns basic file information and normalized metadata extracted from the current file version. Requires authenticated read access; metadata is not exposed through public share links.
+         * @summary Get file metadata
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async getFileMetadata(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<FileMetadataResponse>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.getFileMetadata(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['FilesApi.getFileMetadata']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Returns the current text content and version for a readable text-like file.
          * @summary Get text file contents
          * @param {string} id File id
@@ -444,6 +527,19 @@ export const FilesApiFp = function(configuration?: Configuration) {
             const localVarAxiosArgs = await localVarAxiosParamCreator.indexFile(id, options);
             const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
             const localVarOperationServerBasePath = operationServerMap['FilesApi.indexFile']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
+         * Queues metadata extraction for the current file version. Requires write access. Existing metadata is kept while the refresh is pending, and the call is idempotent while extraction is already queued or running.
+         * @summary Refresh file metadata
+         * @param {string} id File id
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async refreshFileMetadata(id: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<FileMetadataResponse>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.refreshFileMetadata(id, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['FilesApi.refreshFileMetadata']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
@@ -535,6 +631,16 @@ export const FilesApiFactory = function (configuration?: Configuration, basePath
             return localVarFp.getFileArchiveStructure(requestParameters.id, options).then((request) => request(axios, basePath));
         },
         /**
+         * Returns basic file information and normalized metadata extracted from the current file version. Requires authenticated read access; metadata is not exposed through public share links.
+         * @summary Get file metadata
+         * @param {FilesApiGetFileMetadataRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        getFileMetadata(requestParameters: FilesApiGetFileMetadataRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileMetadataResponse> {
+            return localVarFp.getFileMetadata(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Returns the current text content and version for a readable text-like file.
          * @summary Get text file contents
          * @param {FilesApiGetTextFileRequest} requestParameters Request parameters.
@@ -553,6 +659,16 @@ export const FilesApiFactory = function (configuration?: Configuration, basePath
          */
         indexFile(requestParameters: FilesApiIndexFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<void> {
             return localVarFp.indexFile(requestParameters.id, options).then((request) => request(axios, basePath));
+        },
+        /**
+         * Queues metadata extraction for the current file version. Requires write access. Existing metadata is kept while the refresh is pending, and the call is idempotent while extraction is already queued or running.
+         * @summary Refresh file metadata
+         * @param {FilesApiRefreshFileMetadataRequest} requestParameters Request parameters.
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        refreshFileMetadata(requestParameters: FilesApiRefreshFileMetadataRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileMetadataResponse> {
+            return localVarFp.refreshFileMetadata(requestParameters.id, options).then((request) => request(axios, basePath));
         },
         /**
          * Queues all active files owned by the current user for embedding ingestion and resets their AI status to pending.
@@ -627,6 +743,15 @@ export interface FilesApiInterface {
     getFileArchiveStructure(requestParameters: FilesApiGetFileArchiveStructureRequest, options?: RawAxiosRequestConfig): AxiosPromise<ArchiveStructureResponse>;
 
     /**
+     * Returns basic file information and normalized metadata extracted from the current file version. Requires authenticated read access; metadata is not exposed through public share links.
+     * @summary Get file metadata
+     * @param {FilesApiGetFileMetadataRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    getFileMetadata(requestParameters: FilesApiGetFileMetadataRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileMetadataResponse>;
+
+    /**
      * Returns the current text content and version for a readable text-like file.
      * @summary Get text file contents
      * @param {FilesApiGetTextFileRequest} requestParameters Request parameters.
@@ -643,6 +768,15 @@ export interface FilesApiInterface {
      * @throws {RequiredError}
      */
     indexFile(requestParameters: FilesApiIndexFileRequest, options?: RawAxiosRequestConfig): AxiosPromise<void>;
+
+    /**
+     * Queues metadata extraction for the current file version. Requires write access. Existing metadata is kept while the refresh is pending, and the call is idempotent while extraction is already queued or running.
+     * @summary Refresh file metadata
+     * @param {FilesApiRefreshFileMetadataRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    refreshFileMetadata(requestParameters: FilesApiRefreshFileMetadataRequest, options?: RawAxiosRequestConfig): AxiosPromise<FileMetadataResponse>;
 
     /**
      * Queues all active files owned by the current user for embedding ingestion and resets their AI status to pending.
@@ -718,6 +852,16 @@ export interface FilesApiGetFileArchiveStructureRequest {
 }
 
 /**
+ * Request parameters for getFileMetadata operation in FilesApi.
+ */
+export interface FilesApiGetFileMetadataRequest {
+    /**
+     * File id
+     */
+    readonly id: string
+}
+
+/**
  * Request parameters for getTextFile operation in FilesApi.
  */
 export interface FilesApiGetTextFileRequest {
@@ -731,6 +875,16 @@ export interface FilesApiGetTextFileRequest {
  * Request parameters for indexFile operation in FilesApi.
  */
 export interface FilesApiIndexFileRequest {
+    /**
+     * File id
+     */
+    readonly id: string
+}
+
+/**
+ * Request parameters for refreshFileMetadata operation in FilesApi.
+ */
+export interface FilesApiRefreshFileMetadataRequest {
     /**
      * File id
      */
@@ -811,6 +965,17 @@ export class FilesApi extends BaseAPI implements FilesApiInterface {
     }
 
     /**
+     * Returns basic file information and normalized metadata extracted from the current file version. Requires authenticated read access; metadata is not exposed through public share links.
+     * @summary Get file metadata
+     * @param {FilesApiGetFileMetadataRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public getFileMetadata(requestParameters: FilesApiGetFileMetadataRequest, options?: RawAxiosRequestConfig) {
+        return FilesApiFp(this.configuration).getFileMetadata(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
      * Returns the current text content and version for a readable text-like file.
      * @summary Get text file contents
      * @param {FilesApiGetTextFileRequest} requestParameters Request parameters.
@@ -830,6 +995,17 @@ export class FilesApi extends BaseAPI implements FilesApiInterface {
      */
     public indexFile(requestParameters: FilesApiIndexFileRequest, options?: RawAxiosRequestConfig) {
         return FilesApiFp(this.configuration).indexFile(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
+    }
+
+    /**
+     * Queues metadata extraction for the current file version. Requires write access. Existing metadata is kept while the refresh is pending, and the call is idempotent while extraction is already queued or running.
+     * @summary Refresh file metadata
+     * @param {FilesApiRefreshFileMetadataRequest} requestParameters Request parameters.
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public refreshFileMetadata(requestParameters: FilesApiRefreshFileMetadataRequest, options?: RawAxiosRequestConfig) {
+        return FilesApiFp(this.configuration).refreshFileMetadata(requestParameters.id, options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

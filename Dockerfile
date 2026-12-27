@@ -10,7 +10,7 @@ COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/folio ./cmd/folio
 
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates tzdata ffmpeg poppler-utils \
+RUN apk add --no-cache ca-certificates tzdata ffmpeg poppler-utils exiftool \
  && addgroup -S app && adduser -S -G app app
 
 COPY --from=build /out/folio /usr/local/bin/folio

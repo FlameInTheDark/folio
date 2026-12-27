@@ -88,6 +88,12 @@ export function FileActionItems({ item, parts }: { item: Item; parts: MenuParts 
         {item.color ? <FolderOpen /> : <Eye />}
         {item.color ? 'Open folder' : 'Preview'}
       </Item>
+      {!item.color && (
+        <Item onSelect={() => setModal({ kind: 'metadata', id })}>
+          <Info />
+          File info
+        </Item>
+      )}
       {admin.ai && (item.color || status === 'Indexed' || status === 'Outdated') && (
         <Item onSelect={() => go('ai', 'chat', { file: id })}>
           <MessageCircle />

@@ -181,6 +181,17 @@ type FileDescription struct {
 	UpdatedAt                pgtype.Timestamptz
 }
 
+type FileMetadatum struct {
+	NodeID           int64
+	VersionID        int64
+	Status           string
+	Metadata         []byte
+	Error            string
+	ExtractorVersion int32
+	ExtractedAt      pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
 type FileVersion struct {
 	ID                  int64
 	NodeID              int64

@@ -16,6 +16,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/drive"
 	"github.com/FlameInTheDark/folio/internal/filetemplates"
+	"github.com/FlameInTheDark/folio/internal/metadata"
 	"github.com/FlameInTheDark/folio/internal/search"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
@@ -128,6 +129,7 @@ func (e *Entity) CreateFile(c fiber.Ctx) error {
 
 	var node nodes.Node
 	var searchEventID int64
+	var metadataEventID int64
 	err = pgx.BeginFunc(c.Context(), e.pool, func(tx pgx.Tx) error {
 		fq := e.files.WithTx(tx)
 		nq := e.nodes.WithTx(tx)
@@ -166,6 +168,10 @@ func (e *Entity) CreateFile(c fiber.Ctx) error {
 		}); err != nil {
 			return err
 		}
+		metadataEventID, err = metadata.QueueVersion(c.Context(), fq, e.id, created.ID, versionID, parent.OwnerID, "create")
+		if err != nil {
+			return err
+		}
 		node = created
 		return nil
 	})
@@ -184,6 +190,9 @@ func (e *Entity) CreateFile(c fiber.Ctx) error {
 	}
 	if e.queue != nil && searchEventID != 0 {
 		_ = e.queue.Enqueue(c.Context(), strconv.FormatInt(searchEventID, 10))
+	}
+	if e.metadataQueue != nil && metadataEventID != 0 {
+		_ = e.metadataQueue.Enqueue(c.Context(), strconv.FormatInt(metadataEventID, 10))
 	}
 	return c.Status(fiber.StatusCreated).JSON(toFileItem(node, string(files.IndexStatusSkipped)))
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/helpers/pgconv"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/metadata"
 	"github.com/FlameInTheDark/folio/internal/nodelocks"
 	"github.com/jackc/pgx/v5"
 )
@@ -28,11 +29,12 @@ type putFileInput struct {
 }
 
 type putFileResult struct {
-	node          nodes.Node
-	created       bool
-	searchEventID int64
-	ingestEventID int64
-	oldKeys       []string
+	node            nodes.Node
+	created         bool
+	searchEventID   int64
+	ingestEventID   int64
+	metadataEventID int64
+	oldKeys         []string
 }
 
 // PutFile creates or overwrites a file from a stream.
@@ -136,6 +138,7 @@ func (s *Service) PutFile(ctx context.Context, userID int64, parentID int64, nam
 	}
 	s.enqueue(ctx, s.queue, result.searchEventID)
 	s.enqueue(ctx, s.ingestQueue, result.ingestEventID)
+	s.enqueue(ctx, s.metadataQueue, result.metadataEventID)
 	return result.node, result.created, nil
 }
 
@@ -209,34 +212,36 @@ func (s *Service) commitPutFile(ctx context.Context, in putFileInput) (putFileRe
 			return err
 		}
 		if !isUpdate {
-			node, searchEventID, ingestEventID, err := s.createPutFileNode(ctx, nq, fq, in, lockedParent.OwnerID, status, profile, profileID)
+			node, searchEventID, ingestEventID, metadataEventID, err := s.createPutFileNode(ctx, nq, fq, in, lockedParent.OwnerID, status, profile, profileID)
 			if err != nil {
 				return err
 			}
 			out = putFileResult{
-				node:          node,
-				created:       true,
-				searchEventID: searchEventID,
-				ingestEventID: ingestEventID,
+				node:            node,
+				created:         true,
+				searchEventID:   searchEventID,
+				ingestEventID:   ingestEventID,
+				metadataEventID: metadataEventID,
 			}
 			return nil
 		}
-		node, searchEventID, ingestEventID, oldKeys, err := s.updatePutFileNode(ctx, nq, fq, in, existing.ID, lockedParent.OwnerID, status, profile, profileID)
+		node, searchEventID, ingestEventID, metadataEventID, oldKeys, err := s.updatePutFileNode(ctx, nq, fq, in, existing.ID, lockedParent.OwnerID, status, profile, profileID)
 		if err != nil {
 			return err
 		}
 		out = putFileResult{
-			node:          node,
-			searchEventID: searchEventID,
-			ingestEventID: ingestEventID,
-			oldKeys:       oldKeys,
+			node:            node,
+			searchEventID:   searchEventID,
+			ingestEventID:   ingestEventID,
+			metadataEventID: metadataEventID,
+			oldKeys:         oldKeys,
 		}
 		return nil
 	})
 	return out, err
 }
 
-func (s *Service) createPutFileNode(ctx context.Context, nq *nodes.Queries, fq *files.Queries, in putFileInput, ownerID int64, status files.IndexStatus, profile int64, profileID *int64) (nodes.Node, int64, int64, error) {
+func (s *Service) createPutFileNode(ctx context.Context, nq *nodes.Queries, fq *files.Queries, in putFileInput, ownerID int64, status files.IndexStatus, profile int64, profileID *int64) (nodes.Node, int64, int64, int64, error) {
 	nodeID := s.id.Generate().Int64()
 	versionID := s.id.Generate().Int64()
 	node, err := nq.CreateFileNode(ctx, nodes.CreateFileNodeParams{
@@ -244,80 +249,84 @@ func (s *Service) createPutFileNode(ctx context.Context, nq *nodes.Queries, fq *
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nodes.Node{}, 0, 0, httpError(http.StatusConflict, "parent folder not found")
+			return nodes.Node{}, 0, 0, 0, httpError(http.StatusConflict, "parent folder not found")
 		}
 		if pgconv.IsUniqueViolation(err) {
-			return nodes.Node{}, 0, 0, httpError(http.StatusConflict, "a file or folder with this name already exists")
+			return nodes.Node{}, 0, 0, 0, httpError(http.StatusConflict, "a file or folder with this name already exists")
 		}
-		return nodes.Node{}, 0, 0, err
+		return nodes.Node{}, 0, 0, 0, err
 	}
 	if _, err := fq.CreateFileVersion(ctx, files.CreateFileVersionParams{
 		ID: versionID, NodeID: node.ID, BlobID: in.blobID, IngestProfileID: profileID,
 		VersionNo: 1, IndexStatus: status, CreatedBy: in.userID,
 	}); err != nil {
-		return nodes.Node{}, 0, 0, err
+		return nodes.Node{}, 0, 0, 0, err
 	}
 	adjusted, err := fq.AdjustStorageUsage(ctx, files.AdjustStorageUsageParams{OwnerID: ownerID, Delta: in.size})
 	if err != nil {
-		return nodes.Node{}, 0, 0, err
+		return nodes.Node{}, 0, 0, 0, err
 	}
 	if adjusted == 0 {
-		return nodes.Node{}, 0, 0, errQuotaExceeded
+		return nodes.Node{}, 0, 0, 0, errQuotaExceeded
 	}
 	searchEventID := s.id.Generate().Int64()
 	if err := s.insertFileIndexEvent(ctx, fq, searchEventID, node.ID, ownerID, versionID); err != nil {
-		return nodes.Node{}, 0, 0, err
+		return nodes.Node{}, 0, 0, 0, err
 	}
 	var ingestEventID int64
 	if status == files.IndexStatusPending {
 		ingestEventID = s.id.Generate().Int64()
 		if err := s.insertFileIngestEvent(ctx, fq, ingestEventID, node.ID, ownerID, versionID, profile); err != nil {
-			return nodes.Node{}, 0, 0, err
+			return nodes.Node{}, 0, 0, 0, err
 		}
 	}
+	metadataEventID, err := metadata.QueueVersion(ctx, fq, s.id, node.ID, versionID, ownerID, "webdav")
+	if err != nil {
+		return nodes.Node{}, 0, 0, 0, err
+	}
 	if err := nq.BumpNodeModified(ctx, in.parentID); err != nil {
-		return nodes.Node{}, 0, 0, err
+		return nodes.Node{}, 0, 0, 0, err
 	}
 	result, err := nq.GetNode(ctx, node.ID)
 	if err != nil {
-		return nodes.Node{}, 0, 0, err
+		return nodes.Node{}, 0, 0, 0, err
 	}
-	return result, searchEventID, ingestEventID, nil
+	return result, searchEventID, ingestEventID, metadataEventID, nil
 }
 
-func (s *Service) updatePutFileNode(ctx context.Context, nq *nodes.Queries, fq *files.Queries, in putFileInput, existingID, ownerID int64, status files.IndexStatus, profile int64, profileID *int64) (nodes.Node, int64, int64, []string, error) {
+func (s *Service) updatePutFileNode(ctx context.Context, nq *nodes.Queries, fq *files.Queries, in putFileInput, existingID, ownerID int64, status files.IndexStatus, profile int64, profileID *int64) (nodes.Node, int64, int64, int64, []string, error) {
 	if _, err := nq.GetNodeForUpdate(ctx, existingID); err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 	nextVersion, err := fq.NextVersionNo(ctx, existingID)
 	if err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 	if err := fq.CarryNodeIndexedAt(ctx, existingID); err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 	versionID := s.id.Generate().Int64()
 	if _, err := fq.CreateFileVersion(ctx, files.CreateFileVersionParams{
 		ID: versionID, NodeID: existingID, BlobID: in.blobID, IngestProfileID: profileID,
 		VersionNo: nextVersion, IndexStatus: status, CreatedBy: in.userID,
 	}); err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 	if err := nq.SetCurrentVersion(ctx, nodes.SetCurrentVersionParams{NodeID: existingID, VersionID: versionID}); err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 	adjusted, err := fq.AdjustStorageUsage(ctx, files.AdjustStorageUsageParams{OwnerID: ownerID, Delta: in.size})
 	if err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 	if adjusted == 0 {
-		return nodes.Node{}, 0, 0, nil, errQuotaExceeded
+		return nodes.Node{}, 0, 0, 0, nil, errQuotaExceeded
 	}
 	var oldKeys []string
 	if !in.versioning {
 		oldBlobs, err := fq.DeleteOldFileVersions(ctx, files.DeleteOldFileVersionsParams{NodeID: existingID, KeepVersionID: versionID})
 		if err != nil {
-			return nodes.Node{}, 0, 0, nil, err
+			return nodes.Node{}, 0, 0, 0, nil, err
 		}
 		if len(oldBlobs) > 0 {
 			ids := make([]int64, 0, len(oldBlobs))
@@ -328,30 +337,34 @@ func (s *Service) updatePutFileNode(ctx context.Context, nq *nodes.Queries, fq *
 				oldKeys = append(oldKeys, old.S3Key)
 			}
 			if err := fq.DeleteBlobsByIDs(ctx, ids); err != nil {
-				return nodes.Node{}, 0, 0, nil, err
+				return nodes.Node{}, 0, 0, 0, nil, err
 			}
 			if err := fq.DecrementStorageUsageByOwner(ctx, files.DecrementStorageUsageByOwnerParams{OwnerID: ownerID, Amount: oldSize}); err != nil {
-				return nodes.Node{}, 0, 0, nil, err
+				return nodes.Node{}, 0, 0, 0, nil, err
 			}
 		}
 	}
 	searchEventID := s.id.Generate().Int64()
 	if err := s.insertFileIndexEvent(ctx, fq, searchEventID, existingID, ownerID, versionID); err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 	var ingestEventID int64
 	if status == files.IndexStatusPending {
 		ingestEventID = s.id.Generate().Int64()
 		if err := s.insertFileIngestEvent(ctx, fq, ingestEventID, existingID, ownerID, versionID, profile); err != nil {
-			return nodes.Node{}, 0, 0, nil, err
+			return nodes.Node{}, 0, 0, 0, nil, err
 		}
 	}
+	metadataEventID, err := metadata.QueueVersion(ctx, fq, s.id, existingID, versionID, ownerID, "webdav")
+	if err != nil {
+		return nodes.Node{}, 0, 0, 0, nil, err
+	}
 	if err := nq.BumpNodeModified(ctx, in.parentID); err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 	result, err := nq.GetNode(ctx, existingID)
 	if err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
-	return result, searchEventID, ingestEventID, oldKeys, nil
+	return result, searchEventID, ingestEventID, metadataEventID, oldKeys, nil
 }

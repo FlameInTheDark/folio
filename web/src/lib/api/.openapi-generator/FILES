@@ -139,6 +139,8 @@ models/event-detail.ts
 models/event-occurrence.ts
 models/file-description.ts
 models/file-item.ts
+models/file-metadata-basic.ts
+models/file-metadata-response.ts
 models/file-snapshot.ts
 models/files-archive-entry.ts
 models/files-archive-structure-response.ts
@@ -146,6 +148,8 @@ models/files-create-file-request.ts
 models/files-download-response.ts
 models/files-editor-capabilities.ts
 models/files-file-item.ts
+models/files-file-metadata-basic.ts
+models/files-file-metadata-response.ts
 models/files-request-open-wopi.ts
 models/files-request-save-text-file.ts
 models/files-start-upload-request.ts

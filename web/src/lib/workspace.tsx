@@ -73,7 +73,7 @@ import { download, useStored } from './storage';
 
 export type Modal =
   | { kind: 'preview'; id: string; timestamp?: number }
-  | { kind: 'rename' | 'share' | 'description' | 'ingestion'; id: string }
+  | { kind: 'rename' | 'share' | 'description' | 'ingestion' | 'metadata'; id: string }
   | { kind: 'move' | 'delete'; ids: string[] }
   | { kind: 'create' | 'pin' | 'search' }
   | { kind: 'create-file'; format: CreateFileFormat; parentId?: string }

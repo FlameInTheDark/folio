@@ -35,6 +35,7 @@ import type { RequestSaveTextFile } from './api/models/request-save-text-file';
 import type { StartUploadRequest } from './api/models/start-upload-request';
 import type { StartUploadResponse } from './api/models/start-upload-response';
 import type { ArchiveStructureResponse } from './api/models/archive-structure-response';
+import type { FileMetadataResponse } from './api/models/file-metadata-response';
 
 const configuration = new Configuration({
   basePath: '/api/v1',
@@ -78,6 +79,16 @@ export async function createFile(request: CreateFileRequest): Promise<FileItem> 
 
 export async function getArchiveStructure(id: string): Promise<ArchiveStructureResponse> {
   const response = await filesApi.getFileArchiveStructure({ id });
+  return response.data;
+}
+
+export async function getFileMetadata(id: string): Promise<FileMetadataResponse> {
+  const response = await filesApi.getFileMetadata({ id });
+  return response.data;
+}
+
+export async function refreshFileMetadata(id: string): Promise<FileMetadataResponse> {
+  const response = await filesApi.refreshFileMetadata({ id });
   return response.data;
 }
 

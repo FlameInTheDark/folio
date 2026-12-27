@@ -36,6 +36,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/drive"
 	"github.com/FlameInTheDark/folio/internal/filesearch"
 	"github.com/FlameInTheDark/folio/internal/maintenance"
+	"github.com/FlameInTheDark/folio/internal/metadata"
 	notificationservice "github.com/FlameInTheDark/folio/internal/notifications"
 	"github.com/FlameInTheDark/folio/internal/queue/keydb"
 	"github.com/FlameInTheDark/folio/internal/search/indexer"
@@ -124,6 +125,18 @@ func main() {
 	}
 	defer func() { _ = ingestQueue.Close() }()
 
+	metadataQueue, err := keydb.New(ctx, keydb.Config{
+		Address:  cfg.KeyDB.Address,
+		Password: cfg.KeyDB.Password,
+		DB:       cfg.KeyDB.DB,
+		Key:      "folio:metadata",
+	})
+	if err != nil {
+		slog.Error("metadata queue connection error", slog.String("error", err.Error()))
+		return
+	}
+	defer func() { _ = metadataQueue.Close() }()
+
 	cacheStore, cacheErr := cache.New(ctx, cfg.KeyDB.Address, cfg.KeyDB.Password, cfg.KeyDB.DB)
 	if cacheErr != nil {
 		slog.Warn("cache unavailable; continuing without caching", slog.String("error", cacheErr.Error()))
@@ -131,6 +144,21 @@ func main() {
 	} else {
 		defer func() { _ = cacheStore.Close() }()
 	}
+
+	metadataService := metadata.NewService(db.Pool, storage, metadataQueue, node, metadata.Config{
+		MaxFileBytes:    cfg.Metadata.MaxFileBytes,
+		Concurrency:     cfg.Metadata.Concurrency,
+		PollInterval:    time.Duration(cfg.Metadata.PollIntervalSeconds) * time.Second,
+		ExifToolTimeout: time.Duration(cfg.Metadata.ExifToolTimeoutSeconds) * time.Second,
+		FFprobeTimeout:  time.Duration(cfg.Metadata.FFprobeTimeoutSeconds) * time.Second,
+		PDFTimeout:      time.Duration(cfg.Metadata.PDFTimeoutSeconds) * time.Second,
+		OverallTimeout:  time.Duration(cfg.Metadata.OverallTimeoutSeconds) * time.Second,
+		MaxTags:         cfg.Metadata.MaxTags,
+		MaxJSONBytes:    cfg.Metadata.MaxJSONBytes,
+		TempDir:         cfg.Metadata.TempDir,
+	})
+	metadataService.SetCache(cacheStore)
+	go metadata.NewWorker(metadataService).Run(ctx)
 
 	indexerService := indexer.New(db.Pool, storage, searchEngine, taskQueue)
 	indexerService.SetCache(cacheStore)
@@ -265,6 +293,7 @@ func main() {
 
 	driveService := drive.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService)
 	driveService.SetCache(cacheStore)
+	driveService.SetMetadataQueue(metadataQueue)
 	webdavHandler := webdavsvc.NewHandler(db.Pool, driveService, adminService, node)
 	webdavHandler.Credentials().SetCache(cacheStore)
 	caldavHandler := caldav.NewHandler(calendarService, adminService, webdavHandler.Credentials())
@@ -298,6 +327,8 @@ func main() {
 	filesEntity := files.New(db.Pool, storage, taskQueue, ingestQueue, node, adminService, driveService)
 	filesEntity.SetWOPI(wopiService)
 	filesEntity.SetNotifications(notificationService)
+	filesEntity.SetMetadata(metadataService)
+	filesEntity.SetMetadataQueue(metadataQueue)
 	filesEntity.SetCache(cacheStore)
 	usersEntity := users.New(db.Pool)
 	usersEntity.SetCache(cacheStore)
@@ -317,7 +348,7 @@ func main() {
 		calendarhandler.New(calendarService, adminService, notificationService),
 	)
 	if wopiService.Enabled() {
-		server.RegisterRootHandlers(wopihandler.New(db.Pool, storage, wopiService, adminService, node, taskQueue, ingestQueue))
+		server.RegisterRootHandlers(wopihandler.New(db.Pool, storage, wopiService, adminService, node, taskQueue, ingestQueue, metadataQueue))
 		slog.Info("office editor enabled", slog.String("editor_url", cfg.WOPI.EditorPublicURL))
 	}
 	server.RegisterAuthHook(kratosCallback)

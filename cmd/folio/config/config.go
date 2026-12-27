@@ -24,6 +24,7 @@ type Config struct {
 	Chat          ChatConfig       `yaml:"chat"`
 	WOPI          WOPIConfig       `yaml:"wopi"`
 	WebDAV        WebDAVConfig     `yaml:"webdav"`
+	Metadata      MetadataConfig   `yaml:"metadata"`
 	EncryptionKey string           `yaml:"encryption_key" env:"APP_ENCRYPTION_KEY" env-default:"CHANGE-ME-encryption-key-change-in-production"`
 }
 
@@ -127,6 +128,19 @@ type WOPIConfig struct {
 	BaseURL           string `yaml:"base_url" env:"WOPI_BASE_URL" env-default:"http://backend:8080"`
 	TokenSecret       string `yaml:"token_secret" env:"WOPI_TOKEN_SECRET"`
 	TokenTTLSeconds   int    `yaml:"token_ttl_seconds" env:"WOPI_TOKEN_TTL_SECONDS" env-default:"3600"`
+}
+
+type MetadataConfig struct {
+	MaxFileBytes           int64  `yaml:"max_file_bytes" env:"METADATA_MAX_FILE_BYTES" env-default:"524288000"`
+	Concurrency            int    `yaml:"concurrency" env:"METADATA_CONCURRENCY" env-default:"2"`
+	PollIntervalSeconds    int    `yaml:"poll_interval_seconds" env:"METADATA_POLL_INTERVAL_SECONDS" env-default:"5"`
+	ExifToolTimeoutSeconds int    `yaml:"exiftool_timeout_seconds" env:"METADATA_EXIFTOOL_TIMEOUT_SECONDS" env-default:"20"`
+	FFprobeTimeoutSeconds  int    `yaml:"ffprobe_timeout_seconds" env:"METADATA_FFPROBE_TIMEOUT_SECONDS" env-default:"30"`
+	PDFTimeoutSeconds      int    `yaml:"pdf_timeout_seconds" env:"METADATA_PDF_TIMEOUT_SECONDS" env-default:"15"`
+	OverallTimeoutSeconds  int    `yaml:"overall_timeout_seconds" env:"METADATA_OVERALL_TIMEOUT_SECONDS" env-default:"120"`
+	MaxTags                int    `yaml:"max_tags" env:"METADATA_MAX_TAGS" env-default:"1000"`
+	MaxJSONBytes           int    `yaml:"max_json_bytes" env:"METADATA_MAX_JSON_BYTES" env-default:"262144"`
+	TempDir                string `yaml:"temp_dir" env:"METADATA_TEMP_DIR" env-default:""`
 }
 
 func (d *Database) DSN() string {

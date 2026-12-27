@@ -47,4 +47,7 @@ const (
 	ErrArchiveMultiVolume            = "multi-volume archives are not supported"
 	ErrArchiveLimitExceeded          = "archive structure exceeds safe scan limits"
 	ErrArchiveTimeout                = "archive structure scan timed out"
+	ErrMetadataUnavailable           = "file metadata is unavailable"
+	ErrUnableToGetMetadata           = "unable to get file metadata"
+	ErrUnableToRefreshMetadata       = "unable to refresh file metadata"
 )

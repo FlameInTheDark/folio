@@ -14,6 +14,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/drive"
+	"github.com/FlameInTheDark/folio/internal/metadata"
 	"github.com/FlameInTheDark/folio/internal/search"
 	wopisvc "github.com/FlameInTheDark/folio/internal/wopi"
 	"github.com/gofiber/fiber/v3"
@@ -244,7 +245,7 @@ func (e *Entity) SaveTextFile(c fiber.Ctx) error {
 		return api.Error(c, fiber.StatusInternalServerError, ErrUnableToGetObjectPresignedURL)
 	}
 	var oldKeys []string
-	var indexEventID, ingestEventID int64
+	var indexEventID, ingestEventID, metadataEventID int64
 	versioning := true
 	if e.admin != nil {
 		if settings, err := e.admin.GetSettings(c.Context()); err == nil {
@@ -335,6 +336,10 @@ func (e *Entity) SaveTextFile(c fiber.Ctx) error {
 				return err
 			}
 		}
+		metadataEventID, err = metadata.QueueVersion(c.Context(), fq, e.id, id, newVersionID, node.OwnerID, "text-save")
+		if err != nil {
+			return err
+		}
 		return nil
 	})
 	if err != nil {
@@ -355,6 +360,9 @@ func (e *Entity) SaveTextFile(c fiber.Ctx) error {
 	}
 	if e.ingestQueue != nil && ingestEventID != 0 {
 		_ = e.ingestQueue.Enqueue(c.Context(), strconv.FormatInt(ingestEventID, 10))
+	}
+	if e.metadataQueue != nil && metadataEventID != 0 {
+		_ = e.metadataQueue.Enqueue(c.Context(), strconv.FormatInt(metadataEventID, 10))
 	}
 	resp := TextFileResponse{
 		Name:        node.Name,

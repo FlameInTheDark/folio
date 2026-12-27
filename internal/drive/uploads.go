@@ -12,6 +12,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/database/helpers/pgconv"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/ingest"
+	"github.com/FlameInTheDark/folio/internal/metadata"
 	"github.com/FlameInTheDark/folio/internal/search"
 	"github.com/jackc/pgx/v5"
 )
@@ -247,16 +248,17 @@ func (s *Service) CompleteUpload(ctx context.Context, userID, id int64) (UploadC
 		}
 	}
 	var node nodes.Node
-	var searchEventID, ingestEventID int64
+	var searchEventID, ingestEventID, metadataEventID int64
 	var replacedKeys []string
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		n, searchID, ingestID, oldKeys, err := s.commit(ctx, s.files.WithTx(tx), s.nodes.WithTx(tx), sess, userID, obj.Size, versioning)
+		n, searchID, ingestID, metadataID, oldKeys, err := s.commit(ctx, s.files.WithTx(tx), s.nodes.WithTx(tx), sess, userID, obj.Size, versioning)
 		if err != nil {
 			return err
 		}
 		node = n
 		searchEventID = searchID
 		ingestEventID = ingestID
+		metadataEventID = metadataID
 		replacedKeys = oldKeys
 		return nil
 	})
@@ -276,6 +278,7 @@ func (s *Service) CompleteUpload(ctx context.Context, userID, id int64) (UploadC
 	}
 	s.enqueue(ctx, s.queue, searchEventID)
 	s.enqueue(ctx, s.ingestQueue, ingestEventID)
+	s.enqueue(ctx, s.metadataQueue, metadataEventID)
 	indexStatus, err := s.files.GetNodeIndexStatus(ctx, node.ID)
 	if err != nil {
 		slog.Warn("unable to load file index status", slog.Int64("node_id", node.ID), slog.String("error", err.Error()))
@@ -443,23 +446,23 @@ func (s *Service) attachVersion(ctx context.Context, f *files.Queries, n *nodes.
 	}
 }
 
-func (s *Service) commit(ctx context.Context, f *files.Queries, n *nodes.Queries, sess files.UploadSession, userID, size int64, versioning bool) (nodes.Node, int64, int64, []string, error) {
+func (s *Service) commit(ctx context.Context, f *files.Queries, n *nodes.Queries, sess files.UploadSession, userID, size int64, versioning bool) (nodes.Node, int64, int64, int64, []string, error) {
 	locked, err := f.GetUploadSessionForUpdate(ctx, sess.ID)
 	if err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 	switch locked.Status {
 	case files.UploadStatusCompleted:
 		node, err := n.GetNode(ctx, *locked.NodeID)
-		return node, 0, 0, nil, err
+		return node, 0, 0, 0, nil, err
 	case files.UploadStatusActive:
 	default:
-		return nodes.Node{}, 0, 0, nil, errors.New("upload is closed")
+		return nodes.Node{}, 0, 0, 0, nil, errors.New("upload is closed")
 	}
 
 	pol, err := s.policyFor(ctx, f, sess.ParentID)
 	if err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 	isUpdate := false
 	if existing, existingErr := n.GetChildByName(ctx, nodes.GetChildByNameParams{
@@ -478,7 +481,7 @@ func (s *Service) commit(ctx context.Context, f *files.Queries, n *nodes.Queries
 		MimeType:  sess.MimeType,
 	})
 	if err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 
 	status, profile := files.IndexStatusSkipped, pol.ProfileID
@@ -496,7 +499,7 @@ func (s *Service) commit(ctx context.Context, f *files.Queries, n *nodes.Queries
 				Config:  ingest.DefaultProfileConfigJSON(),
 			})
 			if err != nil {
-				return nodes.Node{}, 0, 0, nil, err
+				return nodes.Node{}, 0, 0, 0, nil, err
 			}
 			profile = defaultProfile.ID
 		}
@@ -515,15 +518,15 @@ func (s *Service) commit(ctx context.Context, f *files.Queries, n *nodes.Queries
 		GenerateDescription: sess.GenerateDescription,
 	}, versioning)
 	if err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 
 	err = f.CommitSpace(ctx, files.CommitSpaceParams{OwnerID: sess.OwnerID, Actual: size, Reserved: sess.ReservedBytes})
 	if err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 	if err := f.CompleteUploadSession(ctx, files.CompleteUploadSessionParams{ID: sess.ID, NodeID: node.ID}); err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 
 	searchEventID := s.id.Generate().Int64()
@@ -534,7 +537,7 @@ func (s *Service) commit(ctx context.Context, f *files.Queries, n *nodes.Queries
 		AggregateID: node.ID,
 		Payload:     searchPayload,
 	}); err != nil {
-		return nodes.Node{}, 0, 0, nil, err
+		return nodes.Node{}, 0, 0, 0, nil, err
 	}
 
 	var ingestEventID int64
@@ -552,8 +555,12 @@ func (s *Service) commit(ctx context.Context, f *files.Queries, n *nodes.Queries
 			AggregateID: node.ID,
 			Payload:     payload,
 		}); err != nil {
-			return nodes.Node{}, 0, 0, nil, err
+			return nodes.Node{}, 0, 0, 0, nil, err
 		}
 	}
-	return node, searchEventID, ingestEventID, replacedKeys, nil
+	metadataEventID, err := metadata.QueueVersion(ctx, f, s.id, node.ID, versionID, node.OwnerID, "upload")
+	if err != nil {
+		return nodes.Node{}, 0, 0, 0, nil, err
+	}
+	return node, searchEventID, ingestEventID, metadataEventID, replacedKeys, nil
 }

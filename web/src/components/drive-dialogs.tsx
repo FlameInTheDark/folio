@@ -40,6 +40,7 @@ import type { ResponseNodeShares } from '@/lib/api/models/response-node-shares';
 import type { ShareLink } from '@/lib/api/models/share-link';
 import { DescriptionDialog } from './description-dialog';
 import { IngestionPolicyDialog } from './ingestion-policy-dialog';
+import { MetadataDialog } from './metadata-dialog';
 import { createFileOption } from './create-file-actions';
 import { Choice } from './common';
 import { useWorkspace } from '@/lib/workspace';
@@ -826,6 +827,7 @@ export function DriveDialogs() {
       {modal.kind === 'share' && item && <Share item={item} />}
       {modal.kind === 'description' && item && <DescriptionDialog item={item} />}
       {modal.kind === 'ingestion' && item && <IngestionPolicyDialog item={item} />}
+      {modal.kind === 'metadata' && item && <MetadataDialog item={item} />}
       {modal.kind === 'move' && <MoveItems ids={modal.ids} />}
       {modal.kind === 'pin' && <PinFolders />}
       {modal.kind === 'delete' && (

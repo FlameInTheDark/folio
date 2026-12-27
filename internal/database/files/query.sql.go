@@ -692,6 +692,62 @@ func (q *Queries) GetFileIngestData(ctx context.Context, nodeID int64) (GetFileI
 	return i, err
 }
 
+const getFileMetadataRowForUpdate = `-- name: GetFileMetadataRowForUpdate :one
+SELECT node_id, version_id, status, metadata, error, extractor_version, extracted_at, updated_at FROM file_metadata WHERE node_id = $1::bigint FOR UPDATE
+`
+
+func (q *Queries) GetFileMetadataRowForUpdate(ctx context.Context, nodeID int64) (FileMetadatum, error) {
+	row := q.db.QueryRow(ctx, getFileMetadataRowForUpdate, nodeID)
+	var i FileMetadatum
+	err := row.Scan(
+		&i.NodeID,
+		&i.VersionID,
+		&i.Status,
+		&i.Metadata,
+		&i.Error,
+		&i.ExtractorVersion,
+		&i.ExtractedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getFileMetadataSource = `-- name: GetFileMetadataSource :one
+SELECT n.id AS node_id, n.owner_id, v.id AS version_id, n.name, b.s3_key, b.mime_type, b.size_bytes,
+    COALESCE(b.sha256, '')::text AS sha256
+FROM nodes n
+JOIN file_versions v ON v.id = n.current_version_id
+JOIN blobs b ON b.id = v.blob_id
+WHERE n.id = $1::bigint AND n.kind = 'file' AND n.deleted_at IS NULL
+`
+
+type GetFileMetadataSourceRow struct {
+	NodeID    int64
+	OwnerID   int64
+	VersionID int64
+	Name      string
+	S3Key     string
+	MimeType  string
+	SizeBytes int64
+	Sha256    string
+}
+
+func (q *Queries) GetFileMetadataSource(ctx context.Context, nodeID int64) (GetFileMetadataSourceRow, error) {
+	row := q.db.QueryRow(ctx, getFileMetadataSource, nodeID)
+	var i GetFileMetadataSourceRow
+	err := row.Scan(
+		&i.NodeID,
+		&i.OwnerID,
+		&i.VersionID,
+		&i.Name,
+		&i.S3Key,
+		&i.MimeType,
+		&i.SizeBytes,
+		&i.Sha256,
+	)
+	return i, err
+}
+
 const getFolderPolicyRow = `-- name: GetFolderPolicyRow :one
 SELECT node_id, mode, ingest_profile_id, retention_days, max_file_size, allowed_mimes, generate_descriptions, reingest_on_update FROM folder_policies WHERE node_id = $1::bigint
 `
@@ -755,6 +811,71 @@ func (q *Queries) GetNodeBlob(ctx context.Context, id int64) (GetNodeBlobRow, er
 		&i.S3Key,
 		&i.MimeType,
 		&i.SizeBytes,
+	)
+	return i, err
+}
+
+const getNodeFileMetadata = `-- name: GetNodeFileMetadata :one
+SELECT n.id AS node_id, n.owner_id, n.name, v.id AS current_version_id, b.size_bytes, b.mime_type,
+    COALESCE(b.sha256, '')::text AS sha256,
+    n.modified_at, v.created_at AS version_created_at, v.version_no,
+    COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status,
+    COALESCE(m.version_id, 0)::bigint AS metadata_version_id,
+    COALESCE(m.status, 'none')::text AS metadata_status,
+    COALESCE(m.metadata, '{}'::jsonb) AS metadata,
+    COALESCE(m.error, '')::text AS metadata_error,
+    m.extracted_at, m.updated_at AS metadata_updated_at,
+    COALESCE(m.extractor_version, 0)::int AS extractor_version
+FROM nodes n
+JOIN file_versions v ON v.id = n.current_version_id
+JOIN blobs b ON b.id = v.blob_id
+LEFT JOIN file_metadata m ON m.node_id = n.id
+WHERE n.id = $1::bigint AND n.kind = 'file' AND n.deleted_at IS NULL
+`
+
+type GetNodeFileMetadataRow struct {
+	NodeID            int64
+	OwnerID           int64
+	Name              string
+	CurrentVersionID  int64
+	SizeBytes         int64
+	MimeType          string
+	Sha256            string
+	ModifiedAt        pgtype.Timestamptz
+	VersionCreatedAt  pgtype.Timestamptz
+	VersionNo         int32
+	IndexStatus       string
+	MetadataVersionID int64
+	MetadataStatus    string
+	Metadata          []byte
+	MetadataError     string
+	ExtractedAt       pgtype.Timestamptz
+	MetadataUpdatedAt pgtype.Timestamptz
+	ExtractorVersion  int32
+}
+
+func (q *Queries) GetNodeFileMetadata(ctx context.Context, nodeID int64) (GetNodeFileMetadataRow, error) {
+	row := q.db.QueryRow(ctx, getNodeFileMetadata, nodeID)
+	var i GetNodeFileMetadataRow
+	err := row.Scan(
+		&i.NodeID,
+		&i.OwnerID,
+		&i.Name,
+		&i.CurrentVersionID,
+		&i.SizeBytes,
+		&i.MimeType,
+		&i.Sha256,
+		&i.ModifiedAt,
+		&i.VersionCreatedAt,
+		&i.VersionNo,
+		&i.IndexStatus,
+		&i.MetadataVersionID,
+		&i.MetadataStatus,
+		&i.Metadata,
+		&i.MetadataError,
+		&i.ExtractedAt,
+		&i.MetadataUpdatedAt,
+		&i.ExtractorVersion,
 	)
 	return i, err
 }
@@ -1078,6 +1199,25 @@ func (q *Queries) MarkFileIndexPending(ctx context.Context, nodeID int64) error 
 	return err
 }
 
+const markFileMetadataProcessing = `-- name: MarkFileMetadataProcessing :execrows
+UPDATE file_metadata
+SET status = 'processing', error = '', updated_at = now()
+WHERE node_id = $1::bigint AND version_id = $2::bigint
+`
+
+type MarkFileMetadataProcessingParams struct {
+	NodeID    int64
+	VersionID int64
+}
+
+func (q *Queries) MarkFileMetadataProcessing(ctx context.Context, arg MarkFileMetadataProcessingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markFileMetadataProcessing, arg.NodeID, arg.VersionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markFileVersionIndexed = `-- name: MarkFileVersionIndexed :exec
 WITH updated AS (
     UPDATE file_versions
@@ -1245,6 +1385,79 @@ func (q *Queries) ResetSubtreeDescriptionOverrides(ctx context.Context, rootPath
 	return err
 }
 
+const saveFileMetadata = `-- name: SaveFileMetadata :execrows
+UPDATE file_metadata m
+SET status = $1::text,
+    metadata = $2::jsonb,
+    error = $3::text,
+    extractor_version = $4::int,
+    extracted_at = CASE WHEN $1::text = 'ready' THEN now() ELSE m.extracted_at END,
+    updated_at = now()
+WHERE m.node_id = $5::bigint
+  AND m.version_id = $6::bigint
+  AND EXISTS (
+      SELECT 1 FROM nodes n
+      WHERE n.id = m.node_id AND n.current_version_id = m.version_id AND n.deleted_at IS NULL
+  )
+`
+
+type SaveFileMetadataParams struct {
+	Status           string
+	Metadata         []byte
+	Error            string
+	ExtractorVersion int32
+	NodeID           int64
+	VersionID        int64
+}
+
+func (q *Queries) SaveFileMetadata(ctx context.Context, arg SaveFileMetadataParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveFileMetadata,
+		arg.Status,
+		arg.Metadata,
+		arg.Error,
+		arg.ExtractorVersion,
+		arg.NodeID,
+		arg.VersionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const saveFileMetadataFailure = `-- name: SaveFileMetadataFailure :execrows
+UPDATE file_metadata m
+SET status = $1::text,
+    error = $2::text,
+    updated_at = now()
+WHERE m.node_id = $3::bigint
+  AND m.version_id = $4::bigint
+  AND EXISTS (
+      SELECT 1 FROM nodes n
+      WHERE n.id = m.node_id AND n.current_version_id = m.version_id AND n.deleted_at IS NULL
+  )
+`
+
+type SaveFileMetadataFailureParams struct {
+	Status    string
+	Error     string
+	NodeID    int64
+	VersionID int64
+}
+
+func (q *Queries) SaveFileMetadataFailure(ctx context.Context, arg SaveFileMetadataFailureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveFileMetadataFailure,
+		arg.Status,
+		arg.Error,
+		arg.NodeID,
+		arg.VersionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setAIDescription = `-- name: SetAIDescription :exec
 INSERT INTO file_descriptions (node_id, ai_description, ai_status, ai_error, ai_model, ai_version_id,
     ai_generated_at, ai_edited, ai_dismissed, updated_at)
@@ -1309,6 +1522,22 @@ func (q *Queries) SetAIDescriptionStatus(ctx context.Context, arg SetAIDescripti
 		arg.Error,
 		arg.Model,
 	)
+	return err
+}
+
+const setBlobSHA256 = `-- name: SetBlobSHA256 :exec
+UPDATE blobs
+SET sha256 = $1::text
+WHERE s3_key = $2::text AND (sha256 IS NULL OR sha256 = '')
+`
+
+type SetBlobSHA256Params struct {
+	Sha256 string
+	S3Key  string
+}
+
+func (q *Queries) SetBlobSHA256(ctx context.Context, arg SetBlobSHA256Params) error {
+	_, err := q.db.Exec(ctx, setBlobSHA256, arg.Sha256, arg.S3Key)
 	return err
 }
 
@@ -1393,6 +1622,50 @@ func (q *Queries) UpsertFileIngestEvent(ctx context.Context, nodeID int64) (int6
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const upsertFileMetadataPending = `-- name: UpsertFileMetadataPending :exec
+INSERT INTO file_metadata (node_id, version_id, status, metadata, error, extracted_at, updated_at)
+VALUES ($1::bigint, $2::bigint, 'pending', '{}'::jsonb, '', NULL, now())
+ON CONFLICT (node_id) DO UPDATE
+SET version_id = EXCLUDED.version_id,
+    status = 'pending',
+    metadata = '{}'::jsonb,
+    error = '',
+    extracted_at = NULL,
+    updated_at = now()
+`
+
+type UpsertFileMetadataPendingParams struct {
+	NodeID    int64
+	VersionID int64
+}
+
+func (q *Queries) UpsertFileMetadataPending(ctx context.Context, arg UpsertFileMetadataPendingParams) error {
+	_, err := q.db.Exec(ctx, upsertFileMetadataPending, arg.NodeID, arg.VersionID)
+	return err
+}
+
+const upsertFileMetadataRefreshPending = `-- name: UpsertFileMetadataRefreshPending :exec
+INSERT INTO file_metadata (node_id, version_id, status, metadata, error, extracted_at, updated_at)
+VALUES ($1::bigint, $2::bigint, 'pending', '{}'::jsonb, '', NULL, now())
+ON CONFLICT (node_id) DO UPDATE
+SET version_id = EXCLUDED.version_id,
+    status = 'pending',
+    metadata = CASE WHEN file_metadata.version_id = EXCLUDED.version_id THEN file_metadata.metadata ELSE '{}'::jsonb END,
+    error = '',
+    extracted_at = CASE WHEN file_metadata.version_id = EXCLUDED.version_id THEN file_metadata.extracted_at ELSE NULL END,
+    updated_at = now()
+`
+
+type UpsertFileMetadataRefreshPendingParams struct {
+	NodeID    int64
+	VersionID int64
+}
+
+func (q *Queries) UpsertFileMetadataRefreshPending(ctx context.Context, arg UpsertFileMetadataRefreshPendingParams) error {
+	_, err := q.db.Exec(ctx, upsertFileMetadataRefreshPending, arg.NodeID, arg.VersionID)
+	return err
 }
 
 const upsertFolderPolicy = `-- name: UpsertFolderPolicy :exec

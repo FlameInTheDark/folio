@@ -9,6 +9,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/helpers/pgconv"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
+	"github.com/FlameInTheDark/folio/internal/metadata"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -24,7 +25,7 @@ func (s *Service) Copy(ctx context.Context, userID int64, src nodes.Node, destPa
 	}
 	var created bool
 	var copiedKeys []string
-	var searchEventIDs, ingestEventIDs []int64
+	var searchEventIDs, ingestEventIDs, metadataEventIDs []int64
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		nq := s.nodes.WithTx(tx)
 		fq := s.files.WithTx(tx)
@@ -208,6 +209,11 @@ func (s *Service) Copy(ctx context.Context, userID int64, src nodes.Node, destPa
 				}
 				ingestEventIDs = append(ingestEventIDs, ingestID)
 			}
+			metadataID, err := metadata.QueueVersion(ctx, fq, s.id, createdNode.ID, versionID, parent.OwnerID, "copy")
+			if err != nil {
+				return err
+			}
+			metadataEventIDs = append(metadataEventIDs, metadataID)
 		}
 		if totalBytes > 0 {
 			if err := fq.EnsureStorageUsage(ctx, parent.OwnerID); err != nil {
@@ -244,5 +250,6 @@ func (s *Service) Copy(ctx context.Context, userID int64, src nodes.Node, destPa
 	}
 	s.enqueueAll(ctx, s.queue, searchEventIDs)
 	s.enqueueAll(ctx, s.ingestQueue, ingestEventIDs)
+	s.enqueueAll(ctx, s.metadataQueue, metadataEventIDs)
 	return created, nil
 }

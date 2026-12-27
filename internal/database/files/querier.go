@@ -34,9 +34,12 @@ type Querier interface {
 	GetFileDescription(ctx context.Context, nodeID int64) (FileDescription, error)
 	GetFileIndexData(ctx context.Context, id int64) (GetFileIndexDataRow, error)
 	GetFileIngestData(ctx context.Context, nodeID int64) (GetFileIngestDataRow, error)
+	GetFileMetadataRowForUpdate(ctx context.Context, nodeID int64) (FileMetadatum, error)
+	GetFileMetadataSource(ctx context.Context, nodeID int64) (GetFileMetadataSourceRow, error)
 	GetFolderPolicyRow(ctx context.Context, nodeID int64) (FolderPolicy, error)
 	GetIngestProfile(ctx context.Context, id int64) (IngestProfile, error)
 	GetNodeBlob(ctx context.Context, id int64) (GetNodeBlobRow, error)
+	GetNodeFileMetadata(ctx context.Context, nodeID int64) (GetNodeFileMetadataRow, error)
 	GetNodeIndexInfo(ctx context.Context, nodeID int64) (GetNodeIndexInfoRow, error)
 	GetNodeIndexStatus(ctx context.Context, nodeID int64) (string, error)
 	GetOutboxEvent(ctx context.Context, id int64) (Outbox, error)
@@ -49,6 +52,7 @@ type Querier interface {
 	ListPolicyChain(ctx context.Context, nodeID int64) ([]FolderPolicy, error)
 	ListReadyOutboxEvents(ctx context.Context, arg ListReadyOutboxEventsParams) ([]Outbox, error)
 	MarkFileIndexPending(ctx context.Context, nodeID int64) error
+	MarkFileMetadataProcessing(ctx context.Context, arg MarkFileMetadataProcessingParams) (int64, error)
 	MarkFileVersionIndexed(ctx context.Context, id int64) error
 	MarkFileVersionSkipped(ctx context.Context, id int64) error
 	MarkOutboxProcessed(ctx context.Context, id int64) error
@@ -59,12 +63,17 @@ type Querier interface {
 	RequeueUserFileIndexEvents(ctx context.Context, ownerID int64) error
 	ReserveSpace(ctx context.Context, arg ReserveSpaceParams) (int64, error)
 	ResetSubtreeDescriptionOverrides(ctx context.Context, rootPath string) error
+	SaveFileMetadata(ctx context.Context, arg SaveFileMetadataParams) (int64, error)
+	SaveFileMetadataFailure(ctx context.Context, arg SaveFileMetadataFailureParams) (int64, error)
 	SetAIDescription(ctx context.Context, arg SetAIDescriptionParams) error
 	SetAIDescriptionStatus(ctx context.Context, arg SetAIDescriptionStatusParams) error
+	SetBlobSHA256(ctx context.Context, arg SetBlobSHA256Params) error
 	SetFileVersionIndexStatus(ctx context.Context, arg SetFileVersionIndexStatusParams) error
 	SubtreeHasActiveLock(ctx context.Context, nodeID int64) (bool, error)
 	UpsertFileIndexEvent(ctx context.Context, nodeID int64) (int64, error)
 	UpsertFileIngestEvent(ctx context.Context, nodeID int64) (int64, error)
+	UpsertFileMetadataPending(ctx context.Context, arg UpsertFileMetadataPendingParams) error
+	UpsertFileMetadataRefreshPending(ctx context.Context, arg UpsertFileMetadataRefreshPendingParams) error
 	UpsertFolderPolicy(ctx context.Context, arg UpsertFolderPolicyParams) error
 	UpsertUserDescription(ctx context.Context, arg UpsertUserDescriptionParams) error
 }

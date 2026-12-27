@@ -14,6 +14,7 @@ import (
 	"github.com/FlameInTheDark/folio/internal/database/files"
 	"github.com/FlameInTheDark/folio/internal/database/nodes"
 	"github.com/FlameInTheDark/folio/internal/ingest"
+	"github.com/FlameInTheDark/folio/internal/metadata"
 	"github.com/FlameInTheDark/folio/internal/nodelocks"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
@@ -101,7 +102,7 @@ func (e *Entity) PutFile(c fiber.Ctx) error {
 	}
 
 	var oldKeys []string
-	var indexEventID, ingestEventID int64
+	var indexEventID, ingestEventID, metadataEventID int64
 	mimeType := blob.MimeType
 	if mimeType == "" {
 		if auth.node.MimeType != nil {
@@ -212,6 +213,10 @@ func (e *Entity) PutFile(c fiber.Ctx) error {
 				return err
 			}
 		}
+		metadataEventID, err = metadata.QueueVersion(c.Context(), fq, e.id, nodeID, newVersionID, auth.node.OwnerID, "wopi")
+		if err != nil {
+			return err
+		}
 		return nil
 	})
 	if err != nil {
@@ -242,6 +247,11 @@ func (e *Entity) PutFile(c fiber.Ctx) error {
 	if e.ingestQueue != nil && ingestEventID != 0 {
 		if err := e.ingestQueue.Enqueue(c.Context(), strconv.FormatInt(ingestEventID, 10)); err != nil {
 			slog.Warn("unable to enqueue WOPI ingest event", slog.String("error", err.Error()))
+		}
+	}
+	if e.metadataQueue != nil && metadataEventID != 0 {
+		if err := e.metadataQueue.Enqueue(c.Context(), strconv.FormatInt(metadataEventID, 10)); err != nil {
+			slog.Warn("unable to enqueue WOPI metadata event", slog.String("error", err.Error()))
 		}
 	}
 	c.Set("X-WOPI-ItemVersion", strconv.FormatInt(newVersionID, 10))

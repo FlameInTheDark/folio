@@ -462,3 +462,90 @@ SET used_bytes = used_bytes + @delta::bigint
 WHERE owner_id = @owner_id::bigint
   AND used_bytes + @delta::bigint >= 0
   AND (quota_bytes IS NULL OR used_bytes + @delta::bigint <= quota_bytes);
+
+-- name: GetFileMetadataSource :one
+SELECT n.id AS node_id, n.owner_id, v.id AS version_id, n.name, b.s3_key, b.mime_type, b.size_bytes,
+    COALESCE(b.sha256, '')::text AS sha256
+FROM nodes n
+JOIN file_versions v ON v.id = n.current_version_id
+JOIN blobs b ON b.id = v.blob_id
+WHERE n.id = @node_id::bigint AND n.kind = 'file' AND n.deleted_at IS NULL;
+
+-- name: GetNodeFileMetadata :one
+SELECT n.id AS node_id, n.owner_id, n.name, v.id AS current_version_id, b.size_bytes, b.mime_type,
+    COALESCE(b.sha256, '')::text AS sha256,
+    n.modified_at, v.created_at AS version_created_at, v.version_no,
+    COALESCE(v.index_status, 'skipped'::index_status)::text AS index_status,
+    COALESCE(m.version_id, 0)::bigint AS metadata_version_id,
+    COALESCE(m.status, 'none')::text AS metadata_status,
+    COALESCE(m.metadata, '{}'::jsonb) AS metadata,
+    COALESCE(m.error, '')::text AS metadata_error,
+    m.extracted_at, m.updated_at AS metadata_updated_at,
+    COALESCE(m.extractor_version, 0)::int AS extractor_version
+FROM nodes n
+JOIN file_versions v ON v.id = n.current_version_id
+JOIN blobs b ON b.id = v.blob_id
+LEFT JOIN file_metadata m ON m.node_id = n.id
+WHERE n.id = @node_id::bigint AND n.kind = 'file' AND n.deleted_at IS NULL;
+
+-- name: SetBlobSHA256 :exec
+UPDATE blobs
+SET sha256 = @sha256::text
+WHERE s3_key = @s3_key::text AND (sha256 IS NULL OR sha256 = '');
+
+-- name: GetFileMetadataRowForUpdate :one
+SELECT * FROM file_metadata WHERE node_id = @node_id::bigint FOR UPDATE;
+
+-- name: UpsertFileMetadataPending :exec
+INSERT INTO file_metadata (node_id, version_id, status, metadata, error, extracted_at, updated_at)
+VALUES (@node_id::bigint, @version_id::bigint, 'pending', '{}'::jsonb, '', NULL, now())
+ON CONFLICT (node_id) DO UPDATE
+SET version_id = EXCLUDED.version_id,
+    status = 'pending',
+    metadata = '{}'::jsonb,
+    error = '',
+    extracted_at = NULL,
+    updated_at = now();
+
+-- name: UpsertFileMetadataRefreshPending :exec
+INSERT INTO file_metadata (node_id, version_id, status, metadata, error, extracted_at, updated_at)
+VALUES (@node_id::bigint, @version_id::bigint, 'pending', '{}'::jsonb, '', NULL, now())
+ON CONFLICT (node_id) DO UPDATE
+SET version_id = EXCLUDED.version_id,
+    status = 'pending',
+    metadata = CASE WHEN file_metadata.version_id = EXCLUDED.version_id THEN file_metadata.metadata ELSE '{}'::jsonb END,
+    error = '',
+    extracted_at = CASE WHEN file_metadata.version_id = EXCLUDED.version_id THEN file_metadata.extracted_at ELSE NULL END,
+    updated_at = now();
+
+-- name: MarkFileMetadataProcessing :execrows
+UPDATE file_metadata
+SET status = 'processing', error = '', updated_at = now()
+WHERE node_id = @node_id::bigint AND version_id = @version_id::bigint;
+
+-- name: SaveFileMetadata :execrows
+UPDATE file_metadata m
+SET status = @status::text,
+    metadata = @metadata::jsonb,
+    error = @error::text,
+    extractor_version = @extractor_version::int,
+    extracted_at = CASE WHEN @status::text = 'ready' THEN now() ELSE m.extracted_at END,
+    updated_at = now()
+WHERE m.node_id = @node_id::bigint
+  AND m.version_id = @version_id::bigint
+  AND EXISTS (
+      SELECT 1 FROM nodes n
+      WHERE n.id = m.node_id AND n.current_version_id = m.version_id AND n.deleted_at IS NULL
+  );
+
+-- name: SaveFileMetadataFailure :execrows
+UPDATE file_metadata m
+SET status = @status::text,
+    error = @error::text,
+    updated_at = now()
+WHERE m.node_id = @node_id::bigint
+  AND m.version_id = @version_id::bigint
+  AND EXISTS (
+      SELECT 1 FROM nodes n
+      WHERE n.id = m.node_id AND n.current_version_id = m.version_id AND n.deleted_at IS NULL
+  );

@@ -54,15 +54,16 @@ func StatusOf(err error) int {
 }
 
 type Service struct {
-	pool        *pgxpool.Pool
-	admin       *adminservice.Service
-	nodes       *nodes.Queries
-	files       *dbfiles.Queries
-	storage     storage.Storage
-	queue       queue.Queue
-	ingestQueue queue.Queue
-	id          *snowflake.Node
-	cache       *cache.Cache
+	pool          *pgxpool.Pool
+	admin         *adminservice.Service
+	nodes         *nodes.Queries
+	files         *dbfiles.Queries
+	storage       storage.Storage
+	queue         queue.Queue
+	ingestQueue   queue.Queue
+	metadataQueue queue.Queue
+	id            *snowflake.Node
+	cache         *cache.Cache
 }
 
 func New(pool *pgxpool.Pool, store storage.Storage, tasks, ingestTasks queue.Queue, id *snowflake.Node, adminService *adminservice.Service) *Service {
@@ -87,6 +88,12 @@ func (s *Service) Pool() *pgxpool.Pool { return s.pool }
 func (s *Service) SetCache(c *cache.Cache) {
 	if s != nil {
 		s.cache = c
+	}
+}
+
+func (s *Service) SetMetadataQueue(q queue.Queue) {
+	if s != nil {
+		s.metadataQueue = q
 	}
 }
 

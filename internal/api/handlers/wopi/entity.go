@@ -14,30 +14,32 @@ import (
 )
 
 type Entity struct {
-	pool        *pgxpool.Pool
-	nodes       *nodes.Queries
-	files       *dbfiles.Queries
-	users       *dbsusers.Queries
-	storage     fs.Storage
-	admin       *adminservice.Service
-	service     *wopisvc.Service
-	id          *snowflake.Node
-	queue       queue.Queue
-	ingestQueue queue.Queue
+	pool          *pgxpool.Pool
+	nodes         *nodes.Queries
+	files         *dbfiles.Queries
+	users         *dbsusers.Queries
+	storage       fs.Storage
+	admin         *adminservice.Service
+	service       *wopisvc.Service
+	id            *snowflake.Node
+	queue         queue.Queue
+	ingestQueue   queue.Queue
+	metadataQueue queue.Queue
 }
 
-func New(pool *pgxpool.Pool, store fs.Storage, service *wopisvc.Service, adminService *adminservice.Service, id *snowflake.Node, tasks, ingestTasks queue.Queue) *Entity {
+func New(pool *pgxpool.Pool, store fs.Storage, service *wopisvc.Service, adminService *adminservice.Service, id *snowflake.Node, tasks, ingestTasks, metadataTasks queue.Queue) *Entity {
 	return &Entity{
-		pool:        pool,
-		nodes:       nodes.New(pool),
-		files:       dbfiles.New(pool),
-		users:       dbsusers.New(pool),
-		storage:     store,
-		admin:       adminService,
-		service:     service,
-		id:          id,
-		queue:       tasks,
-		ingestQueue: ingestTasks,
+		pool:          pool,
+		nodes:         nodes.New(pool),
+		files:         dbfiles.New(pool),
+		users:         dbsusers.New(pool),
+		storage:       store,
+		admin:         adminService,
+		service:       service,
+		id:            id,
+		queue:         tasks,
+		ingestQueue:   ingestTasks,
+		metadataQueue: metadataTasks,
 	}
 }
 
